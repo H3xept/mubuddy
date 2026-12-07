@@ -17,7 +17,7 @@ struct HomeView: View {
             } header: {
                 Text("Preview")
             } footer: {
-                Text("Protected content, such as DRM video and some password fields, shows black. That is expected.")
+                Text("Protected content, such as DRM video and some password fields, can show black. That is expected.")
             }
         }
     }

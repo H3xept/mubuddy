@@ -261,3 +261,49 @@ That the app's `POST /config` raised the cap is an inference from this value; no
 
 `fpsIn` on the Home tab was between 1 and 4 with `fpsCap` at 15. The cause is the screen, not the cap: iOS sends a frame
 only when the screen changes, and an idle Home tab changes about once a second.
+
+### Protected content
+
+Leo played "Nocturne" in the Apple TV app during a broadcast. The frames that the Mac fetched showed the picture of the
+video; they were not black. Whether that video carries DRM is not known, so this run does not show what iOS does with
+protected video. The black frame that `PLAN.html` expects was not observed. The app's text says that protected content
+"can show black".
+
+## Exit checks of phase 1
+
+One broadcast, 8 December 2026, 01:33:42 to 01:39:05, with `fpsCap` 15, `maxEdge` 1280 and `quality` 0.7. The Mac asked
+for every frame with `GET /frame.jpg?after=N&wait=2000` in a loop for 3 min 49 s and read `/status` once a second.
+
+| Check | Result | Measured |
+| --- | --- | --- |
+| `/frame.jpg` from the Mac shows the Settings app | Pass | 590×1280, 86 793 bytes, the first page of Settings. |
+| The long poll answers within `1/fpsCap` of a change | Pass for the part that was measured | See below. |
+| A landscape app comes out upright | Pass | Safari with the top of the phone to the left and to the right: both frames upright, 1280×590 ("Landscape frames were upside down" above). |
+| `/stream` in the app's preview | Pass | Leo saw live video; `/status` counted 1 client; a frame of the Home tab shows the preview inside the preview. |
+| `/stream?t=` in a browser on the Mac | Pass | An `<img>` in a WebKit browser showed the stopwatch at 00:48,42 and, 1.6 s later, at 00:50,08. `curl` got 39 parts in 4 s with `fps=10`. |
+| A wrong token | Pass | `401` with `{"error":"missing or wrong token"}`, also with no token. The `<img>` with a wrong token stayed empty. |
+| Extension memory, peak below 30 MB | Pass, in a run of 5 min 23 s | 17 MB. See below. |
+| A 30-minute broadcast | Did not run | The longest broadcast with a record is this one, 5 min 23 s. It ended with the `finished` signal and no lock signal. |
+
+**The long poll.** The header `X-Frame-Age-Ms` gives the time from the moment the extension stored the frame to the
+moment it wrote the reply. 25 replies came after the request had waited 300 ms or more on a still screen, so each of them
+answers one change of the screen. Their age was 1 to 5 ms, except for the first reply after the LAN listener opened
+(595 ms). Over all 2901 replies the median age was 3 ms; two replies were above 66.7 ms, which is `1/fpsCap` at 15: the
+595 ms reply and one of 82 ms. The network adds its own time: a `/status` round trip from the Mac took 14 ms (median)
+and 20 ms (95th percentile). With the stopwatch in front, the replies came 67.0 ms apart (median; 71 ms at the 95th
+percentile, 105 ms at most), which is 15.00 frames per second, and the loop missed 5 of 2907 frames.
+
+Not measured: the time from the change on the glass to the moment ReplayKit hands the frame to the extension. The Mac
+and the phone share no clock, so this part needs a camera or a second signal.
+
+**The memory.** For this run only, the extension read its own peak footprint (`ledger_phys_footprint_peak` of
+`task_vm_info`) once a second and posted the value in whole megabytes as a Darwin notification, which the Mac recorded.
+The values: 14 MB in the first second, 16 MB after 10 s, 17 MB after 81 s, and no higher value in the 4 minutes after
+that. During those minutes one client fetched every frame at 15 per second, a second client read `/stream`, and the
+Apple TV app played video. The probe is not in the code. A jetsam report from 00:28 on the same day lists the extension
+with a lifetime maximum of 1005 pages, which is 16.5 MB.
+
+**Watching the phone from the Mac.** `xcrun devicectl device notification observe --device <UDID> --name <name>` prints
+each Darwin notification with its time, for several names at once. It needs exact names, so a value travels as a part of
+the name. `xcrun devicectl device info files --domain-type systemCrashLogs` lists crash and jetsam reports, and
+`device copy from` fetches one.

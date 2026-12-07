@@ -2,6 +2,7 @@
 
 A Pro Micro nRF52840 board acts as a Bluetooth mouse and keyboard for an iPhone.
 A host sends text commands to the board, and the board sends HID reports to the phone.
+An iOS app captures the phone's screen and serves it as JPEG frames over HTTP.
 
 ## Map
 
@@ -11,12 +12,19 @@ A host sends text commands to the board, and the board sends HID reports to the 
 | `firmware/tests/host/` | Tests of the firmware logic that run on the Mac, without the SDK. |
 | `tools/bench/` | The bench test: drives a real iPhone and measures where each touch lands. |
 | `tools/flash.py` | Flashes a firmware file and checks that the board answers. |
+| `ios/App/` | The iOS app: starts the broadcast and shows its state, a preview, a snapshot and the settings. |
+| `ios/BroadcastExtension/` | The broadcast upload extension: captures the screen and runs the frame server. |
+| `ios/Packages/FrameKit/` | The frame server, its client, and the capture decisions that need no device, with tests. |
+| `ios/Packages/AgentKit/` | The prompt, the action parser and the model client of the agent loop, for a later phase. |
+| `ios/project.yml` | The source of the Xcode project. `make ios-generate` writes `ios/HIDPhone.xcodeproj`, which git ignores. |
 
 ## Read before you change
 
 - A command verb, an argument range, or a reply text: `docs/protocol.md` is the contract. Change the document, `firmware/src/cmd.c`, and `firmware/tests/host/test_cmd.c` together.
 - A firmware module, a thread, or a release path: `docs/firmware.md`.
 - A flash or a run on the iPhone: `docs/bench-test.md`.
+- A frame API route, field, or status code: `docs/protocol.md` section 2 is the contract. Change the document, `ios/Packages/FrameKit`, and its tests together.
+- Signing, provisioning, or a way to watch the phone from the Mac: `docs/spikes.md`. It also records each case where the phone did something the plan did not expect.
 
 ## Verify loop
 
@@ -29,6 +37,14 @@ A host sends text commands to the board, and the board sends HID reports to the 
 
 A change to the firmware is done when steps 1 to 3 pass. State in your report that step 4 did not run, if it did not.
 
+For a change under `ios/`:
+
+1. `make ios-test`: the tests of the Swift packages. They take seconds and run on the Mac.
+2. `make ios-build`: the device build of the app and the extension. It must print no compiler warning; the `appintentsmetadataprocessor` line is not one.
+3. `make ios-install`, then the check on the phone. The owner starts the broadcast, because the system picker needs a tap. While "Serve on LAN" is on in the app's Settings tab, the Mac reaches the frame API at the address that tab shows.
+
+A change under `ios/` is done when steps 1 and 2 pass and, for a change to the extension or to a screen, step 3 shows the behaviour. State in your report that step 3 did not run, if it did not.
+
 ## Rules
 
 1. **The board drives a person's real iPhone.** Every command except `ping` and `info` can touch the phone, and a flash disconnects it. Get the owner's go-ahead before you send such a command, flash, or run the bench.
@@ -39,3 +55,10 @@ A change to the firmware is done when steps 1 to 3 pass. State in your report th
 6. **`cmd.c`, `keys.c`, and `actions.c` stay free of Bluetooth and driver headers.** The host tests compile them against `firmware/tests/host/stubs/`. A new Zephyr macro in these files needs a stub.
 7. **Every gesture that presses also releases, on every error path.** `test_actions.c` fails each report of each gesture in turn to prove it. Add a new gesture to that list.
 8. **`firmware/VERSION` is the firmware version.** `info` reports it as `fw=`. Raise it when the command protocol changes.
+9. **The iOS project has exactly two bundle IDs.** They are `com.leonardocascianelli.hidphone` and `com.leonardocascianelli.hidphone.broadcast`. The free Personal Team allows 10 new App IDs per 7 days, so a new target reuses one of the two.
+10. **`xcodebuild` cannot create a provisioning profile.** After a change to an entitlement or a capability in `ios/project.yml`, run `make ios-provision`, which builds once in the Xcode app. A free-team profile expires after 7 days; the same command renews it.
+11. **`codesign` can wait for a macOS dialog that only the owner can answer.** When a build stays in its CodeSign step for more than 60 s, tell the owner and wait for the answer.
+12. **A phone lock ends the broadcast.** A check that needs frames needs an unlocked phone for its whole length, and an automatic lock counts. `devicectl device process launch` also fails on a locked phone.
+13. **The Mac tests cannot prove the capture pipeline.** The throttle and the rotation each passed their tests and failed on the phone. A change to `CaptureThrottle`, `FrameOrientation`, or `ios/BroadcastExtension/` needs a phone run with the Clock stopwatch in front. iOS sends a frame only when the screen changes, so `fpsIn` on a still screen says nothing about `fpsCap`.
+14. **The extension has about 50 MB of memory.** It keeps one frame, two pooled buffers and one cached JPEG, and no queue.
+15. **The access token of the frame API stays out of the repository.** Documents write `<token>`.
