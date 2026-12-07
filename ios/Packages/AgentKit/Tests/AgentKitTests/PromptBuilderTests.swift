@@ -1,0 +1,45 @@
+import Testing
+
+@testable import AgentKit
+
+struct PromptBuilderTests {
+    @Test func systemPromptDescribesEveryActionAndTheReplyFormat() {
+        let system = PromptBuilder().build(goal: "x", history: []).system
+        for name in AgentAction.names {
+            #expect(system.contains(#"{"action": "\#(name)""#), "missing action \(name)")
+        }
+        #expect(system.contains("integers from 0 to 1000"))
+        #expect(system.contains("top-left"))
+        #expect(system.contains("exactly one JSON object"))
+    }
+
+    @Test func firstStepHasGoalAndNoHistory() {
+        let user = PromptBuilder().build(goal: "Turn on Wi-Fi", history: []).user
+        #expect(user.hasPrefix("Goal: Turn on Wi-Fi\n"))
+        #expect(user.contains("Steps so far: none."))
+    }
+
+    @Test func listsOnlyTheLastStepsWithTheirNumbers() {
+        let history = (1...10).map { HistoryEntry(action: "action\($0)", result: "result\($0)") }
+
+        let user = PromptBuilder().build(goal: "g", history: history).user
+
+        #expect(user.contains("(2 earlier steps not shown)"))
+        #expect(!user.contains("action2 "))
+        #expect(user.contains("3. action3 -> result3\n"))
+        #expect(user.contains("10. action10 -> result10\n"))
+        #expect(PromptBuilder(historyLimit: 2).build(goal: "g", history: history).user.contains("(8 earlier steps not shown)"))
+    }
+
+    @Test func historyEntryFromDecisionUsesContractJSON() {
+        let entry = HistoryEntry(decision: AgentDecision(action: .tap(x: 5, y: 6)), result: "ok")
+        let user = PromptBuilder().build(goal: "g", history: [entry]).user
+        #expect(user.contains(#"1. {"action":"tap","x":5,"y":6} -> ok"#))
+    }
+
+    @Test func cutsLongHistoryActions() {
+        let raw = String(repeating: "z", count: 1000)
+        let user = PromptBuilder().build(goal: "g", history: [HistoryEntry(action: raw, result: "parse error")]).user
+        #expect(user.contains("1. " + String(repeating: "z", count: 300) + "... -> parse error"))
+    }
+}

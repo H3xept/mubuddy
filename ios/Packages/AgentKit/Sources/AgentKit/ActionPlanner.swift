@@ -1,0 +1,93 @@
+/// One step the agent loop runs, in order.
+public enum PlanStep: Equatable, Sendable {
+    /// A board command line without the id and without `\n`, e.g. `tap 16384 2883`.
+    /// The loop prefixes an id, sends it, and waits for the reply.
+    case command(String)
+    /// The loop sleeps this long before the next step.
+    case pause(milliseconds: Int)
+    /// The loop writes this text to the pasteboard. It does not send anything to the board:
+    /// the planner always follows it with `.command("key cmd+v")`.
+    case paste(String)
+    /// The run ends with this summary for the user.
+    case finish(summary: String)
+    /// The run pauses until the user answers this question.
+    case askUser(question: String)
+}
+
+/// Expands an `AgentAction` into board commands per docs/protocol.md sections 1 and 3.
+public enum ActionPlanner {
+    /// The most text bytes one `type` command carries.
+    public static let maxTypeChunkBytes = 200
+
+    public static func steps(for action: AgentAction) -> [PlanStep] {
+        let u = boardUnits
+        switch action {
+        case let .tap(x, y):
+            return [.command("tap \(u(x)) \(u(y))")]
+        case let .longpress(x, y, ms):
+            return [.command("longpress \(u(x)) \(u(y)) \(ms)")]
+        case let .drag(x1, y1, x2, y2, ms):
+            return [.command("drag \(u(x1)) \(u(y1)) \(u(x2)) \(u(y2)) \(ms)")]
+        case let .type(text):
+            return typingSteps(for: text)
+        case let .key(combo):
+            return [.command("key \(combo)")]
+        case .home:
+            return [.command("home")]
+        case let .openApp(name):
+            return [.command("key cmd+space"), .pause(milliseconds: 600)]
+                + typingSteps(for: name)
+                + [.pause(milliseconds: 400), .command("key return")]
+        case let .wait(ms):
+            return [.pause(milliseconds: ms)]
+        case let .done(summary):
+            return [.finish(summary: summary)]
+        case let .askUser(question):
+            return [.askUser(question: question)]
+        }
+    }
+
+    /// Maps a screenshot coordinate (0...1000) to board units (0...32767):
+    /// `round(v * 32767 / 1000)`, halves rounded up, in exact integer math.
+    public static func boardUnits(_ v: Int) -> Int {
+        (v * 32767 + 500) / 1000
+    }
+
+    /// Typing rules from docs/protocol.md section 3.
+    /// - Only printable ASCII, tab and `\n`: each line goes out as `type` commands of at most
+    ///   200 bytes; each `\n` becomes `key return`. Every leading space of a chunk becomes
+    ///   `key space`, because the board drops spaces after `type `.
+    /// - Any other character (including `\r`): the whole text goes through the pasteboard.
+    public static func typingSteps(for text: String) -> [PlanStep] {
+        let typeable = text.unicodeScalars.allSatisfy {
+            $0 == "\n" || $0 == "\t" || (0x20...0x7E).contains($0.value)
+        }
+        guard typeable else {
+            return [.paste(text), .command("key cmd+v")]
+        }
+        var steps: [PlanStep] = []
+        let space = UInt8(ascii: " ")
+        for (index, line) in text.utf8.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
+            .enumerated()
+        {
+            if index > 0 {
+                steps.append(.command("key return"))
+            }
+            var chunkStart = line.startIndex
+            while chunkStart < line.endIndex {
+                let chunkEnd = line.index(chunkStart, offsetBy: maxTypeChunkBytes, limitedBy: line.endIndex)
+                    ?? line.endIndex
+                var textStart = chunkStart
+                while textStart < chunkEnd, line[textStart] == space {
+                    steps.append(.command("key space"))
+                    textStart = line.index(after: textStart)
+                }
+                if textStart < chunkEnd {
+                    steps.append(.command("type " + String(decoding: line[textStart..<chunkEnd], as: UTF8.self)))
+                }
+                chunkStart = chunkEnd
+            }
+        }
+        return steps
+    }
+}
