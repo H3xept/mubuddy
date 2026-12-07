@@ -144,3 +144,4 @@ and waits for the new firmware to answer `info`.
 - No watchdog. A worker that hangs without a fault keeps the link up, and no mechanism releases a held button.
 - The board advertises at any time, also when the pairing window is closed.
 - The USB vendor and product IDs are Zephyr's sample values, and the Device Information PnP IDs are Nordic's sample values.
+- A drag fails rarely: 2 of about 50 bench-timed drags on 0.2.0 and 0.3.0. The page saw 2 presses and 1 lift, and the first press landed 6.8 px along the path. The cause is not established. iOS may register the press late, after the first glide step.
