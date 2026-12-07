@@ -36,7 +36,7 @@ import Testing
     @Test func aRejectedConfigThrowsTheServersReason() async throws {
         let (server, client) = try await start()
         defer { server.stop() }
-        await #expect(throws: FrameAPIError(status: 400, message: "lan: no Wi-Fi address")) {
+        await #expect(throws: FrameAPIError(status: 400, message: "lan: no Wi-Fi or hotspot address")) {
             try await client.configure(FrameConfig(lan: true))
         }
     }

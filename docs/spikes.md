@@ -1,0 +1,161 @@
+# Spikes S1 to S4
+
+Four questions that the design in `PLAN.html` left open, answered on the real app skeleton and the real `FrameServer`
+on 7 and 8 December 2026. Each section gives the question, the test, what was observed, and the decision.
+Values marked "inference" were reasoned out, not observed.
+
+## Environment
+
+- Xcode 27.2 at `/Applications/Xcode.app`. Swift 6 language mode; Swift warnings are errors.
+- iPhone 16 (`iPhone17,3`), iOS 27.2.1, Developer Mode on, connected to the Mac through CoreDevice (`xcrun devicectl`).
+- Team `A25CNQ56VR`: a free Personal Team with automatic signing. Two bundle IDs:
+  `com.leonardocascianelli.hidphone` (app) and `com.leonardocascianelli.hidphone.broadcast` (broadcast upload extension).
+- Network: the phone hosts a Personal Hotspot, and the Mac joins it. The Mac has `172.20.10.4` on `en0`, gateway
+  `172.20.10.1`, and reaches the internet through the phone. The phone's IPv4 interfaces, read with `getifaddrs` in the
+  app while the broadcast ran:
+
+  | Interface | Address | What it is |
+  | --- | --- | --- |
+  | `lo0` | `127.0.0.1` | loopback |
+  | `pdp_ip0` | `10.34.4.64` | cellular |
+  | `bridge100` | `172.20.10.1` | the Personal Hotspot bridge |
+
+  `en0` (Wi-Fi) has no IPv4 address: the phone does not join a Wi-Fi network while it hosts the hotspot.
+- Reading the phone's output: `idevicesyslog` did not work. `idevice_id -l` and `idevice_id -n` list no device, so
+  `idevicesyslog` only prints `Waiting for device ... to become available`: the phone is reachable through CoreDevice
+  only, not through usbmuxd. What worked: `xcrun devicectl device process launch --console` bridges the app's stdout to
+  the Mac. A temporary `print` in the app's poll loop wrote the phase and the interface list once a second; it is removed.
+
+## Signing from the command line
+
+`xcodebuild` in an agent shell sees no Apple Account (`error: No Accounts`). It can sign only with provisioning profiles
+that the Xcode app already created; it cannot create a profile or add a capability to an App ID. The Xcode app holds the
+signed-in account. So after every change to entitlements or capabilities in `ios/project.yml`:
+
+1. `make ios-provision`: regenerates the project and builds it once inside the Xcode app through AppleScript
+   (`tools/xcode_gui_build.applescript`). Xcode then registers the capabilities and writes new profiles. The target
+   prints Xcode's build errors when it fails.
+2. `make ios-build` or `make ios-install`: `xcodebuild` reuses the new profiles.
+
+Observed: with both new capabilities, `make ios-provision` took 95 s and printed `Xcode build succeeded`; after
+removing the App Group it took 12 s. The `No Accounts` error itself was observed before this session, not in it.
+
+Free-team profiles expire after 7 days. The profiles made here expire on 2026-12-14; after that, run
+`make ios-provision` again.
+
+## S4: does the Personal Team provision App Groups and Keychain Sharing?
+
+**Test.** Both targets got both capabilities through XcodeGen `entitlements:`: the keychain group
+`$(AppIdentifierPrefix)com.leonardocascianelli.hidphone` as the first entry of `keychain-access-groups`, and the App
+Group `group.com.leonardocascianelli.hidphone`. Then `make ios-provision`, `make ios-build`, and
+`codesign -d --entitlements - --xml` on the built app and on `PlugIns/HIDPhoneBroadcast.appex`.
+
+**Observed.** Xcode built and provisioned without an error. The signed entitlements:
+
+| Key | `HIDPhone.app` | `HIDPhoneBroadcast.appex` |
+| --- | --- | --- |
+| `application-identifier` | `A25CNQ56VR.com.leonardocascianelli.hidphone` | `A25CNQ56VR.com.leonardocascianelli.hidphone.broadcast` |
+| `keychain-access-groups` | `A25CNQ56VR.com.leonardocascianelli.hidphone` | `A25CNQ56VR.com.leonardocascianelli.hidphone` |
+| `com.apple.security.application-groups` | `group.com.leonardocascianelli.hidphone` | `group.com.leonardocascianelli.hidphone` |
+| `get-task-allow` | true | true |
+
+The embedded profiles are `iOS Team Provisioning Profile: <bundle ID>`. Each allows `keychain-access-groups`
+`A25CNQ56VR.*` and lists the App Group `group.com.leonardocascianelli.hidphone`.
+
+At runtime, the build without any claim code showed a live status in the app, and the Mac's `curl` with the app's token
+got `200` (S2, S3). The app and the extension therefore read the same keychain item.
+
+**Decision.**
+
+- The Personal Team provisions both capabilities.
+- The design needs no App Group, so the App Group entitlement is removed again, and `make ios-provision` ran after the
+  removal. Only `keychain-access-groups` remains.
+- The token travels through the keychain: `SharedToken.loadOrCreate()` in FrameKit reads one generic-password item
+  (`kSecAttrAccessibleAfterFirstUnlock`, no explicit access group, so the item lands in the first group of the
+  entitlement) and creates it with a fresh random token when it does not exist. The extension starts the server with
+  `.token(...)`; if the keychain refuses, it ends the broadcast with `finishBroadcastWithError` and the keychain's reason.
+  The app gives the same token to its `FrameClient` and no longer claims. `FrameAuth.claim` and `FrameClient.claim()`
+  stay in FrameKit as the documented fallback.
+
+## S1: can the Personal Team sign and run an app with a broadcast upload extension?
+
+**Test.** Leo tapped the broadcast picker in the app and "Start Broadcast". The Mac listed the phone's processes with
+`xcrun devicectl device info processes` and read `/status` (through the app's console, and later through the LAN
+listener from S3).
+
+**Observed.**
+
+- Leo's report: step 1 ("started" or the alert text) has no reported value. Step 2, the status line:
+  `Live 0.5 fps 886x1918 seq 268 (and counting) x ms old` (he wrote `x` for the changing age).
+- The process list at 23:58:09 held both processes:
+  `13770 .../HIDPhone.app/HIDPhone` and `13781 .../HIDPhone.app/PlugIns/HIDPhoneBroadcast.appex/HIDPhoneBroadcast`.
+- `/status` reported `width` 886, `height` 1918, `orientation` `up`, and `seq` grew from 138 (first sample) to 2033
+  (last sample before LAN was turned off).
+- The raw frame size is **886 × 1918** pixels. That is about 0.75 of the iPhone 16's native 1179 × 2556 panel
+  (the panel size is a published spec, not observed here).
+- `fpsIn` counts the frames the store keeps, and the skeleton keeps every frame, so it equals ReplayKit's delivery
+  rate. The rate follows the screen content (inference: ReplayKit sends a new frame only when the screen changes):
+  - static screen: about 1 frame per second (`fpsIn` 0.5 to 1.5; `seq` grew by 1 per second, `ageMs` about 500);
+  - screen in motion: up to **60 fps** (the highest samples: `60.5` three times and `60` six times; also `53.5`,
+    `47.5`, `41`).
+
+**Decision.** S1 passes: the free team signs and runs the extension. The capture pipeline must expect 886 × 1918
+frames and an uncapped rate of up to 60 fps, dropping to about 1 fps on a static screen. A frame can therefore be up to
+about 1 s old when the screen does not move; `ageMs` alone does not mean that capture stalled.
+
+## S2: can the app reach a listener in the extension over loopback?
+
+**Test.** The extension runs `FrameServer` on `127.0.0.1:8765`; the app calls `GET /status` once a second with the
+shared token. The app's Info.plist sets `NSAppTransportSecurity` / `NSAllowsLocalNetworking`.
+
+**Observed.** The app showed `Live 0.5 fps 886x1918 seq 268 ...` (Leo's step 2). The app's console printed, for
+example, `running(FrameStatus(live: true, seq: 170, ageMs: 284, width: 886, height: 1918, orientation: up,
+fpsIn: 39.5, fpsOut: 0.0, clients: 0, lan: false))`. In S3 the Mac used the token from the app's URL and got `200`, so
+the server accepted the token the app sends.
+
+**Decision.** S2 passes with `NSAllowsLocalNetworking`. Plain HTTP over loopback works between the app and the
+extension. A build without `NSAllowsLocalNetworking` was not tested.
+
+## S3: can the Mac reach the extension over the network?
+
+**Network found.** The Mac and the phone share the phone's Personal Hotspot. The phone has no `en0` address; its
+address on that network is `172.20.10.1` on `bridge100` (table in Environment). The old `LANAddress.wifiIPv4()` read
+only `en0`, so LAN mode would have failed with `no Wi-Fi address`.
+
+**Change (the rule decided before the test).** `LANAddress.ipv4()` returns the `en0` address when Wi-Fi has one,
+otherwise the `bridge100` address. Only these two interface names count, so it never returns a cellular (`pdp_ip*`),
+VPN (`utun*`), or loopback address, and the server never binds `0.0.0.0`. The error text became
+`no Wi-Fi or hotspot address`.
+
+**Test.** Leo turned on "Serve on LAN". The app showed `http://172.20.10.1:8765/stream?t=<token>` (Leo's step 3; the
+token is not recorded here). Step 4 (tap Copy) has no reported value, so the token was taken from the URL of step 3.
+From the Mac:
+
+```
+$ curl -s -w ' %{http_code}' -H 'Authorization: Bearer <token>' http://172.20.10.1:8765/status
+{"orientation":"up","ageMs":240,"fpsIn":1,"lan":true,"live":true,"clients":0,"fpsOut":0,"seq":1684,"width":886,"height":1918} 200
+
+$ curl -s -i -w ' %{http_code}' -H 'Authorization: Bearer wrong' http://172.20.10.1:8765/status
+HTTP/1.1 401 Unauthorized
+WWW-Authenticate: Bearer
+{"error":"missing or wrong token"} 401
+
+$ curl -s -o /dev/null -w '%{http_code}' 'http://172.20.10.1:8765/status?t=<token>'
+200
+```
+
+LAN off: the Mac sent `POST /config` `{"lan": false}` over the LAN listener (not the app's toggle) and got `200`
+with `"lan":false`. Then:
+
+```
+$ curl -sS http://172.20.10.1:8765/status
+curl: (7) Failed to connect to 172.20.10.1 port 8765 after 1007 ms: Couldn't connect to server
+$ nc -vz -G 3 172.20.10.1 8765
+nc: connectx to 172.20.10.1 port 8765 (tcp) failed: Connection refused
+```
+
+`ping 172.20.10.1` still answered, so the refusal comes from the closed listener, not from a lost network.
+
+**Decision.** S3 passes over the Personal Hotspot: the extension's listener on `bridge100` serves the Mac, the token
+check works over the network, and turning `lan` off closes the port. `GET /frame.jpg` answered
+`500 {"error":"JPEG encoding failed"}`, as expected while the skeleton has no JPEG encoder.

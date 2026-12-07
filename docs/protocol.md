@@ -125,7 +125,7 @@ The board accepts a new bond only while its pairing window is open: for 120 s af
 
 ## 2. Frame API
 
-The broadcast extension serves HTTP/1.1 on `127.0.0.1:8765`. With LAN mode on, it also listens on the Wi-Fi address, same port.
+The broadcast extension serves HTTP/1.1 on `127.0.0.1:8765`. With LAN mode on, it also listens on the phone's LAN address, same port: the Wi-Fi address, or the Personal Hotspot address when Wi-Fi has none (the phone then hosts the network). It never listens on a cellular, VPN, or wildcard address.
 
 ### Requests
 
@@ -144,7 +144,7 @@ The broadcast extension serves HTTP/1.1 on `127.0.0.1:8765`. With LAN mode on, i
 | `GET /frame.jpg` | `200` with the latest JPEG and headers `X-Frame-Seq`, `X-Frame-Age-Ms`, `X-Frame-Width`, `X-Frame-Height`. `503` when no frame exists yet. |
 | `GET /frame.jpg?after=SEQ&wait=MS` | Long poll. Answers like `/frame.jpg` as soon as a frame with `seq > SEQ` exists, or `204` after MS (0 to 30000). `after` and `wait` default to 0, so `?wait=MS` alone waits for the first frame. Invalid values get `400`. |
 | `GET /stream?fps=N` | `200` `multipart/x-mixed-replace; boundary=frame`. One JPEG part per new frame, at most N per second (1 to 30, default 5). Each part has `Content-Type: image/jpeg`, `Content-Length`, and `X-Frame-Seq`. A slow client skips to the latest frame; the server never queues frames for a client. |
-| `POST /config` | JSON body with any of the config fields below. `200` with the full config, or `400` with `{"error": "..."}`. If `lan: true` cannot open a listener (no Wi-Fi address), the reply is `400` and `lan` stays false. |
+| `POST /config` | JSON body with any of the config fields below. `200` with the full config, or `400` with `{"error": "..."}`. If `lan: true` cannot open a listener (no Wi-Fi or hotspot address), the reply is `400` and `lan` stays false. |
 | `POST /claim` | Fallback auth, below. `200` `{"token": "..."}`, or `403`. |
 
 `/status` body:
@@ -171,7 +171,7 @@ Config fields:
 
 ### Token
 
-The preferred source of the token is a shared keychain item that the app writes and the extension reads. If the Personal Team cannot provision Keychain Sharing, the server uses the claim fallback: for 10 s after the broadcast starts, the first `POST /claim` gets a fresh random token, and every later claim gets `403`.
+The app and the extension share the token through a keychain item: the first one that needs it creates it, and the extension starts the server with it. The Personal Team provisions Keychain Sharing (`docs/spikes.md`, S4). The server also implements a claim fallback for a build without Keychain Sharing: for 10 s after the broadcast starts, the first `POST /claim` gets a fresh random token, and every later claim gets `403`. The app does not use it.
 
 ## 3. Agent action schema
 

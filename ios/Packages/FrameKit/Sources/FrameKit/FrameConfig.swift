@@ -12,7 +12,7 @@ public struct FrameConfig: Sendable, Equatable, Codable {
     public var maxEdge: Int
     /// JPEG quality, 0.1 to 1.0.
     public var quality: Double
-    /// Whether the server also listens on the Wi-Fi address.
+    /// Whether the server also listens on the LAN address: Wi-Fi, otherwise the Personal Hotspot bridge.
     public var lan: Bool
 
     public init(fpsCap: Double = 5, maxEdge: Int = 1280, quality: Double = 0.7, lan: Bool = false) {

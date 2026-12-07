@@ -11,14 +11,14 @@ public enum FrameServerError: Error, CustomStringConvertible {
         switch self {
         case .alreadyStarted: "the server is already running"
         case .notStarted: "the server is not running"
-        case .noLANAddress: "no Wi-Fi address"
+        case .noLANAddress: "no Wi-Fi or hotspot address"
         case .stopped: "the server was stopped"
         }
     }
 }
 
 /// The frame HTTP server (`docs/protocol.md` section 2). Listens on 127.0.0.1 and, while `lan` is on,
-/// also on the Wi-Fi address, on the same port.
+/// also on the LAN address (`LANAddress.ipv4()`: Wi-Fi, otherwise the Personal Hotspot bridge), on the same port.
 public final class FrameServer: Sendable {
     /// The port in `docs/protocol.md` section 2.
     public static let defaultPort: UInt16 = 8765
@@ -31,7 +31,7 @@ public final class FrameServer: Sendable {
         public var claimWindow: Duration
         /// Config before the first `POST /config`. With `lan: true`, `start()` also opens the LAN listener.
         public var config: FrameConfig
-        /// The address the LAN listener binds to. Defaults to the IPv4 address of `en0` (Wi-Fi).
+        /// The address the LAN listener binds to. Defaults to `LANAddress.ipv4()`: Wi-Fi, otherwise the hotspot bridge.
         public var lanAddress: @Sendable () -> String?
         /// The clock for the claim window.
         public var now: @Sendable () -> ContinuousClock.Instant
@@ -41,7 +41,7 @@ public final class FrameServer: Sendable {
             auth: FrameAuth,
             claimWindow: Duration = .seconds(10),
             config: FrameConfig = FrameConfig(),
-            lanAddress: @escaping @Sendable () -> String? = { LANAddress.wifiIPv4() },
+            lanAddress: @escaping @Sendable () -> String? = { LANAddress.ipv4() },
             now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }
         ) {
             self.port = port

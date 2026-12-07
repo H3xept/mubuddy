@@ -106,7 +106,7 @@ import Testing
     }
 
     @Test func lanConfigOpensAndClosesTheSecondListener() async throws {
-        // IPv6 loopback stands in for the Wi-Fi address: a second address on the same port.
+        // IPv6 loopback stands in for the LAN address: a second address on the same port.
         let store = FrameStore()
         let (server, base) = try await startServer(store, lanAddress: "::1")
         defer { server.stop() }
@@ -129,7 +129,7 @@ import Testing
         defer { server.stop() }
         let (body, response) = try await get("\(base)/config", method: "POST", body: #"{"lan": true}"#)
         #expect(response.statusCode == 400)
-        #expect((try JSONSerialization.jsonObject(with: body) as? [String: Any])?["error"] as? String == "lan: no Wi-Fi address")
+        #expect((try JSONSerialization.jsonObject(with: body) as? [String: Any])?["error"] as? String == "lan: no Wi-Fi or hotspot address")
         #expect(server.config.lan == false)
     }
 

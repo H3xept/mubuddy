@@ -29,14 +29,14 @@ struct HomeView: View {
     private var statusText: String {
         switch capture.phase {
         case .stopped: "Stopped"
-        case .unclaimed: "Capture runs, but this app has no token. Stop the broadcast and start it again."
+        case .failed(let reason): reason
         case .running(let status):
             "\(status.live ? "Live" : "Paused") · \(status.fpsIn) fps · \(status.width)×\(status.height) · seq \(status.seq) · \(status.ageMs) ms old"
         }
     }
 
     private var lanURL: String? {
-        guard let address = LANAddress.wifiIPv4(), let token = capture.client.token else { return nil }
+        guard let address = LANAddress.ipv4(), let token = capture.client.token else { return nil }
         return "http://\(address):\(FrameServer.defaultPort)/stream?t=\(token)"
     }
 }

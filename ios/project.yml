@@ -29,6 +29,13 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.leonardocascianelli.hidphone
+    entitlements:
+      path: App/HIDPhone.entitlements
+      properties:
+        # The app and the extension share the frame token through this keychain group (docs/spikes.md, S4).
+        # It stays first: SharedToken names no access group, so its item lands in the first one.
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.leonardocascianelli.hidphone
     info:
       path: App/Info.plist
       properties:
@@ -53,6 +60,11 @@ targets:
       base:
         # The app derives this ID as its own bundle ID plus ".broadcast".
         PRODUCT_BUNDLE_IDENTIFIER: com.leonardocascianelli.hidphone.broadcast
+    entitlements:
+      path: BroadcastExtension/HIDPhoneBroadcast.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.leonardocascianelli.hidphone
     info:
       path: BroadcastExtension/Info.plist
       properties:

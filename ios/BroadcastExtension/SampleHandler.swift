@@ -6,18 +6,20 @@ import ReplayKit
 /// `@unchecked Sendable`: every stored property is an immutable reference to a `Sendable` object.
 final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
     private let store: FrameStore
-    private let server: FrameServer
+    /// The server with the token the app shares through the keychain, or why the keychain did not give it.
+    private let server: Result<FrameServer, any Error>
 
     override init() {
-        store = FrameStore()
-        server = FrameServer(store: store, options: .init(auth: .claim))
+        let store = FrameStore()
+        self.store = store
+        server = Result { FrameServer(store: store, options: .init(auth: .token(try SharedToken.loadOrCreate()))) }
         super.init()
     }
 
     override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
         Task {
             do {
-                try await server.start()
+                try await server.get().start()
                 BroadcastSignal.started.post()
             } catch {
                 // iOS shows this text in an alert and ends the broadcast.
@@ -45,7 +47,7 @@ final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
 
     override func broadcastFinished() {
         store.setLive(false)
-        server.stop()
+        try? server.get().stop()
         BroadcastSignal.finished.post()
     }
 }

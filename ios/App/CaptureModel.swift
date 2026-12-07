@@ -8,23 +8,32 @@ final class CaptureModel {
         /// No server answers on 127.0.0.1: no broadcast runs.
         case stopped
         case running(FrameStatus)
-        /// A broadcast runs, but another client holds its token or its claim window is over.
-        case unclaimed
+        /// A broadcast runs, but the server rejects this app's requests, with the reason.
+        case failed(String)
     }
 
     private(set) var phase = Phase.stopped
-    /// Why the server rejected the last config, for example `lan: no Wi-Fi address`.
+    /// Why the server rejected the last config, for example `lan: no Wi-Fi or hotspot address`.
     private(set) var configError: String?
     /// The settings the app wants. The server starts each broadcast with its defaults, so the app sends these after it connects.
     var config = FrameConfig() {
         didSet { if config != oldValue { Task { await sendConfig() } } }
     }
 
-    private(set) var client = FrameClient()
+    /// Carries the token that the extension also reads from the keychain.
+    let client: FrameClient
+    /// Why the keychain did not give the token; the server then answers `401`.
+    private let tokenError: String?
     private var configSent = false
-    private var refreshing = false
 
     init() {
+        do {
+            client = FrameClient(token: try SharedToken.loadOrCreate())
+            tokenError = nil
+        } catch {
+            client = FrameClient()
+            tokenError = "\(error)"
+        }
         BroadcastSignal.started.observe { [weak self] in
             self?.configSent = false
             Task { await self?.refresh() }
@@ -43,29 +52,14 @@ final class CaptureModel {
     }
 
     func refresh() async {
-        // One at a time: two refreshes at once would send two claims, and the second claim always fails.
-        guard !refreshing else { return }
-        refreshing = true
-        defer { refreshing = false }
         do {
-            phase = .running(try await connectedStatus())
+            phase = .running(try await client.status())
             if !configSent { await sendConfig() }
-        } catch is FrameAPIError {
-            phase = .unclaimed
+        } catch let error as FrameAPIError {
+            phase = .failed(tokenError ?? "The frame server answered \(error.status): \(error.message)")
         } catch {
             phase = .stopped
             configSent = false
-        }
-    }
-
-    /// `/status`, after a claim when the server does not know this app's token.
-    private func connectedStatus() async throws -> FrameStatus {
-        do {
-            return try await client.status()
-        } catch let error as FrameAPIError where error.status == 401 {
-            client.token = try await client.claim()
-            configSent = false
-            return try await client.status()
         }
     }
 

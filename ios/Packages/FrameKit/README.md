@@ -2,7 +2,8 @@
 
 The frame HTTP server that the broadcast upload extension embeds. It implements the frame API in
 `docs/protocol.md` section 2: `/status`, `/frame.jpg` (plain and long poll), `/stream` (MJPEG),
-`POST /config` and `POST /claim`, on `127.0.0.1:8765` and, while `lan` is on, on the Wi-Fi address.
+`POST /config` and `POST /claim`, on `127.0.0.1:8765` and, while `lan` is on, on the LAN address (Wi-Fi, otherwise
+the Personal Hotspot bridge).
 
 Foundation and Network.framework only. iOS 17, macOS 14, Swift 6 language mode.
 
@@ -17,10 +18,15 @@ final class SampleHandler: RPBroadcastSampleHandler {
     var server: FrameServer?
 
     override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
-        // .token(t) when the app shared a token through the keychain; .claim otherwise
-        // (the first POST /claim within 10 s gets a fresh token).
-        let auth: FrameAuth = Keychain.sharedToken().map { .token($0) } ?? .claim
-        let server = FrameServer(store: store, options: .init(auth: auth)) { config in
+        // The app and the extension read the same token from one keychain item. Without Keychain Sharing,
+        // .claim is the fallback: the first POST /claim within 10 s gets a fresh token.
+        let token: String
+        do {
+            token = try SharedToken.loadOrCreate()
+        } catch {
+            return finishBroadcastWithError(error)
+        }
+        let server = FrameServer(store: store, options: .init(auth: .token(token))) { config in
             // Runs on a background thread after a POST /config changed something.
             // fpsCap, maxEdge and quality are for the capture pipeline; FrameKit handles lan itself.
         }
@@ -51,7 +57,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
 }
 ```
 
-`Keychain`, `scaledUprightCopy` and `jpegEncoder` stand for the extension's own code. The encoder closure is
+`scaledUprightCopy` and `jpegEncoder` stand for the extension's own code. The encoder closure is
 `@Sendable`, and `CVPixelBuffer` is not `Sendable` in Swift 6, so the real code wraps the buffer in a small
 `@unchecked Sendable` box. This is safe because the store runs encoders only on one serial queue, never at the same time.
 
@@ -64,9 +70,14 @@ final class SampleHandler: RPBroadcastSampleHandler {
 - `/stream` waits for each write to finish before it picks the next frame, so a slow client gets the newest
   frame and skips the ones in between.
 - `clients` in `/status` counts open `/stream` connections plus long polls that are waiting.
-- `lan: true` binds a second listener to `LANAddress.wifiIPv4()` (`en0`) on the same port. If there is no
-  Wi-Fi address, `POST /config` answers `400` with `{"error": "lan: no Wi-Fi address"}`. Turning `lan` off also
-  closes the connections that came in over Wi-Fi.
+- `lan: true` binds a second listener to `LANAddress.ipv4()` on the same port: the Wi-Fi (`en0`) address, or
+  the Personal Hotspot bridge (`bridge100`) address when Wi-Fi has none. It never binds a cellular, VPN, loopback
+  or wildcard address. With neither address, `POST /config` answers `400` with
+  `{"error": "lan: no Wi-Fi or hotspot address"}`. Turning `lan` off also closes the connections that came in
+  over the LAN listener.
+- `SharedToken.loadOrCreate()` reads the token from one generic-password keychain item, or creates it. The item
+  names no access group, so it lands in the first group of the `keychain-access-groups` entitlement, which the app
+  and the extension both list first.
 - `stop()` closes both listeners and cancels every connection; waiting long polls and streams end at once.
 - A client that has not sent a complete request within 10 s is disconnected.
 
