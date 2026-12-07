@@ -2,7 +2,8 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#include <zephyr/bluetooth/conn.h>
+
+struct bt_conn;
 
 /* Absolute pointer range on both axes: a screen fraction times 32767. */
 #define HID_ABS_MAX 32767
@@ -19,12 +20,19 @@ void hid_disconnected(struct bt_conn *conn);
 /* The phone is connected, encrypted, and subscribed to the mouse report. */
 bool hid_ready(void);
 bool hid_pointer_absolute(void);
+
+/*
+ * Everything below belongs to one thread, the command worker: the HIDS
+ * library is not thread safe, and the report state has no lock.
+ */
+
+/* The mouse buttons that the phone holds down, as far as the board knows. */
 uint8_t hid_buttons(void);
 
 /*
- * Report senders. Call them from one thread only (the command worker): the
- * HIDS library is not thread safe. Each returns 0 once the report is queued
- * in the Bluetooth stack, or a negative errno.
+ * Report senders. Each returns 0 once the report is queued in the Bluetooth
+ * stack, or a negative errno. A press that fails leaves the button state as
+ * it was. A release that fails is retried by hid_poll().
  */
 #if defined(CONFIG_APP_POINTER_RELATIVE)
 int hid_mouse_move(int8_t dx, int8_t dy);
@@ -36,11 +44,12 @@ int hid_mouse_wheel(int8_t wheel);
 int hid_keyboard(uint8_t modifiers, uint8_t usage);
 int hid_consumer(uint16_t usage);
 
-/* Releases every button and key. A failed release is retried by hid_poll(). */
+/* Releases every button and key. */
 int hid_release_all(void);
 
 /*
- * Periodic safety work, called by the worker when idle: retries a pending
- * release, and releases a mouse button that was held for 5 s with no report.
+ * Safety work. Call it before every command and at least every 100 ms: it
+ * forgets held inputs after a disconnect, retries a release that failed, and
+ * releases a mouse button that was held for 5 s with no mouse report.
  */
 void hid_poll(void);

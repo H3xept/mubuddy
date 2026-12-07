@@ -1,21 +1,95 @@
 #include "cmd.h"
 
 #include <errno.h>
+#include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <zephyr/bluetooth/bluetooth.h>
-#include <zephyr/kernel.h>
 
 #include "actions.h"
 #include "hid.h"
+#include "system.h"
 
-#define FW_VERSION "0.1.0"
 #define MAX_ARGS   5
+#define DETAIL_MAX 96
+/* A command's result when the line does not match its synopsis. */
+#define CMD_USAGE  1
 
-struct args {
-	long v[MAX_ARGS];
-	int n;
+enum verb {
+	V_PING,
+	V_INFO,
+	V_RESET,
+	V_UNPAIR,
+	V_BOOTLOADER,
+	V_PRESS,
+	V_RELEASE,
+	V_CLICK,
+	V_HOME,
+	V_SCROLL,
+	V_MOVEBY,
+	V_TAP,
+	V_MOVE,
+	V_LONGPRESS,
+	V_DRAG,
+	V_FLICK,
+	V_TYPE,
+	V_KEY,
+};
+
+struct range {
+	long min, max;
+};
+
+#define COORD {0, HID_ABS_MAX}
+#define DELTA {-HID_ABS_MAX, HID_ABS_MAX}
+
+static const struct command {
+	const char *name;
+	/* Shown after "usage: ". */
+	const char *synopsis;
+	enum verb verb;
+	/* A text command gets the rest of the line as it is. The others get integers. */
+	bool text;
+	uint8_t min_args, max_args;
+	struct range range[MAX_ARGS];
+} commands[] = {
+	{"ping", "ping", V_PING},
+	{"info", "info", V_INFO},
+	{"reset", "reset", V_RESET},
+	{"unpair", "unpair", V_UNPAIR},
+	{"bootloader", "bootloader", V_BOOTLOADER},
+	{"press", "press", V_PRESS},
+	{"release", "release", V_RELEASE},
+	{"click", "click", V_CLICK},
+	{"home", "home", V_HOME},
+	{"scroll", "scroll N (-127 to 127)", V_SCROLL, false, 1, 1, {{-127, 127}}},
+	{"moveby", "moveby DX DY (-32767 to 32767)", V_MOVEBY, false, 2, 2, {DELTA, DELTA}},
+	{"tap", "tap X Y (0-32767)", V_TAP, false, 2, 2, {COORD, COORD}},
+	{"move", "move X Y (0-32767)", V_MOVE, false, 2, 2, {COORD, COORD}},
+	{"longpress",
+	 "longpress X Y MS (X, Y 0-32767; MS 1-60000)",
+	 V_LONGPRESS,
+	 false,
+	 3,
+	 3,
+	 {COORD, COORD, {1, ACT_LONGPRESS_MAX_MS}}},
+	{"drag",
+	 "drag X1 Y1 X2 Y2 [MS] (0-32767; MS 0-10000)",
+	 V_DRAG,
+	 false,
+	 4,
+	 5,
+	 {COORD, COORD, COORD, COORD, {0, ACT_DRAG_MAX_MS}}},
+	{"flick",
+	 "flick X1 Y1 X2 Y2 (0-32767)",
+	 V_FLICK,
+	 false,
+	 4,
+	 4,
+	 {COORD, COORD, COORD, COORD}},
+	{"type", "type TEXT", V_TYPE, true},
+	{"key", "key COMBO (e.g. cmd+space, return, volup)", V_KEY, true},
 };
 
 /* Splits off the next space-separated word; *rest points after it. */
@@ -42,46 +116,143 @@ static char *next_word(char **rest)
 	return s;
 }
 
+/* True when the whole word is a decimal integer from INT32_MIN to INT32_MAX. */
 static bool parse_long(const char *s, long *out)
 {
 	char *end;
 
-	if (!s || !*s) {
-		return false;
-	}
+	errno = 0;
 	*out = strtol(s, &end, 10);
-	return *end == '\0';
+	return end != s && *end == '\0' && errno == 0 && *out >= INT32_MIN && *out <= INT32_MAX;
 }
 
-/* Parses all remaining words as integers. False on a non-number or too many. */
-static bool parse_args(char *rest, struct args *a)
+/* Parses the rest of the line as the command's integers. False when they break its synopsis. */
+static bool parse_args(const struct command *c, char *rest, long *v, int *n)
 {
 	char *w;
 
-	a->n = 0;
+	*n = 0;
 	while ((w = next_word(&rest))) {
-		if (a->n == MAX_ARGS || !parse_long(w, &a->v[a->n])) {
+		const struct range *r = &c->range[*n];
+
+		if (*n == c->max_args || !parse_long(w, &v[*n]) || v[*n] < r->min ||
+		    v[*n] > r->max) {
 			return false;
 		}
-		a->n++;
+		(*n)++;
 	}
-	return true;
+	return *n >= c->min_args;
 }
 
-static bool in_range(const struct args *a)
+static int run_type(const char *text, char *detail, size_t detail_len)
 {
-	for (int i = 0; i < a->n; i++) {
-		if (a->v[i] < 0 || a->v[i] > HID_ABS_MAX) {
-			return false;
+	size_t typed;
+
+	/* The text starts at the first character that is not a space. */
+	while (*text == ' ') {
+		text++;
+	}
+	if (!*text) {
+		return CMD_USAGE;
+	}
+	int err = act_type(text, &typed);
+
+	if (err) {
+		snprintf(detail, detail_len, "typed %u of %u", (unsigned int)typed,
+			 (unsigned int)strlen(text));
+	}
+	return err;
+}
+
+static int run_key(char *text)
+{
+	char *combo = next_word(&text);
+
+	if (!combo || next_word(&text)) {
+		return CMD_USAGE;
+	}
+	return act_key(combo);
+}
+
+static void info_detail(char *detail, size_t detail_len)
+{
+	struct system_info info;
+
+	system_info_get(&info);
+	snprintf(detail, detail_len, "fw=%s ptr=%s ready=%d buttons=%u bonds=%d up=%lld",
+		 info.fw_version, info.pointer_absolute ? "abs" : "rel", info.ready, info.buttons,
+		 info.bonds, (long long)info.uptime_ms);
+}
+
+/* Returns 0, a negative errno, or CMD_USAGE. On an error, detail can say how far the command got.
+ */
+static int run(const struct command *c, char *rest, char *detail, size_t detail_len)
+{
+	long v[MAX_ARGS];
+	int n;
+
+	if (c->verb == V_TYPE) {
+		return run_type(rest, detail, detail_len);
+	}
+	if (c->verb == V_KEY) {
+		return run_key(rest);
+	}
+	if (!parse_args(c, rest, v, &n)) {
+		return CMD_USAGE;
+	}
+	switch (c->verb) {
+	case V_PING:
+		return 0;
+	case V_INFO:
+		info_detail(detail, detail_len);
+		return 0;
+	case V_RESET:
+		return hid_release_all();
+	case V_UNPAIR:
+		return system_unpair();
+	case V_BOOTLOADER:
+		return system_bootloader();
+	case V_PRESS:
+		return act_press();
+	case V_RELEASE:
+		return act_release();
+	case V_CLICK:
+		return act_click();
+	case V_SCROLL:
+		return act_scroll((int8_t)v[0]);
+	case V_MOVEBY:
+		return act_move_by((int)v[0], (int)v[1]);
+#if defined(CONFIG_APP_POINTER_RELATIVE)
+	default:
+		/* The other gestures aim, and a relative pointer cannot. */
+		return -ENOTSUP;
+#else
+	case V_HOME:
+		return act_home();
+	case V_TAP:
+		return act_tap(v[0], v[1]);
+	case V_MOVE:
+		return act_move(v[0], v[1]);
+	case V_LONGPRESS:
+		return act_longpress(v[0], v[1], v[2]);
+	case V_DRAG:
+		return act_drag(v[0], v[1], v[2], v[3], n == 5 ? v[4] : 0);
+	case V_FLICK:
+		return act_flick(v[0], v[1], v[2], v[3]);
+	default:
+		return -ENOTSUP;
+#endif
+	}
+}
+
+static const struct command *find_command(const char *name)
+{
+	for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
+		if (!strcmp(name, commands[i].name)) {
+			return &commands[i];
 		}
 	}
-	return true;
-}
-
-static void count_bond(const struct bt_bond_info *info, void *user_data)
-{
-	ARG_UNUSED(info);
-	(*(int *)user_data)++;
+	return NULL;
 }
 
 static const char *error_reason(int err)
@@ -98,151 +269,39 @@ static const char *error_reason(int err)
 	}
 }
 
-/* Runs a verb whose args are already parsed. Returns 0, an errno, or 1 for "usage". */
-static int run(const char *verb, char *rest, char *detail, size_t detail_len)
-{
-	struct args a;
-
-	if (!strcmp(verb, "type")) {
-		size_t typed = 0;
-
-		while (*rest == ' ') {
-			rest++;
-		}
-		int err = act_type(rest, &typed);
-
-		if (err) {
-			snprintf(detail, detail_len, "typed %u of %u", (unsigned)typed,
-				 (unsigned)strlen(rest));
-		}
-		return err;
-	}
-	if (!strcmp(verb, "key")) {
-		char *combo = next_word(&rest);
-
-		return combo ? act_key(combo) : 1;
-	}
-	if (!parse_args(rest, &a)) {
-		return 1;
-	}
-	if (!strcmp(verb, "ping")) {
-		return 0;
-	}
-	if (!strcmp(verb, "info")) {
-		int bonds = 0;
-
-		bt_foreach_bond(BT_ID_DEFAULT, count_bond, &bonds);
-		snprintf(detail, detail_len, "fw=%s ptr=%s ready=%d buttons=%u bonds=%d up=%lld",
-			 FW_VERSION, hid_pointer_absolute() ? "abs" : "rel", hid_ready(),
-			 hid_buttons(), bonds, k_uptime_get());
-		return 0;
-	}
-	if (!strcmp(verb, "reset")) {
-		return a.n == 0 ? hid_release_all() : 1;
-	}
-	if (!strcmp(verb, "unpair")) {
-		return a.n == 0 ? bt_unpair(BT_ID_DEFAULT, NULL) : 1;
-	}
-	if (!strcmp(verb, "press")) {
-		return a.n == 0 ? act_press() : 1;
-	}
-	if (!strcmp(verb, "release")) {
-		return a.n == 0 ? act_release() : 1;
-	}
-	if (!strcmp(verb, "click")) {
-		return a.n == 0 ? act_click() : 1;
-	}
-	if (!strcmp(verb, "home")) {
-		return a.n == 0 ? act_home() : 1;
-	}
-	if (!strcmp(verb, "scroll")) {
-		return a.n == 1 ? act_scroll((int)a.v[0]) : 1;
-	}
-	if (!strcmp(verb, "moveby")) {
-		return a.n == 2 ? act_move_by((int)a.v[0], (int)a.v[1]) : 1;
-	}
-	/* Everything below takes screen coordinates. */
-	if (!strcmp(verb, "tap")) {
-		return a.n == 2 && in_range(&a) ? act_tap(a.v[0], a.v[1]) : 1;
-	}
-	if (!strcmp(verb, "move")) {
-		return a.n == 2 && in_range(&a) ? act_move(a.v[0], a.v[1]) : 1;
-	}
-	if (!strcmp(verb, "longpress")) {
-		if (a.n != 3 || a.v[2] < 1 || a.v[2] > 60000) {
-			return 1;
-		}
-		a.n = 2;
-		return in_range(&a) ? act_longpress(a.v[0], a.v[1], a.v[2]) : 1;
-	}
-	if (!strcmp(verb, "drag")) {
-		if ((a.n != 4 && a.n != 5) || (a.n == 5 && (a.v[4] < 0 || a.v[4] > 10000))) {
-			return 1;
-		}
-		uint32_t ms = a.n == 5 ? a.v[4] : 0;
-
-		a.n = 4;
-		return in_range(&a) ? act_drag(a.v[0], a.v[1], a.v[2], a.v[3], ms) : 1;
-	}
-	if (!strcmp(verb, "flick")) {
-		return a.n == 4 && in_range(&a) ? act_flick(a.v[0], a.v[1], a.v[2], a.v[3]) : 1;
-	}
-	return -ENOENT;
-}
-
-static const char *usage(const char *verb)
-{
-	static const struct {
-		const char *verb, *usage;
-	} table[] = {
-		{"tap", "tap X Y (0-32767)"},
-		{"move", "move X Y (0-32767)"},
-		{"moveby", "moveby DX DY"},
-		{"longpress", "longpress X Y MS (X, Y 0-32767; MS 1-60000)"},
-		{"drag", "drag X1 Y1 X2 Y2 [MS] (0-32767; MS 0-10000)"},
-		{"flick", "flick X1 Y1 X2 Y2 (0-32767)"},
-		{"scroll", "scroll N"},
-		{"key", "key COMBO (e.g. cmd+space, return, volup)"},
-	};
-
-	for (size_t i = 0; i < ARRAY_SIZE(table); i++) {
-		if (!strcmp(verb, table[i].verb)) {
-			return table[i].usage;
-		}
-	}
-	return verb;
-}
-
 void cmd_execute(char *line, char *reply, size_t reply_len)
 {
 	char *rest = line;
 	char *id_word = next_word(&rest);
-	char *verb = next_word(&rest);
+	char *name = next_word(&rest);
+	char detail[DETAIL_MAX] = "";
 	long id;
-	char detail[96] = "";
 
-	if (!id_word || !verb || !parse_long(id_word, &id) || id < 0) {
+	if (!name || !parse_long(id_word, &id) || id < 0) {
 		snprintf(reply, reply_len, "? err usage: <id> <verb> [args]");
 		return;
 	}
-	int err = run(verb, rest, detail, sizeof(detail));
+	const struct command *c = find_command(name);
+
+	if (!c) {
+		snprintf(reply, reply_len, "%ld err unknown command", id);
+		return;
+	}
+	int err = run(c, rest, detail, sizeof(detail));
 
 	if (err == 0) {
-		snprintf(reply, reply_len, detail[0] ? "%ld ok %s" : "%ld ok", id, detail);
-	} else if (err == 1) {
-		snprintf(reply, reply_len, "%ld err usage: %s", id, usage(verb));
-	} else if (err == -ENOENT) {
-		snprintf(reply, reply_len, "%ld err unknown command", id);
+		snprintf(reply, reply_len, "%ld ok%s%s", id, detail[0] ? " " : "", detail);
+	} else if (err == CMD_USAGE) {
+		snprintf(reply, reply_len, "%ld err usage: %s", id, c->synopsis);
 	} else {
 		const char *reason = error_reason(err);
+		char code[24];
 
-		if (detail[0]) {
-			snprintf(reply, reply_len, "%ld err %s: %s", id, detail,
-				 reason ? reason : "report failed");
-		} else if (reason) {
-			snprintf(reply, reply_len, "%ld err %s", id, reason);
-		} else {
-			snprintf(reply, reply_len, "%ld err report failed (%d)", id, err);
+		if (!reason) {
+			snprintf(code, sizeof(code), "report failed (%d)", err);
+			reason = code;
 		}
+		snprintf(reply, reply_len, "%ld err %s%s%s", id, detail, detail[0] ? ": " : "",
+			 reason);
 	}
 }

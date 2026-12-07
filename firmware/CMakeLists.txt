@@ -10,4 +10,5 @@ target_sources(app PRIVATE
   src/keys.c
   src/cmd.c
   src/serial_link.c
+  src/system.c
 )
