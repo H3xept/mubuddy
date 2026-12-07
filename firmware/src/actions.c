@@ -8,18 +8,17 @@
 #include "keys.h"
 
 /* Timing from upstream ESP32 iPhone Agent, measured on iPhones and iPads. */
-#define SETTLE_MS        60   /* move -> press: iOS ignores X/Y in a report that changes a button */
-#define CLICK_HOLD_MS    60
-#define STEP_MS          8    /* one report per step while gliding */
-#define GLIDE_STEP       245  /* of 32767 per step: a list scrolls as far as it is dragged */
-#define FLICK_STEP       2000 /* a fast stroke for system gestures (Home) */
-#define MAX_REPORTS      250  /* caps a glide at about 2 s */
-#define STILL_DELTA      16   /* about one pixel: rest moves before a lift stop inertia */
-#define STILL_REPORTS    4
-#define STILL_MS         30
-#define KEY_MS           8
-#define COMBO_HOLD_MS    30
-#define LONGPRESS_MAX_MS 60000
+#define SETTLE_MS     60 /* move -> press: iOS ignores X/Y in a report that changes a button */
+#define CLICK_HOLD_MS 60
+#define STEP_MS       8    /* one report per step while gliding */
+#define GLIDE_STEP    245  /* of 32767 per step: a list scrolls as far as it is dragged */
+#define FLICK_STEP    2000 /* a fast stroke for system gestures (Home) */
+#define MAX_REPORTS   250  /* the most reports in one glide: about 2 s at STEP_MS */
+#define STILL_DELTA   16   /* about one pixel: rest moves before a lift stop inertia */
+#define STILL_REPORTS 4
+#define STILL_MS      30
+#define KEY_MS        8
+#define COMBO_HOLD_MS 30
 
 #define TRY(expr)                                                                                  \
 	do {                                                                                       \
@@ -64,10 +63,10 @@ int act_click(void)
 	return hid_mouse_buttons(0);
 }
 
-int act_scroll(int amount)
+int act_scroll(int8_t amount)
 {
 	TRY(ready());
-	return hid_mouse_wheel((int8_t)CLAMP(amount, -127, 127));
+	return hid_mouse_wheel(amount);
 }
 
 int act_key(const char *combo)
@@ -123,25 +122,6 @@ int act_move_by(int dx, int dy)
 	return 0;
 }
 
-int act_tap(uint16_t x, uint16_t y) { ARG_UNUSED(x); ARG_UNUSED(y); return -ENOTSUP; }
-int act_move(uint16_t x, uint16_t y) { ARG_UNUSED(x); ARG_UNUSED(y); return -ENOTSUP; }
-int act_drag(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, uint32_t ms)
-{
-	ARG_UNUSED(x1); ARG_UNUSED(y1); ARG_UNUSED(x2); ARG_UNUSED(y2); ARG_UNUSED(ms);
-	return -ENOTSUP;
-}
-int act_flick(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2)
-{
-	ARG_UNUSED(x1); ARG_UNUSED(y1); ARG_UNUSED(x2); ARG_UNUSED(y2);
-	return -ENOTSUP;
-}
-int act_longpress(uint16_t x, uint16_t y, uint32_t ms)
-{
-	ARG_UNUSED(x); ARG_UNUSED(y); ARG_UNUSED(ms);
-	return -ENOTSUP;
-}
-int act_home(void) { return -ENOTSUP; }
-
 #else /* absolute pointer */
 
 static uint16_t cur_x, cur_y;
@@ -154,15 +134,15 @@ static int jump(uint16_t x, uint16_t y)
 	return 0;
 }
 
-/* Moves to (x, y) in n evenly spaced reports, one every STEP_MS. */
-static int glide_reports(uint16_t x, uint16_t y, int n)
+/* Moves to (x, y) in n evenly spaced reports, one every step_ms. */
+static int glide_reports(uint16_t x, uint16_t y, int n, uint32_t step_ms)
 {
 	int x0 = cur_x, y0 = cur_y;
 	int dx = x - x0, dy = y - y0;
 
 	for (int i = 1; i <= n; i++) {
 		TRY(jump(x0 + dx * i / n, y0 + dy * i / n));
-		k_msleep(STEP_MS);
+		k_msleep(step_ms);
 	}
 	return 0;
 }
@@ -171,7 +151,7 @@ static int glide(uint16_t x, uint16_t y, int step)
 {
 	int dist = MAX(abs(x - cur_x), abs(y - cur_y));
 
-	return glide_reports(x, y, MIN(dist / step + 1, MAX_REPORTS));
+	return glide_reports(x, y, MIN(dist / step + 1, MAX_REPORTS), STEP_MS);
 }
 
 /* Small still moves before a lift, so a dragged list stops where it is. */
@@ -222,7 +202,7 @@ int act_longpress(uint16_t x, uint16_t y, uint32_t ms)
 	TRY(ready());
 	TRY(point(x, y));
 	TRY(hid_mouse_buttons(HID_BUTTON_LEFT));
-	k_msleep(CLAMP(ms, 1, LONGPRESS_MAX_MS));
+	k_msleep(ms);
 	return hid_mouse_buttons(0);
 }
 
@@ -232,7 +212,11 @@ int act_drag(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, uint32_t ms)
 	TRY(point(x1, y1));
 	TRY(hid_mouse_buttons(HID_BUTTON_LEFT));
 	if (ms) {
-		TRY_PRESSED(glide_reports(x2, y2, CLAMP(ms / STEP_MS, 1, MAX_REPORTS)));
+		/* A stroke longer than MAX_REPORTS steps keeps its duration: the steps spread out.
+		 */
+		uint32_t step_ms = MAX(STEP_MS, DIV_ROUND_UP(ms, MAX_REPORTS));
+
+		TRY_PRESSED(glide_reports(x2, y2, MAX(ms / step_ms, 1), step_ms));
 	} else {
 		TRY_PRESSED(glide(x2, y2, GLIDE_STEP));
 	}

@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Keep equal to NCS_VERSION in the Makefile and to the container tag below.
+  NCS_VERSION: v3.4.3
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Host tests
+        run: make test
+
+  firmware:
+    runs-on: ubuntu-24.04
+    container: ghcr.io/nrfconnect/sdk-nrf-toolchain:v3.4.3
+    defaults:
+      run:
+        # The container sets up the toolchain environment only for bash.
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: app
+
+      - name: Restore the SDK
+        id: sdk
+        uses: actions/cache@v4
+        with:
+          path: ncs
+          key: ncs-${{ env.NCS_VERSION }}
+
+      - name: Fetch the SDK
+        if: steps.sdk.outputs.cache-hit != 'true'
+        run: |
+          west init -m https://github.com/nrfconnect/sdk-nrf --mr "$NCS_VERSION" ncs
+          cd ncs
+          west update --narrow -o=--depth=1
+
+      - name: Prepare
+        run: |
+          # The container user does not own the checkout.
+          git config --global --add safe.directory '*'
+          command -v make >/dev/null || (apt-get update && apt-get install -y make)
+          echo "MAKE_ARGS=TOOLCHAIN= NCS_DIR=$GITHUB_WORKSPACE/ncs" >> "$GITHUB_ENV"
+
+      - name: Check the format
+        run: make -C app format-check $MAKE_ARGS
+
+      - name: Build the absolute pointer firmware
+        run: make -C app build $MAKE_ARGS
+
+      - name: Build the relative pointer firmware
+        run: make -C app build-rel $MAKE_ARGS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          if-no-files-found: error
+          path: |
+            app/build/abs/zephyr/zephyr.uf2
+            app/build/rel/zephyr/zephyr.uf2

@@ -55,10 +55,10 @@ static const struct {
 	const char *name;
 	uint8_t usage;
 } named_keys[] = {
-	{"return", 0x28}, {"enter", 0x28}, {"escape", 0x29}, {"esc", 0x29},
-	{"backspace", 0x2A}, {"delete", 0x2A}, {"tab", 0x2B}, {"space", 0x2C},
-	{"right", 0x4F}, {"left", 0x50}, {"down", 0x51}, {"up", 0x52},
-	{"home", 0x4A}, {"end", 0x4D}, {"pageup", 0x4B}, {"pagedown", 0x4E},
+	{"return", 0x28},        {"enter", 0x28},  {"escape", 0x29}, {"esc", 0x29},
+	{"backspace", 0x2A},     {"delete", 0x2A}, {"tab", 0x2B},    {"space", 0x2C},
+	{"right", 0x4F},         {"left", 0x50},   {"down", 0x51},   {"up", 0x52},
+	{"home", 0x4A},          {"end", 0x4D},    {"pageup", 0x4B}, {"pagedown", 0x4E},
 	{"forwarddelete", 0x4C},
 };
 
@@ -66,8 +66,12 @@ static const struct {
 	const char *name;
 	uint16_t usage;
 } consumer_keys[] = {
-	{"volup", 0x00E9}, {"voldown", 0x00EA}, {"mute", 0x00E2},
-	{"playpause", 0x00CD}, {"next", 0x00B5}, {"prev", 0x00B6},
+	{"volup", 0x00E9},
+	{"voldown", 0x00EA},
+	{"mute", 0x00E2},
+	{"playpause", 0x00CD},
+	{"next", 0x00B5},
+	{"prev", 0x00B6},
 	/* Eject toggles the iOS software keyboard while a hardware keyboard is connected. */
 	{"eject", 0x00B8},
 };
