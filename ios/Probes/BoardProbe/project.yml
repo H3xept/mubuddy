@@ -1,0 +1,33 @@
+name: BoardProbe
+options:
+  bundleIdPrefix: com.leonardocascianelli.hidphone
+  deploymentTarget:
+    iOS: "18.0"
+settings:
+  base:
+    DEVELOPMENT_TEAM: A25CNQ56VR
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "6.0"
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+    GCC_TREAT_WARNINGS_AS_ERRORS: YES
+packages:
+  BoardKit:
+    path: ../../Packages/BoardKit
+targets:
+  BoardProbe:
+    type: application
+    platform: iOS
+    sources: [Sources]
+    dependencies:
+      - package: BoardKit
+    info:
+      path: Sources/Info.plist
+      properties:
+        CFBundleDisplayName: BoardProbe
+        UILaunchScreen: {}
+        NSBluetoothAlwaysUsageDescription: BoardProbe talks to the HIDPhone board over Bluetooth.
+        UIFileSharingEnabled: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.leonardocascianelli.hidphone.probe
+        TARGETED_DEVICE_FAMILY: "1"
