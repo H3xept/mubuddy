@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import glob
+import re
 import sys
 import time
 from pathlib import Path
@@ -25,7 +26,8 @@ from pathlib import Path
 import serial
 
 # The firmware is linked for the flash layout of this SoftDevice (application at 0x26000).
-SOFTDEVICE = "S140 6.1.1"
+# The bootloader writes the line as "SoftDevice: S140 version 6.1.1".
+SOFTDEVICE = re.compile(r"S140\s+(version\s+)?6\.1\.1\b")
 PORT_GLOB = "/dev/cu.usbmodem*"
 
 
@@ -89,31 +91,55 @@ def enter_bootloader(port_arg: str | None) -> Path:
         print(f"{port}: restarting into the bootloader")
     elif reply == "err unknown command":
         print(f"{port}: this firmware has no bootloader command. Short RST to GND twice within half a second.")
+        # A person does this step by hand: the wait is long.
+        return wait_for("the UF2 drive", bootloader_drive, timeout=180)
     else:
         raise FlashError(f"bootloader command failed: {reply}")
-    return wait_for("the UF2 drive", bootloader_drive, timeout=60)
+    return wait_for("the UF2 drive", bootloader_drive, timeout=30)
 
 
 def check_layout(drive: Path) -> None:
     info = (drive / "INFO_UF2.TXT").read_text(errors="replace")
-    if SOFTDEVICE not in info:
+    if not SOFTDEVICE.search(info):
         raise FlashError(
-            f"{drive}/INFO_UF2.TXT does not name SoftDevice {SOFTDEVICE}. "
+            f"{drive}/INFO_UF2.TXT does not name SoftDevice S140 6.1.1. "
             f"The firmware start address may be wrong for this bootloader:\n{info}"
         )
 
 
 def copy_firmware(uf2: Path, drive: Path) -> None:
     data = uf2.read_bytes()
+    write_error = None
     try:
         (drive / uf2.name).write_bytes(data)
-    except OSError:
-        # The bootloader restarts the board at the last block. macOS can then
-        # fail the write because the drive is gone. That case is a success.
-        if drive.exists():
-            raise
-    wait_for("the bootloader to restart the board", lambda: not drive.exists(), timeout=30)
+    except OSError as err:
+        # The bootloader restarts the board when it has the last block. macOS
+        # then fails the write with an I/O error, often while the drive is
+        # still listed. The drive that goes away is the sign of success.
+        write_error = err
+    try:
+        wait_for("the bootloader to restart the board", lambda: not drive.exists(), timeout=30)
+    except FlashError as err:
+        raise FlashError(f"{err} (write error: {write_error})") from write_error
     print(f"copied {uf2} ({len(data)} bytes)")
+
+
+def firmware_info(port_arg: str | None, timeout: float = 30.0) -> tuple[str, str]:
+    """Waits until the firmware answers `info`. Returns the port and the reply.
+
+    The bootloader has a serial port of its own, so a port that exists does
+    not show that the firmware runs. Only a reply does.
+    """
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        port = board_port(port_arg)
+        if port:
+            try:
+                return port, command(port, "info")
+            except (FlashError, serial.SerialException):
+                pass  # The firmware does not read the port yet.
+        time.sleep(0.5)
+    raise FlashError(f"the new firmware did not answer `info` within {timeout:.0f} s")
 
 
 def main() -> int:
@@ -128,11 +154,9 @@ def main() -> int:
         drive = enter_bootloader(args.port)
         check_layout(drive)
         copy_firmware(args.uf2, drive)
-        port = wait_for("the board's serial port", lambda: board_port(args.port), timeout=30)
-        # The port exists before the firmware reads from it.
-        time.sleep(1.0)
-        print(f"{port}: {command(port, 'info')}")
-    except FlashError as err:
+        port, info = firmware_info(args.port)
+        print(f"{port}: {info}")
+    except (FlashError, serial.SerialException) as err:
         print(f"flash failed: {err}", file=sys.stderr)
         return 1
     return 0

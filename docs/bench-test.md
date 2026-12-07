@@ -18,7 +18,7 @@ a page from the Mac in Safari and reports every touch back.
 3. Open `INFO_UF2.TXT` on the drive. Note the `Bootloader` and `SoftDevice` lines.
 
 The firmware starts at flash address 0x26000. That address is correct for the
-Adafruit nRF52 bootloader with "SoftDevice: S140 6.1.1" (the nice!nano layout).
+Adafruit nRF52 bootloader with "SoftDevice: S140 version 6.1.1" (the nice!nano layout).
 If the file shows another SoftDevice version, stop and report the file text.
 
 ## 2. Flash
@@ -88,10 +88,12 @@ Coordinates are screen fractions from 0 to 32767. Examples:
 
 ## When it fails
 
-- No `/dev/cu.usbmodem*` port: the board runs the bootloader, or the cable is charge-only.
+- No `/dev/cu.usbmodem*` port: the cable is charge-only, or the board has no power.
+- The port exists, but no command gets a reply: the board runs the bootloader, which has a serial port of its own. The UF2 drive is mounted in that state. Flash the firmware.
 - `pairing` waits forever: remove "HIDPhone Board" from the iPhone (AssistiveTouch > Devices and Settings > Bluetooth), run `unpair` in the REPL, and pair again.
 - A calibration tap misses the page: AssistiveTouch is off, or the page is not in front.
 - `calibration` fails with a span far from the screen size: report the output. The absolute pointer may not map to the full screen on this iOS version. Build the relative pointer (below) to compare.
+- `accuracy` fails, and all nine taps are off by the same distance: Safari resized its toolbars after the calibration, which moved the page. Run the bench again without a page reload, or open the page from the Home Screen icon.
 
 ## Build
 

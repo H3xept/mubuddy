@@ -343,8 +343,8 @@ def run_test(board: Board, page: Page, url: str, tolerance: float) -> int:
             lift_err = dist(ups[-1], ex, ey)
             res.add("drag", len(downs) == 1 and len(ups) == 1 and len(moves) >= 5
                     and down_err <= tolerance and lift_err <= tolerance,
-                    f"{len(moves)} moves, press {down_err:.1f} px and lift {lift_err:.1f} px from target, "
-                    f"{len(cancels)} cancel")
+                    f"{len(downs)} down, {len(ups)} up, {len(moves)} moves, "
+                    f"press {down_err:.1f} px and lift {lift_err:.1f} px from target, {len(cancels)} cancel")
         else:
             res.add("drag", False, f"{len(downs)} down, {len(ups)} up")
 
