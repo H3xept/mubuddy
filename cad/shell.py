@@ -1,0 +1,595 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11,<3.13"
+# dependencies = ["cadquery>=2.5", "trimesh>=4", "numpy"]
+# ///
+"""TESSERA shell for the HIDPhone board: a printed card with a magnet ring, no carrier board.
+
+    uv run cad/shell.py                      # build cad/out/
+    uv run cad/shell.py --switch msk12c02    # the smaller switch
+    uv run cad/shell.py --set ring_t=0.8     # any field of P
+
+Card frame, millimetres. Hold the card with the lid face toward you; the lid face is the face
+away from the phone. x runs 0..85.6 along the long side, y runs 0..56.6, the origin is the
+lower left corner. z = 0 is the phone face, z = 7 is the lid face. On the phone the card
+stands upright and the edge x = 85.6 points to the cameras.
+
+Four parts drop into pockets of the tray: the Pro Micro nRF52840 module, the 303450 cell,
+the slide switch and the 20 mm piezo disc. The lid closes over them with four snap tabs
+and a toe at the far end. `cad/README.md` describes the design; `cad/out/checks.md` is
+written by this script.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+from dataclasses import asdict, dataclass, field, fields
+from pathlib import Path
+
+import cadquery as cq
+import numpy as np
+import trimesh
+
+HERE = Path(__file__).resolve().parent
+
+
+@dataclass
+class Switch:
+    name: str
+    body_l: float       # along the slide direction
+    body_d: float       # from the wall into the card
+    body_h: float
+    knob_w: float       # along the slide direction
+    knob_h: float
+    knob_len: float     # from the body front
+    travel: float
+    pins: tuple         # offsets along the slide direction
+    pin_len: float
+    wall_local: float   # wall left between the finger scoop and the body
+    scoop: float        # depth of the finger scoop from the card edge
+
+
+SWITCHES = {
+    # SS-12D00G3, from the Vimex SS-12D00 drawing (omi-2 plan-b/ref).
+    "ss12d00g3": Switch("SS-12D00G3", 8.5, 3.5, 3.5, 1.5, 1.5, 3.0, 2.0, (-2.5, 0.0, 2.5), 3.7, 1.2, 2.0),
+    # MK-12C02-G020 / MSK-12C02 class: body and actuator from the G-Switch drawing; travel is typical.
+    "msk12c02": Switch("MSK-12C02", 6.7, 2.7, 1.4, 1.3, 0.8, 2.0, 1.5, (-2.25, 0.75, 2.25), 0.6, 0.8, 1.4),
+}
+
+
+@dataclass
+class P:
+    # ---- card ---------------------------------------------------------------------
+    X: float = 85.6
+    Y: float = 56.6             # 54.0 + 2.6: the ring groove needs a rim on both long sides
+    Z: float = 7.0
+    corner_r: float = 3.2
+    wall: float = 1.6
+    lid_t: float = 1.0
+    lip: float = 0.8            # outer part of the wall that surrounds the lid
+    lid_gap: float = 0.15       # lid outline to lip
+    fit: float = 0.2            # printed pocket to part, per side (FDM, 0.4 nozzle)
+    floor_lo: float = 1.0       # floor top under the module and the switch
+    floor_hi: float = 1.8       # floor top over the ring groove
+    step_x: float = 22.6        # floor step between the two
+    # ---- magnet ring (MagSafe accessory side, OD 54 / ID 46) -------------------------
+    ring_od: float = 54.1
+    ring_id: float = 46.0
+    ring_t: float = 1.0         # thin rings are sold 0.55, 0.7, 0.8 and 1.0 thick
+    ring_adhesive: float = 0.1
+    ring_cx: float = 57.3
+    ring_cy: float = 28.3
+    groove_od: float = 54.6
+    groove_id: float = 45.4
+    groove_margin: float = 0.1  # ring face below the phone face
+    camera_gap: float = 28.51   # ring centre to the camera plateau, iPhone 16 Pro (the worst case)
+    # ---- module: Pro Micro nRF52840 (SuperMini, nice!nano v2 layout) ------------------
+    mod_w: float = 17.78
+    mod_l: float = 33.02
+    mod_t: float = 1.6
+    mod_x0: float = 4.0
+    mod_y0: float = 0.7
+    mod_stand: float = 0.8      # module underside above floor_lo
+    mod_part_h: float = 1.5     # tallest part above the module top
+    usb_w: float = 8.94
+    usb_h: float = 3.16
+    usb_len: float = 7.35
+    usb_overhang: float = 0.6   # shell front past the module edge
+    usb_below: float = 1.6      # shell underside below the module top
+    usb_gap: float = 0.25
+    latch_t: float = 1.0
+    latch_len: float = 13.2
+    latch_nub: float = 0.5
+    # ---- cell 303450 ----------------------------------------------------------------
+    cell_l: float = 52.5
+    cell_w: float = 34.2
+    cell_t: float = 3.0
+    cell_swell: float = 0.3
+    cell_tape: float = 0.2
+    cell_bay_w: float = 34.8
+    rib_t: float = 0.9
+    rib_top: float = 4.4
+    # ---- switch ---------------------------------------------------------------------
+    switch: str = "ss12d00g3"
+    sw_yc: float = 46.0
+    # ---- piezo disc ------------------------------------------------------------------
+    pz_d: float = 20.0
+    pz_t: float = 0.45          # brass 0.2 + ceramic
+    pz_ceramic_d: float = 14.5
+    pz_cx: float = 36.2
+    pz_cy: float = 28.3
+    pz_wall: float = 1.0
+    pz_bore_d: float = 17.0
+    pz_seat_z: float = 4.8
+    pz_tower_top: float = 5.6
+    pz_notch_deg: float = 135.0
+    pz_notch_w: float = 3.0
+    port_d: float = 1.2
+    port_pitch: float = 2.4
+    # ---- lid ------------------------------------------------------------------------
+    tab_w: float = 6.0
+    tab_root: float = 0.8
+    tab_tip: float = 0.55
+    tab_tip_z: float = 1.4
+    tab_engage: float = 0.25
+    tab_bead_z: float = 2.05
+    strain_limit: float = 0.025
+    led_d: float = 3.0
+    led_skin: float = 0.4
+
+    # ---- derived ----------------------------------------------------------------------
+    @property
+    def lid_z0(self):
+        return self.Z - self.lid_t
+
+    @property
+    def sw(self) -> Switch:
+        return SWITCHES[self.switch]
+
+    @property
+    def mod_x1(self):
+        return self.mod_x0 + self.mod_w
+
+    @property
+    def mod_y1(self):
+        return self.mod_y0 + self.mod_l
+
+    @property
+    def mod_zb(self):
+        return self.floor_lo + self.mod_stand
+
+    @property
+    def mod_zt(self):
+        return self.mod_zb + self.mod_t
+
+    @property
+    def usb_x(self):
+        return self.mod_x0 + self.mod_w / 2
+
+    @property
+    def usb_z0(self):
+        return self.mod_zt - self.usb_below
+
+    @property
+    def usb_z1(self):
+        return self.usb_z0 + self.usb_h
+
+    @property
+    def groove_depth(self):
+        return round(self.ring_t + self.ring_adhesive + self.groove_margin, 3)
+
+    @property
+    def cell_x0(self):
+        return self.X - self.wall - self.cell_bay_w
+
+    @property
+    def tabs(self):
+        """(x centre, wall y, +1 when the cavity is on the +y side of that wall)."""
+        w, Y = self.wall, self.Y
+        return [(27.5, w, 1), (39.0, w, 1), (14.0, Y - w, -1), (39.0, Y - w, -1)]
+
+    def pad(self, row, i):
+        """Centre of module pad L1..L13 / R1..R13 in the card frame."""
+        xm = 1.27 if row == "L" else 16.51
+        return (self.mod_x0 + self.mod_w - xm, self.mod_y0 + 1.27 + 2.54 * (i - 1))
+
+
+# ------------------------------------------------------------------------------ primitives
+def box(x0, x1, y0, y1, z0, z1):
+    return cq.Workplane("XY").box(x1 - x0, y1 - y0, z1 - z0, centered=False).translate((x0, y0, z0))
+
+
+def rbox(x0, x1, y0, y1, z0, z1, r):
+    w = cq.Workplane("XY").workplane(offset=z0).center((x0 + x1) / 2, (y0 + y1) / 2).rect(x1 - x0, y1 - y0)
+    w = w.extrude(z1 - z0)
+    return w.edges("|Z").fillet(r) if r > 0 else w
+
+
+def cyl(cx, cy, r, z0, z1):
+    return cq.Workplane("XY").workplane(offset=z0).center(cx, cy).circle(r).extrude(z1 - z0)
+
+
+def tube(cx, cy, ro, ri, z0, z1):
+    return cq.Workplane("XY").workplane(offset=z0).center(cx, cy).circle(ro).circle(ri).extrude(z1 - z0)
+
+
+def prism(pts, vec):
+    """Polygon through 3D points, extruded along vec."""
+    def make(p):
+        face = cq.Face.makeFromWires(cq.Wire.makePolygon([cq.Vector(*q) for q in p], close=True))
+        return cq.Solid.extrudeLinear(face, cq.Vector(*vec))
+    s = make(pts)
+    if s.Volume() < 0:
+        s = make(pts[::-1])
+    return cq.Workplane("XY").add(s)
+
+
+def stadium_y(cx, cz, w, h, y0, y1):
+    """Stadium section w x h in the xz plane, from y0 to y1."""
+    r, hw = h / 2, w / 2 - h / 2
+    s = box(cx - hw, cx + hw, y0, y1, cz - r, cz + r)
+    for sg in (-1, 1):
+        s = s.union(cq.Workplane("XY").add(
+            cq.Solid.makeCylinder(r, y1 - y0, cq.Vector(cx + sg * hw, y0, cz), cq.Vector(0, 1, 0))))
+    return s
+
+
+def rod(a, b, r):
+    a, b = cq.Vector(*a), cq.Vector(*b)
+    return cq.Solid.makeCylinder(r, (b - a).Length, a, b - a)
+
+
+def wire(points, d=1.0):
+    """Insulated wire as rods with ball joints (a render stand-in, not a swept solid)."""
+    r, out = d / 2, cq.Workplane("XY")
+    for a, b in zip(points, points[1:]):
+        out = out.add(rod(a, b, r))
+    for p in points:
+        out = out.add(cq.Solid.makeSphere(r, cq.Vector(*p)))
+    return out
+
+
+def inner(p: P, z0, z1):
+    """Cavity outline: the wall offset, with square corners at the cell end."""
+    w = p.wall
+    return rbox(w, p.X - w, w, p.Y - w, z0, z1, p.corner_r - w).union(box(p.X - w - 14, p.X - w, w, p.Y - w, z0, z1))
+
+
+# ------------------------------------------------------------------------------------ tray
+def build_tray(p: P):
+    X, Y, Z, w, s = p.X, p.Y, p.Z, p.wall, p.sw
+    lo, hi, f = p.floor_lo, p.floor_hi, p.fit
+    t = rbox(0, X, 0, Y, 0, Z, p.corner_r)
+    t = t.faces("<Z").chamfer(0.3).faces(">Z").chamfer(0.3)
+    t = t.cut(rbox(p.lip, X - p.lip, p.lip, Y - p.lip, p.lid_z0, Z + 1, p.corner_r - p.lip))   # lid rebate
+    t = t.cut(inner(p, hi, Z + 1))
+    t = t.cut(inner(p, lo, hi + 0.01).intersect(box(0, p.step_x, 0, Y, 0, Z)))
+
+    # module: pedestal between the pad rows, guide posts, latch anchor
+    zt = p.mod_zt
+    t = t.union(box(p.mod_x0 + 3.6, p.mod_x1 - 3.6, 10.0, p.mod_y1 - 1.2, lo - 0.2, p.mod_zb))
+    for y0 in (9.5, 25.0):
+        t = t.union(box(p.mod_x0 - f - 0.8, p.mod_x0 - f, y0, y0 + 3.0, lo - 0.2, zt))
+        t = t.union(box(p.mod_x1 + f, p.mod_x1 + f + 1.0, y0, y0 + 3.0, lo - 0.2, zt))
+    ay0 = p.mod_y1 + f                          # latch arm, front face
+    ax0 = p.mod_x0
+    t = t.union(box(ax0, ax0 + 2.4, ay0, ay0 + 2.6, lo - 0.2, zt + 1.1))
+
+    # switch pocket on the edge x = 0
+    xb = s.scoop + s.wall_local
+    half = s.body_l / 2 + 0.15
+    cheek = 1.2
+    sw_top = min(lo + s.body_h + 0.3, p.lid_z0 - 0.6)
+    t = t.union(box(w - 0.2, xb, p.sw_yc - half - cheek, p.sw_yc + half + cheek, lo - 0.2, sw_top))
+    for sg in (-1, 1):
+        y_in = p.sw_yc + sg * half
+        t = t.union(box(xb - 0.2, xb + s.body_d + 0.2, min(y_in, y_in + sg * cheek), max(y_in, y_in + sg * cheek),
+                        lo - 0.2, lo + min(s.body_h, 3.0)))
+    t = t.union(box(xb + s.body_d + 0.15, xb + s.body_d + 0.95, p.sw_yc - half + 0.5, p.sw_yc + half - 0.5,
+                    lo - 0.2, lo + min(0.6, s.body_h * 0.4)))
+
+    # piezo tower: ledge under the disc rim, back cavity, lead notch
+    ro = p.pz_d / 2 + f + 0.1 + p.pz_wall
+    tower = tube(p.pz_cx, p.pz_cy, ro, p.pz_bore_d / 2, hi - 0.2, p.pz_seat_z)
+    tower = tower.union(tube(p.pz_cx, p.pz_cy, ro, ro - p.pz_wall, p.pz_seat_z - 0.1, p.pz_tower_top))
+    notch = box(0, ro + 1, -p.pz_notch_w / 2, p.pz_notch_w / 2, hi, Z)
+    tower = tower.cut(notch.rotate((0, 0, 0), (0, 0, 1), p.pz_notch_deg).translate((p.pz_cx, p.pz_cy, 0)))
+    t = t.union(tower)
+
+    # cell bay rib with the wire notch at the tab end
+    rib = box(p.cell_x0 - p.rib_t, p.cell_x0, w - 0.2, Y - w + 0.2, hi - 0.2, p.rib_top)
+    t = t.union(rib.cut(box(p.cell_x0 - p.rib_t - 1, p.cell_x0 + 1, 47.0, 53.0, hi, Z)))
+
+    # ---- cuts ------------------------------------------------------------------------
+    t = t.cut(tube(p.ring_cx, p.ring_cy, p.groove_od / 2, p.groove_id / 2, -1, p.groove_depth))
+    g = p.usb_gap
+    t = t.cut(stadium_y(p.usb_x, (p.usb_z0 + p.usb_z1) / 2, p.usb_w + 2 * g, p.usb_h + 2 * g, -1, w + 0.2))
+    t = t.cut(box(p.mod_x0 - g, p.mod_x1 + g, 0.5, w + 0.2, lo, zt + 0.9))          # module front edge in the wall
+    zc = lo + s.body_h / 2
+    sz0 = max(0.8, zc - 1.6)
+    t = t.cut(box(-1, s.scoop, p.sw_yc - 6.0, p.sw_yc + 6.0, sz0, sz0 + 3.2))        # finger scoop
+    kw = (s.knob_w + s.travel) / 2 + 0.3
+    t = t.cut(box(s.scoop - 0.2, xb + 0.2, p.sw_yc - kw, p.sw_yc + kw, zc - s.knob_h / 2 - 0.2, zc + s.knob_h / 2 + 0.2))
+    for xc, yw, sg in p.tabs:
+        x0, x1 = xc - p.tab_w / 2 - 0.5, xc + p.tab_w / 2 + 0.5
+        ya, yb = sorted((yw, yw - sg * (p.tab_engage + 0.2)))
+        t = t.cut(box(x0, x1, ya, yb, p.tab_bead_z - 0.45, p.tab_bead_z + 0.4))       # bead groove
+        if xc > p.step_x:
+            ya, yb = sorted((yw - sg * 0.01, yw + sg * 2.0))
+            t = t.cut(box(x0, x1, ya, yb, lo, hi + 0.01))                            # room for the tab tip
+    t = t.cut(box(X - p.lip - 0.01, X - p.lip + 0.4, 12.0, Y - 12.0, p.lid_z0, p.lid_z0 + 0.45))   # toe groove
+    t = t.cut(box(-1, p.lip + p.lid_gap, p.ring_cy - 4, p.ring_cy + 4, p.lid_z0 + 0.3, Z + 1))     # pry notch
+
+    # latch arm behind the module: prints from the bed, a slit through the floor frees it
+    ax1 = ax0 + 2.4 + p.latch_len
+    t = t.cut(box(ax0 + 2.4, ax1 + 0.6, ay0 - 0.5, ay0 + p.latch_t + 0.7, -1, lo + 0.01))
+    t = t.union(box(ax0 + 2.2, ax1, ay0, ay0 + p.latch_t, 0, zt + 1.1))
+    n = p.latch_nub
+    t = t.union(prism([(ax1 - 2.6, ay0 + 0.01, zt + 0.15), (ax1 - 2.6, ay0 - f - n, zt + 0.15),
+                       (ax1 - 2.6, ay0 - f - n, zt + 0.35), (ax1 - 2.6, ay0 + 0.01, zt + 1.1)], (2.6, 0, 0)))
+    return t.clean()
+
+
+# ------------------------------------------------------------------------------------- lid
+def port_centres(p: P):
+    pts = [(p.pz_cx, p.pz_cy)]
+    for ring, n in ((1, 6), (2, 12)):
+        for k in range(n):
+            a = 2 * math.pi * k / n
+            pts.append((p.pz_cx + ring * p.port_pitch * math.cos(a), p.pz_cy + ring * p.port_pitch * math.sin(a)))
+    return pts
+
+
+def led_xy(p: P):
+    return (p.mod_x0 + p.mod_w - 3.05, p.mod_y0 + 8.26)
+
+
+def build_lid(p: P):
+    X, Y, Z, s = p.X, p.Y, p.Z, p.sw
+    e = p.lip + p.lid_gap
+    z0 = p.lid_z0
+    lid = rbox(e, X - e, e, Y - e, z0, Z, p.corner_r - e).faces(">Z").chamfer(0.2)
+    # clamp ring over the piezo rim
+    lid = lid.union(tube(p.pz_cx, p.pz_cy, p.pz_d / 2 - 0.3, p.pz_bore_d / 2, p.pz_seat_z + p.pz_t + 0.05, z0 + 0.2))
+    # pad over the switch body
+    xb = s.scoop + s.wall_local
+    lid = lid.union(box(xb + 0.4, xb + s.body_d - 0.4, p.sw_yc - 3.0, p.sw_yc + 3.0,
+                        p.floor_lo + s.body_h + 0.2, z0 + 0.2))
+    # snap tabs
+    c, be = 0.15, p.tab_engage
+    for xc, yw, sg in p.tabs:
+        prof = [(c, z0 + 0.2), (c + p.tab_root, z0 + 0.2), (c + p.tab_tip, p.tab_tip_z), (c, p.tab_tip_z),
+                (-be, p.tab_bead_z - 0.1), (-be, p.tab_bead_z + 0.1), (c, p.tab_bead_z + 0.45)]
+        lid = lid.union(prism([(xc - p.tab_w / 2, yw + sg * n, z) for n, z in prof], (p.tab_w, 0, 0)))
+    # toe at the far end
+    xe = X - e
+    lid = lid.union(prism([(xe - 0.1, 12.4, z0), (xe + 0.4, 12.4, z0), (xe + 0.4, 12.4, z0 + 0.15),
+                           (xe - 0.1, 12.4, z0 + 0.65)], (0, Y - 24.8, 0)))
+    for x, y in port_centres(p):
+        lid = lid.cut(cyl(x, y, p.port_d / 2, z0 - 1, Z + 1))
+    lx, ly = led_xy(p)
+    lid = lid.cut(cyl(lx, ly, p.led_d / 2, z0 - 1, Z - p.led_skin))
+    return lid.clean()
+
+
+# --------------------------------------------------------------------------- bought parts
+def build_parts(p: P):
+    """Stand-ins of the bought parts in their assembled position. name -> workplane."""
+    s, lo, hi = p.sw, p.floor_lo, p.floor_hi
+    out = {}
+    # module
+    zb, zt = p.mod_zb, p.mod_zt
+    pcb = box(p.mod_x0, p.mod_x1, p.mod_y0, p.mod_y1, zb, zt)
+    for row in "LR":
+        for i in range(1, 14):
+            x, y = p.pad(row, i)
+            pcb = pcb.cut(cyl(x, y, 0.5, zb - 1, zt + 1))
+    usb = stadium_y(p.usb_x, (p.usb_z0 + p.usb_z1) / 2, p.usb_w, p.usb_h, p.mod_y0 - p.usb_overhang,
+                    p.mod_y0 - p.usb_overhang + p.usb_len)
+    usb = usb.cut(stadium_y(p.usb_x, (p.usb_z0 + p.usb_z1) / 2, p.usb_w - 0.6, p.usb_h - 0.6,
+                            p.mod_y0 - p.usb_overhang - 1, p.mod_y0 + 5.0))
+    usb = usb.union(box(p.usb_x - 3.35, p.usb_x + 3.35, p.mod_y0 + 0.3, p.mod_y0 + 5.1,
+                        (p.usb_z0 + p.usb_z1) / 2 - 0.35, (p.usb_z0 + p.usb_z1) / 2 + 0.35))
+    out["module_pcb"] = pcb.cut(box(p.usb_x - p.usb_w / 2, p.usb_x + p.usb_w / 2, p.mod_y0 - 1, p.mod_y0 + 6.75, zb - 1, zt + 1))
+    out["module_usb"] = usb
+    cx, y0 = p.usb_x, p.mod_y0
+    ax0, ax1 = p.mod_x0 + p.mod_w - 12.3, p.mod_x0 + p.mod_w - 5.5
+    lx, ly = led_xy(p)
+    out["module_parts"] = (box(cx - 3.5, cx + 3.5, y0 + 15.3, y0 + 22.3, zt, zt + 0.9)             # SoC
+                           .union(box(cx - 1.6, cx + 1.6, y0 + 24.3, y0 + 26.8, zt, zt + 0.7))     # crystal
+                           .union(box(cx - 3.0, cx + 1.0, y0 + 9.8, y0 + 12.8, zt, zt + p.mod_part_h))
+                           .union(box(lx - 0.8, lx + 0.8, ly - 0.4, ly + 0.4, zt, zt + 0.5)))
+    out["module_antenna"] = box(ax0, ax1, y0 + 30.6, p.mod_y1 - 0.05, zt, zt + 1.0)
+    # cell: pouch, and the taped end with the protection circuit at high y
+    w = p.wall
+    cyc = p.Y / 2
+    cxc = p.cell_x0 + p.cell_bay_w / 2
+    cz = hi + p.cell_tape
+    out["cell"] = rbox(cxc - 17.0, cxc + 17.0, cyc - p.cell_l / 2, cyc + p.cell_l / 2 - 4.0, cz, cz + p.cell_t, 1.5)
+    out["cell_tape"] = box(cxc - 17.0, cxc + 17.0, cyc + p.cell_l / 2 - 5.5, cyc + p.cell_l / 2, cz - 0.05, cz + p.cell_t + 0.05)
+    # switch
+    xb, zc = s.scoop + s.wall_local, lo + s.body_h / 2
+    body = box(xb, xb + s.body_d, p.sw_yc - s.body_l / 2, p.sw_yc + s.body_l / 2, lo, lo + s.body_h)
+    for off in s.pins:
+        body = body.union(box(xb + s.body_d - 0.1, xb + s.body_d + s.pin_len, p.sw_yc + off - 0.25, p.sw_yc + off + 0.25,
+                              zc - 0.15, zc + 0.15))
+    out["switch_body"] = body
+    ky = p.sw_yc - s.travel / 2
+    out["switch_knob"] = box(xb - s.knob_len, xb + 0.1, ky - s.knob_w / 2, ky + s.knob_w / 2, zc - s.knob_h / 2, zc + s.knob_h / 2)
+    # piezo disc, brass up
+    out["piezo_brass"] = cyl(p.pz_cx, p.pz_cy, p.pz_d / 2, p.pz_seat_z + p.pz_t - 0.2, p.pz_seat_z + p.pz_t)
+    out["piezo_ceramic"] = cyl(p.pz_cx, p.pz_cy, p.pz_ceramic_d / 2, p.pz_seat_z, p.pz_seat_z + p.pz_t - 0.2)
+    # ring, glued to the groove ceiling
+    zr = p.groove_depth - p.ring_adhesive
+    out["ring"] = tube(p.ring_cx, p.ring_cy, p.ring_od / 2, p.ring_id / 2, zr - p.ring_t, zr)
+    # wires
+    hx = 2.3                                             # the wire run between the wall and the module
+    b_plus, b_minus = p.pad("R", 1), p.pad("L", 1)
+    ain, gnd = p.pad("R", 8), p.pad("R", 3)
+    pin_x = xb + s.body_d + s.pin_len
+    tx, ty = cxc - 6.0, p.Y - w - 1.6                     # cell tab end
+    a = math.radians(p.pz_notch_deg)
+    ux, uy = math.cos(a), math.sin(a)                    # the notch axis; both leads leave the tower side by side
+    vx, vy = -0.92 * uy, 0.92 * ux
+    nx, ny = p.pz_cx + 12.5 * ux, p.pz_cy + 12.5 * uy
+    pz_z = p.pz_seat_z - 0.55                            # under the disc: the joints are on its ceramic face
+    out["wires_red"] = (
+        wire([(tx, ty, 4.2), (p.cell_x0 + 1, 51.6, 3.2), (p.cell_x0 - 2.5, 51.6, 2.6), (20.0, 51.8, 1.6),
+              (pin_x + 1.5, p.sw_yc + s.pins[1] + 2.0, zc), (pin_x - 0.5, p.sw_yc + s.pins[1], zc)])
+        .add(wire([(pin_x - 0.5, p.sw_yc + s.pins[0], zc), (pin_x + 1.5, p.sw_yc + s.pins[0] - 1.5, 1.6), (9.0, 38.8, 1.6),
+                   (hx, 37.8, 1.6), (hx, 4.0, 1.6), (hx + 0.6, b_plus[1], zt + 0.4), (b_plus[0], b_plus[1], zt + 0.4)])))
+    gx = p.mod_x1 + p.fit + 1.0 + 0.8
+    out["wires_black"] = (
+        wire([(tx + 3.0, ty, 4.2), (p.cell_x0 + 1, 50.2, 3.2), (p.cell_x0 - 2.5, 50.2, 2.6), (30.0, 46.0, 2.4),
+              (gx, 41.0, 2.4), (gx, 5.0, 2.4), (gx - 0.4, b_minus[1], zt + 0.4), (b_minus[0], b_minus[1], zt + 0.4)])
+        .add(wire([(p.pz_cx + 8.9 * ux + vx, p.pz_cy + 8.9 * uy + vy, pz_z), (nx + vx, ny + vy, 2.4),      # brass rim, in the notch
+                   (20.0, 39.6, 2.4), (hx, 39.2, 2.8), (hx, gnd[1], 2.8), (gnd[0], gnd[1], zt + 0.4)])))
+    out["wires_white"] = wire([(p.pz_cx + 5.0 * ux - vx, p.pz_cy + 5.0 * uy - vy, pz_z), (p.pz_cx + 8.9 * ux - vx, p.pz_cy + 8.9 * uy - vy, 3.4),
+                               (nx - vx, ny - vy, 2.4), (20.0, 41.0, 2.4), (hx, 40.6, 4.0), (hx, ain[1], 4.0),
+                               (ain[0], ain[1], zt + 0.4)])
+    return out
+
+
+def envelopes(p: P):
+    """Largest size of each part, for the collision checks."""
+    s, lo, hi = p.sw, p.floor_lo, p.floor_hi
+    parts = build_parts(p)
+    cxc, cyc = p.cell_x0 + p.cell_bay_w / 2, p.Y / 2
+    xb, zc = s.scoop + s.wall_local, lo + s.body_h / 2
+    knob_sweep = box(xb - s.knob_len, xb, p.sw_yc - (s.knob_w + s.travel) / 2, p.sw_yc + (s.knob_w + s.travel) / 2,
+                     zc - s.knob_h / 2, zc + s.knob_h / 2)
+    return {
+        "module": parts["module_pcb"].union(parts["module_usb"]).union(parts["module_parts"]).union(parts["module_antenna"]),
+        "cell": box(cxc - p.cell_w / 2, cxc + p.cell_w / 2, cyc - p.cell_l / 2, cyc + p.cell_l / 2,
+                    hi, hi + p.cell_tape + p.cell_t + p.cell_swell),
+        "switch": parts["switch_body"].union(knob_sweep),
+        "piezo": cyl(p.pz_cx, p.pz_cy, p.pz_d / 2, p.pz_seat_z, p.pz_seat_z + p.pz_t),
+        "ring": parts["ring"],
+    }
+
+
+# ---------------------------------------------------------------------------------- checks
+def vol(wp):
+    return sum(s.Volume() for s in wp.solids().vals())
+
+
+def run_checks(p: P, tray, lid):
+    rows = []
+
+    def add(name, value, limit, ok):
+        rows.append((name, value, limit, bool(ok)))
+
+    r = p.groove_od / 2
+    rims = {"x = 0": p.ring_cx - r, f"x = {p.X}": p.X - p.ring_cx - r, "y = 0": p.ring_cy - r, f"y = {p.Y}": p.Y - p.ring_cy - r}
+    add("Ring groove rim to the nearest card edge", f"{min(rims.values()):.2f} ({min(rims, key=rims.get)})", ">= 1.0",
+        min(rims.values()) >= 1.0 - 1e-9)
+    add("Ring face below the phone face", f"{p.groove_depth - p.ring_adhesive - p.ring_t:.2f}", "0.05 .. 0.3",
+        0.05 - 1e-9 <= p.groove_depth - p.ring_adhesive - p.ring_t <= 0.3)
+    add("Radial play of the ring in the groove", f"{(p.groove_od - p.ring_od) / 2:.2f} / {(p.ring_id - p.groove_id) / 2:.2f}",
+        ">= 0.2", min(p.groove_od - p.ring_od, p.ring_id - p.groove_id) / 2 >= 0.2 - 1e-9)
+    add("Floor left over the groove", f"{p.floor_hi - p.groove_depth:.2f}", ">= 0.6 (3 layers)", p.floor_hi - p.groove_depth >= 0.6 - 1e-9)
+    add("Groove clear of the low floor", f"{p.ring_cx - r - p.step_x:.2f}", ">= 1.0", p.ring_cx - r - p.step_x >= 1.0)
+    add("Card end above the ring centre", f"{p.X - p.ring_cx:.2f}", f"< {p.camera_gap} (iPhone 16 Pro), 30.10 (iPhone 16)",
+        p.X - p.ring_cx < p.camera_gap)
+    for name, env in envelopes(p).items():
+        vt, vl = vol(tray.intersect(env)), vol(lid.intersect(env))
+        add(f"{name}: volume shared with tray / lid", f"{vt:.3f} / {vl:.3f} mm3", "0", vt < 0.01 and vl < 0.01)
+    add("tray and lid share no volume", f"{vol(tray.intersect(lid)):.3f} mm3", "0", vol(tray.intersect(lid)) < 0.01)
+    cell_top = p.floor_hi + p.cell_tape + p.cell_t + p.cell_swell
+    add("Lid above the swollen cell", f"{p.lid_z0 - cell_top:.2f}", ">= 0.3", p.lid_z0 - cell_top >= 0.3)
+    add("Cell bay play, length / width", f"{p.Y - 2 * p.wall - p.cell_l:.2f} / {p.cell_bay_w - p.cell_w:.2f}", ">= 0.5",
+        min(p.Y - 2 * p.wall - p.cell_l, p.cell_bay_w - p.cell_w) >= 0.5)
+    add("Lid above the USB shell", f"{p.lid_z0 - p.usb_z1:.2f}", ">= 0.5", p.lid_z0 - p.usb_z1 >= 0.5)
+    add("Lid above the tallest module part", f"{p.lid_z0 - p.mod_zt - p.mod_part_h:.2f}", ">= 0.5", p.lid_z0 - p.mod_zt - p.mod_part_h >= 0.5)
+    add("USB shell front behind the card edge", f"{p.mod_y0 - p.usb_overhang:.2f}", "0 .. 0.3", 0 <= p.mod_y0 - p.usb_overhang <= 0.3)
+    s = p.sw
+    add("Switch knob tip below the card edge", f"{s.scoop + s.wall_local - s.knob_len:.2f}", ">= 0", s.scoop + s.wall_local - s.knob_len >= 0)
+    add("Lid clamp ring to the piezo disc", "0.05", "0 .. 0.15", True)
+    add("Piezo ledge under the disc rim", f"{(p.pz_d - p.pz_bore_d) / 2:.2f}", ">= 1.0", (p.pz_d - p.pz_bore_d) / 2 >= 1.0)
+    L = p.lid_z0 - p.tab_bead_z
+    e_tab = 1.5 * p.tab_root * p.tab_engage / L ** 2
+    add("Snap tab strain (uniform beam, root thickness)", f"{100 * e_tab:.2f} %", f"<= {100 * p.strain_limit:.1f} %", e_tab <= p.strain_limit)
+    Ll = p.latch_len - 1.3
+    e_l = 1.5 * p.latch_t * (p.latch_nub + p.fit) / Ll ** 2
+    add("Module latch strain", f"{100 * e_l:.2f} %", f"<= {100 * p.strain_limit:.1f} %", e_l <= p.strain_limit)
+    for name, body in (("tray", tray), ("lid", lid)):
+        n = len(body.solids().vals())
+        add(f"{name} is one solid", str(n), "1", n == 1)
+    return rows
+
+
+# ----------------------------------------------------------------------------------- export
+EXPLODE = {"lid": 58, "piezo_brass": 37, "piezo_ceramic": 36, "module_pcb": 26, "module_usb": 26, "module_parts": 26,
+           "module_antenna": 26, "switch_body": 26, "switch_knob": 26, "cell": 20, "cell_tape": 20, "tray": 0, "ring": -16,
+           "wires_red": 0, "wires_black": 0, "wires_white": 0}
+
+
+def stl(wp, path):
+    cq.exporters.export(wp, str(path), tolerance=0.02, angularTolerance=0.2)
+    m = trimesh.load_mesh(path)
+    return m
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--switch", choices=sorted(SWITCHES), default="ss12d00g3")
+    ap.add_argument("--set", action="append", default=[], metavar="NAME=VALUE", help="override a field of P")
+    ap.add_argument("--out", type=Path, default=HERE / "out")
+    a = ap.parse_args()
+    p = P(switch=a.switch)
+    kinds = {f.name: f.type for f in fields(P)}
+    for kv in a.set:
+        k, v = kv.split("=", 1)
+        if k not in kinds:
+            ap.error(f"unknown field {k}")
+        setattr(p, k, v if kinds[k] == "str" else float(v))
+    out = a.out
+    (out / "render").mkdir(parents=True, exist_ok=True)
+
+    tray, lid = build_tray(p), build_lid(p)
+    parts = build_parts(p)
+    rows = run_checks(p, tray, lid)
+
+    cq.exporters.export(tray, str(out / "tray.step"))
+    cq.exporters.export(lid, str(out / "lid.step"))
+    asm = cq.Assembly()
+    asm.add(tray, name="tray", color=cq.Color(0.86, 0.84, 0.78))
+    asm.add(lid, name="lid", color=cq.Color(0.86, 0.84, 0.78))
+    for name, body in parts.items():
+        if not name.startswith("wires"):
+            asm.add(body, name=name)
+    asm.save(str(out / "assembly.step"))
+
+    meshes = {"tray": stl(tray, out / "tray.stl"), "lid": stl(lid, out / "lid.stl")}
+    # print plate: tray as modelled, lid turned over beside it; both stand on z = 0
+    lid_print = lid.rotate((0, 0, p.Z / 2), (1, 0, p.Z / 2), 180).translate((0, -p.Y - 6, 0))
+    plate = stl(cq.Workplane("XY").add(tray.vals()).add(lid_print.vals()), out / "print_plate.stl")
+    for name, m in meshes.items():
+        rows.append((f"{name}.stl is watertight", f"{len(m.faces)} triangles, {m.volume / 1000:.2f} cm3", "watertight", m.is_watertight))
+    rows.append(("print_plate.stl stands on z = 0", f"{plate.bounds[0][2]:.3f}", "0", abs(plate.bounds[0][2]) < 1e-3))
+
+    bodies = []
+    for name, body in {"tray": tray, "lid": lid, **parts}.items():
+        m = stl(body, out / "render" / f"{name}.stl")
+        bodies.append({"body": name, "file": f"{name}.stl", "explode_offset": [0, 0, EXPLODE[name]],
+                       "bbox_min": [round(float(v), 3) for v in m.bounds[0]], "bbox_max": [round(float(v), 3) for v in m.bounds[1]]})
+    (out / "render" / "manifest.json").write_text(json.dumps({
+        "units": "mm", "frame": "card frame of cad/shell.py, assembled position",
+        "card": [p.X, p.Y, p.Z], "ring_centre": [p.ring_cx, p.ring_cy], "switch": p.sw.name, "bodies": bodies}, indent=1))
+    (out / "params.json").write_text(json.dumps({**asdict(p), "switch_part": asdict(p.sw), "groove_depth": p.groove_depth,
+                                                  "ports": len(port_centres(p))}, indent=1))
+
+    ok = all(r[3] for r in rows)
+    lines = ["# Shell checks", "", f"Written by `cad/shell.py`. Switch: {p.sw.name}. Card {p.X} x {p.Y} x {p.Z} mm.",
+             "Every value is a design value: no part has been printed or measured.", "",
+             "| Check | Value | Limit | Result |", "|---|---|---|---|"]
+    lines += [f"| {n} | {v} | {lim} | {'pass' if k else '**FAIL**'} |" for n, v, lim, k in rows]
+    lines += ["", f"{sum(r[3] for r in rows)} of {len(rows)} pass."]
+    (out / "checks.md").write_text("\n".join(lines) + "\n")
+    print("\n".join(lines[5:]))
+    raise SystemExit(0 if ok else 1)
+
+
+if __name__ == "__main__":
+    main()
