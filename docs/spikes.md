@@ -159,3 +159,59 @@ nc: connectx to 172.20.10.1 port 8765 (tcp) failed: Connection refused
 **Decision.** S3 passes over the Personal Hotspot: the extension's listener on `bridge100` serves the Mac, the token
 check works over the network, and turning `lan` off closes the port. `GET /frame.jpg` answered
 `500 {"error":"JPEG encoding failed"}`, as expected while the skeleton has no JPEG encoder.
+
+## Capture pipeline: two defects that only the phone showed
+
+The capture pipeline passed its Mac tests before it ran on the phone. The phone then showed two defects. Each test on
+the Mac had used the same wrong assumption as the code, so it could not fail.
+
+### The throttle kept fewer frames than `fpsCap`
+
+**Test.** The Clock app's stopwatch ran in front, because it changes the screen on every display frame. For each
+`fpsCap`, the Mac read `seq` from `/status` twice, 8 s apart, and divided the growth by the time. One frame more or
+less changes a value by 0.13.
+
+**Observed.**
+
+| `fpsCap` | Kept frames per second, first rule | Kept frames per second, slot rule |
+| --- | --- | --- |
+| 30 | 17.7 | 29.8 |
+| 29 | 15.2 | 29.0 |
+| 25 | 15.1 | 25.0 |
+| 20 | 15.1 | 20.1 |
+| 19 | 14.9 | 19.0 |
+| 15 | 11.4 | 14.9 |
+| 10 | 8.1 | 10.0 |
+| 5 | 4.4 | 4.9 |
+
+**Cause.** The first rule came from `PLAN.html`: drop a frame that arrives less than `1/fpsCap` after the last kept
+frame. ReplayKit delivered 30 frames per second, and each frame arrived a little early or late. At `fpsCap` 30, a frame
+that arrived 33.2 ms after the last kept frame was dropped, and the next frame came 33.3 ms later. The first column
+fits a 30 Hz source: every `fpsCap` from 19 to 29 gave 15, which is one frame in two. That ReplayKit delivers 30 frames
+per second is an inference from this fit; nothing measured the delivery rate directly.
+
+**Decision.** `CaptureThrottle` now cuts time into slots of `1/fpsCap` seconds and lets one frame pass per slot. A late
+frame does not move the next slot. The cost: after a late frame, the next kept frame can follow sooner than `1/fpsCap`,
+so one `fpsIn` value can exceed `fpsCap`. The highest value seen in the run was `fpsCap` + 0.5.
+
+### Landscape frames were upside down
+
+**Test.** Safari showed a page with text. The phone turned to landscape with its top to the left, then with its top to
+the right, then back to portrait. The Mac saved `/frame.jpg` after each change of `orientation` in `/status`.
+
+**Observed.** ReplayKit reported `right` with the top of the phone to the left, and `left` with the top to the right.
+In both cases the sample buffer kept its portrait shape, with the top edge of the phone in its first row. The first
+build turned `right` frames one quarter turn clockwise, as the EXIF meaning of `right` asks. Both landscape frames came
+out upside down, 1280×590.
+
+**Decision.** `FrameOrientation.clockwiseQuarterTurnsToUpright` now turns `right` frames three quarter turns and `left`
+frames one. With that build, both landscape frames and the portrait frame after them were upright. `down` was not
+tested: no step of the run held the phone upside down.
+
+### Other values from the same runs
+
+- Portrait `/frame.jpg` at the defaults: 590×1280, 84 572 bytes for the Settings app.
+- `POST /config` with `maxEdge` 640 and `quality` 0.3 applied to the next frame: 296×640, 13 590 bytes.
+- With the Settings app in front, `seq` stayed the same for 10 s, `ageMs` grew to 10 174, and `live` stayed true. So
+  ReplayKit sends no frame while the screen does not change. That nobody touched the phone in those 10 s is an
+  inference.

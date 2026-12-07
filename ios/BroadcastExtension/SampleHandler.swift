@@ -1,13 +1,17 @@
 import FrameKit
 import ReplayKit
 
-/// The broadcast upload extension: runs the frame server for as long as the broadcast lasts.
+/// The broadcast upload extension: runs the frame server for as long as the broadcast lasts,
+/// and gives it a scaled, upright copy of each kept frame.
 ///
-/// `@unchecked Sendable`: every stored property is an immutable reference to a `Sendable` object.
+/// `@unchecked Sendable`: every stored property is an immutable reference. `pipeline` is the one object that is
+/// not thread-safe, and only `processSampleBuffer` uses it; ReplayKit calls that method on one serial queue.
 final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
     private let store: FrameStore
     /// The server with the token the app shares through the keychain, or why the keychain did not give it.
     private let server: Result<FrameServer, any Error>
+    private let pipeline = CapturePipeline()
+    private let encoder = JPEGEncoder()
 
     override init() {
         let store = FrameStore()
@@ -31,9 +35,13 @@ final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
     }
 
     override func processSampleBuffer(_ sampleBuffer: CMSampleBuffer, with sampleBufferType: RPSampleBufferType) {
-        guard sampleBufferType == .video, let pixels = sampleBuffer.imageBuffer else { return }
-        store.publish(FrameMeta(width: CVPixelBufferGetWidth(pixels), height: CVPixelBufferGetHeight(pixels))) {
-            throw CocoaError(.featureUnsupported)
+        guard sampleBufferType == .video, let source = sampleBuffer.imageBuffer, let config = try? server.get().config else { return }
+        let reported = CMGetAttachment(sampleBuffer, key: RPVideoSampleOrientationKey as CFString, attachmentModeOut: nil) as? NSNumber
+        let orientation = FrameOrientation(replayKitValue: reported?.uint32Value ?? 1)
+        guard let frame = pipeline.process(source, orientation: orientation, config: config) else { return }
+        // Runs only when a client asks for this frame. The closure keeps the pooled buffer alive until the next frame replaces it.
+        store.publish(frame.meta) { [encoder] in
+            try encoder.encode(frame.pixels, quality: config.quality)
         }
     }
 

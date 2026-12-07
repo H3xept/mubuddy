@@ -156,8 +156,8 @@ The broadcast extension serves HTTP/1.1 on `127.0.0.1:8765`. With LAN mode on, i
 
 - `live` is false before the first frame, while the phone is locked, and after the broadcast stops.
 - `seq` starts at 1 for the first frame and grows by 1 per kept frame; 0 means no frame yet.
-- `orientation` is the orientation ReplayKit reported for the latest frame: `up`, `down`, `left`, or `right`. Served frames are always upright.
-- `fpsIn` counts kept frames per second; `fpsOut` counts JPEGs sent per second over all clients.
+- `orientation` is the orientation ReplayKit reported for the latest frame: `up`, `down`, `left`, or `right`. ReplayKit reports `right` when the top of the phone points left, and `left` when the top points right (observed on an iPhone 16 with iOS 27.2). Served frames are always upright.
+- `fpsIn` counts kept frames per second; `fpsOut` counts JPEGs sent per second over all clients. Both cover the last 2 s. Over a long time the extension keeps at most `fpsCap` frames per second; one `fpsIn` value can exceed `fpsCap` by up to 1.
 - `clients` counts open `/stream` connections and waiting long polls.
 
 Config fields:

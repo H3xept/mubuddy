@@ -192,7 +192,7 @@ The phone records its own screen with ReplayKit, and an nRF52840 board taps it o
 <h3>Extension pipeline</h3>
 <ol>
   <li><b>Input.</b> <code>processSampleBuffer(_:with: .video)</code> receives full-resolution YUV frames, for example 1179×2556. ReplayKit sends no frames while the screen does not change. The latest frame stays valid, and <code>ageMs</code> shows how old it is.</li>
-  <li><b>Throttle.</b> Drop a frame if it arrives less than <code>1/fpsCap</code> after the last kept frame. The default <code>fpsCap</code> is 5.</li>
+  <li><b>Throttle.</b> Let one frame pass per slot of <code>1/fpsCap</code> seconds. A frame that arrives late for its slot does not move the next slot, so the kept rate reaches <code>fpsCap</code> although ReplayKit's frames arrive a little early or late. The default <code>fpsCap</code> is 5.</li>
   <li><b>Scale and rotate.</b> <code>VTPixelTransferSession</code> scales to <code>maxEdge</code> (default 1280 px on the long side). <code>VTPixelRotationSession</code> applies <code>RPVideoSampleOrientationKey</code> when the screen is not upright. Both write into a <code>CVPixelBufferPool</code> of two buffers. The extension does not keep ReplayKit's own buffers, because holding them can stall the capture.</li>
   <li><b>Store.</b> Keep one <code>LatestFrame</code>: pixel buffer, <code>seq</code>, timestamp, size and orientation. Keep no queue.</li>
   <li><b>Encode lazily.</b> Encode a JPEG only when a client asks for one and <code>seq</code> has changed. Cache the bytes per <code>seq</code>. Use the hardware JPEG encoder (<code>VTCompressionSession</code> with <code>kCMVideoCodecType_JPEG</code>, which takes YUV directly). ImageIO is the fallback.</li>
