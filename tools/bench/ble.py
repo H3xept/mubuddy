@@ -24,6 +24,11 @@ cannot pair, reset the board (RST to GND once) and run the script again
 within 2 minutes. The board keeps up to 2 bonds (the iPhone and the Mac);
 with 2 other bonds stored, pairing fails until `unpair` deletes them.
 
+macOS also bonds with the board as a Bluetooth mouse and stays connected after
+the script exits, so the iPhone cannot reconnect. Afterwards, forget the board
+in the Mac's System Settings > Bluetooth (`blueutil --unpair` does not work on
+current macOS). The board keeps the Mac's bond until `unpair`.
+
 Every command except `ping`, `info`, and `result` can touch the phone.
 """
 
