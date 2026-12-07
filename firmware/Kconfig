@@ -1,0 +1,12 @@
+menu "HIDPhone board"
+
+config APP_POINTER_RELATIVE
+	bool "Relative mouse instead of the absolute one"
+	help
+	  Build the relative mouse report map (buttons, dX, dY, wheel) instead of the
+	  absolute one (buttons, X and Y from 0 to 32767, wheel). iOS caches the report
+	  map per bond: after switching, forget the board on the iPhone and pair again.
+
+endmenu
+
+source "Kconfig.zephyr"

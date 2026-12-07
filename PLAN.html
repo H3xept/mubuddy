@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HIDPhone — ReplayKit rebuild plan</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1d1d1f; --muted: #6e6e73; --border: #d2d2d7; --surface: #f5f5f7;
+    --accent: #0071e3; --ok: #1a7f37; --warn: #9a6700; --bad: #cf222e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111113; --fg: #f5f5f7; --muted: #a1a1a6; --border: #3a3a3c; --surface: #1c1c1e;
+            --accent: #2997ff; --ok: #3fb950; --warn: #d29922; --bad: #f85149; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 15px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 40px 24px 80px; }
+  h1 { font-size: 30px; margin: 0 0 4px; letter-spacing: -0.02em; }
+  h2 { font-size: 21px; margin: 44px 0 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+  h3 { font-size: 16px; margin: 24px 0 8px; }
+  p, li { max-width: 78ch; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  code { font: 13px/1.4 ui-monospace, "SF Mono", Menlo, monospace; background: var(--surface);
+         padding: 1px 5px; border-radius: 4px; }
+  pre { font: 13px/1.5 ui-monospace, "SF Mono", Menlo, monospace; background: var(--surface);
+        border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; overflow-x: auto; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 8px 0 16px; font-size: 14px; }
+  th, td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .phase { border: 1px solid var(--border); border-radius: 12px; padding: 4px 20px 16px; margin: 20px 0; }
+  .phase h3:first-child { margin-top: 16px; }
+  .tag { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px;
+         border: 1px solid currentColor; margin-left: 6px; vertical-align: 2px; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); } .acc { color: var(--accent); }
+  .exit { background: var(--surface); border-radius: 8px; padding: 10px 14px; margin-top: 12px; }
+  .exit strong { display: block; margin-bottom: 4px; }
+  ul.tight li, ol.tight li { margin: 2px 0; }
+  nav ol { columns: 2; padding-left: 20px; }
+  svg text { font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>HIDPhone: ReplayKit rebuild plan</h1>
+<p class="sub">A slim rebuild of <a href="https://github.com/onehumanbeing/esp32-iphone-agent">ESP32 iPhone Agent</a> (MIT, Henry Yuan).
+The phone records its own screen with ReplayKit, and an nRF52840 board taps it over Bluetooth HID. “HIDPhone” is a working name.</p>
+
+<nav>
+<ol class="tight">
+  <li><a href="#decisions">Decisions</a></li>
+  <li><a href="#architecture">Architecture</a></li>
+  <li><a href="#layout">Repository layout</a></li>
+  <li><a href="#p0">Phase 0: toolchain and spikes</a></li>
+  <li><a href="#p1">Phase 1: eyes (the bare-bones app)</a></li>
+  <li><a href="#p2">Phase 2: hands (board and BLE link)</a></li>
+  <li><a href="#p3">Phase 3: brain (agent loop)</a></li>
+  <li><a href="#p4">Phase 4: polish</a></li>
+  <li><a href="#risks">Risks</a></li>
+  <li><a href="#upstream">What we take from upstream</a></li>
+</ol>
+</nav>
+
+<h2 id="decisions">1. Decisions</h2>
+<table>
+  <tr><th>Topic</th><th>Choice</th><th>Why</th></tr>
+  <tr><td>Screen capture</td><td>ReplayKit Broadcast Upload Extension</td><td>Works on iOS 12+, captures other apps, and is the App Store-safe path. AirPlay to the phone itself is impossible.</td></tr>
+  <tr><td>Frame transport</td><td>An HTTP frame server inside the extension: <code>127.0.0.1</code> by default, plus an opt-in LAN listener</td><td>Needs no App Group, which a free Personal Team may not provision. One server answers both “latest frame” and “stream”. The server only opens a port: the phone stays on its normal Wi-Fi or cellular network and keeps full internet access. (Upstream lost internet only in hotspot mode, where the phone joined the ESP32's Wi-Fi.)</td></tr>
+  <tr><td>Minimum iOS</td><td>iOS 18</td><td>Your choice. You get Swift 6, <code>@Observable</code> and current SwiftUI.</td></tr>
+  <tr><td>Signing</td><td>Free Personal Team</td><td>Your choice. Limits: the app expires after 7 days, 3 devices, 10 App IDs per 7 days. No TestFlight.</td></tr>
+  <tr><td>Project generation</td><td>XcodeGen (<code>project.yml</code>)</td><td>A diffable project file. Upstream uses the same tool.</td></tr>
+  <tr><td>Board</td><td>Pro Micro nRF52840 (nice!nano clone, Adafruit UF2 bootloader)</td><td>Your board. Zephyr target <code>promicro_nrf52840/nrf52840/uf2</code>.</td></tr>
+  <tr><td>Firmware stack</td><td>nRF Connect SDK (Zephyr)</td><td>Nordic's HIDS library and samples, LESC bonding, settings storage, and a route to over-the-air updates.</td></tr>
+  <tr><td>HID link</td><td>BLE HID only</td><td>No cable. Works with Lightning iPhones.</td></tr>
+  <tr><td>Pointer</td><td>An absolute mouse first. A relative report map is the build-flag fallback.</td><td>Taps land where they are aimed, so the pointer needs no calibration. Upstream issue #203 is the risk, and phase 2 has a gate for it.</td></tr>
+  <tr><td>Agent brain</td><td>On the phone, with any OpenAI-compatible vision API</td><td>Same model as upstream. The board's BLE status notifications keep the app alive in the background.</td></tr>
+</table>
+
+<h2 id="architecture">2. Architecture</h2>
+<svg viewBox="0 0 940 400" width="100%" role="img" aria-label="Architecture diagram">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
+    </marker>
+  </defs>
+  <g fill="none" stroke="currentColor" stroke-width="1.4" style="color: var(--fg)">
+    <rect x="10" y="10" width="640" height="380" rx="18" stroke-dasharray="6 5" opacity="0.6"/>
+    <rect x="30" y="50" width="180" height="70" rx="10"/>
+    <rect x="30" y="170" width="180" height="90" rx="10"/>
+    <rect x="270" y="170" width="200" height="90" rx="10"/>
+    <rect x="270" y="300" width="200" height="70" rx="10"/>
+    <rect x="30" y="300" width="180" height="70" rx="10"/>
+    <rect x="720" y="300" width="200" height="70" rx="10"/>
+    <rect x="720" y="170" width="200" height="90" rx="10" stroke-dasharray="5 4"/>
+    <rect x="720" y="50" width="200" height="70" rx="10" stroke-dasharray="5 4"/>
+  </g>
+  <g fill="currentColor" style="color: var(--fg)" font-size="13" text-anchor="middle">
+    <text x="330" y="32" font-size="12" opacity="0.7">iPhone</text>
+    <text x="120" y="80" font-weight="600">Screen (any app)</text>
+    <text x="120" y="100" font-size="12" opacity="0.75">AssistiveTouch on</text>
+    <text x="120" y="198" font-weight="600">Broadcast extension</text>
+    <text x="120" y="218" font-size="12" opacity="0.75">scale + rotate + JPEG</text>
+    <text x="120" y="236" font-size="12" opacity="0.75">FrameServer :8765</text>
+    <text x="120" y="252" font-size="12" opacity="0.75">≤ 50 MB memory</text>
+    <text x="370" y="198" font-weight="600">HIDPhone app</text>
+    <text x="370" y="218" font-size="12" opacity="0.75">preview · snapshot</text>
+    <text x="370" y="236" font-size="12" opacity="0.75">agent loop (phase 3)</text>
+    <text x="370" y="252" font-size="12" opacity="0.75">bluetooth-central bg mode</text>
+    <text x="370" y="330" font-weight="600">BoardLink</text>
+    <text x="370" y="350" font-size="12" opacity="0.75">CoreBluetooth GATT client</text>
+    <text x="120" y="330" font-weight="600">iOS HID host</text>
+    <text x="120" y="350" font-size="12" opacity="0.75">bonded board</text>
+    <text x="820" y="330" font-weight="600">Pro Micro nRF52840</text>
+    <text x="820" y="350" font-size="12" opacity="0.75">Zephyr · HIDS + cmd service</text>
+    <text x="820" y="208" font-weight="600">Mac browser / curl</text>
+    <text x="820" y="228" font-size="12" opacity="0.75">LAN toggle, token</text>
+    <text x="820" y="80" font-weight="600">Vision model API</text>
+    <text x="820" y="100" font-size="12" opacity="0.75">OpenAI-compatible</text>
+  </g>
+  <g fill="none" stroke="currentColor" stroke-width="1.4" style="color: var(--accent)" marker-end="url(#ar)">
+    <path d="M120 120 V168"/>
+    <path d="M210 215 H268"/>
+    <path d="M370 260 V298"/>
+    <path d="M470 335 H718"/>
+    <path d="M720 350 C 600 395, 300 395, 212 350"/>
+    <path d="M210 335 C 240 335, 240 120, 212 95" />
+  </g>
+  <g fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="4 4" style="color: var(--muted)" marker-end="url(#ar)">
+    <path d="M718 215 C 600 150, 260 150, 212 205"/>
+    <path d="M470 190 C 560 140, 640 90, 718 85"/>
+  </g>
+  <g fill="currentColor" style="color: var(--muted)" font-size="11.5">
+    <text x="128" y="148">ReplayKit frames</text>
+    <text x="218" y="207">HTTP 127.0.0.1</text>
+    <text x="378" y="285">cmd lines</text>
+    <text x="520" y="327">BLE GATT (cmd / reply / status)</text>
+    <text x="440" y="392">BLE HID reports (absolute mouse, keyboard, consumer)</text>
+    <text x="246" y="140">taps / swipes</text>
+    <text x="440" y="150">LAN HTTP (opt-in)</text>
+    <text x="560" y="105">HTTPS</text>
+  </g>
+</svg>
+<p>The board has <b>one BLE connection</b> to the phone. iOS uses the HID service on that link for pointer and keyboard input. The app attaches to the same link through <code>retrieveConnectedPeripherals(withServices:)</code> and talks to the board's own command service. iOS hides the HID service from apps, but custom services stay visible.</p>
+
+<h2 id="layout">3. Repository layout</h2>
+<pre><code>hid_iphone/
+├── ios/
+│   ├── project.yml                 # XcodeGen: app + extension + tests
+│   ├── App/                        # SwiftUI app (HIDPhone)
+│   ├── BroadcastExtension/         # RPBroadcastSampleHandler + pipeline wiring
+│   └── Packages/FrameKit/          # Swift package shared by both targets
+│       ├── Sources/FrameKit/       #   HTTP server, routes, frame store, auth, constants
+│       └── Tests/FrameKitTests/    #   `swift test` on the Mac, in seconds
+├── firmware/                       # nRF Connect SDK application
+│   ├── CMakeLists.txt  prj.conf  Kconfig
+│   ├── src/  main.c  hid.c  cmd_service.c  cmd_parser.c  status.c  safety.c
+│   └── tests/                      # ztest on native_sim (parser, report packing)
+├── docs/protocol.md                # BLE command protocol + HTTP frame API
+└── PLAN.html</code></pre>
+<p>The pure logic lives in <code>FrameKit</code>, so <code>swift test</code> covers it without a device. The logic covers HTTP parsing, routing, long-poll wake-ups, throttling and auth. Only ReplayKit and VideoToolbox code needs the phone.</p>
+
+<h2 id="p0">4. Phase 0: toolchain and spikes</h2>
+<div class="phase">
+<p>The goal is to remove the unknowns before writing real code. Each spike is a small throwaway target.</p>
+<h3>Setup</h3>
+<ul class="tight">
+  <li>Install <code>brew install xcodegen</code>. Sign in with your Apple ID in Xcode › Settings › Accounts.</li>
+  <li>Choose unique bundle IDs, for example <code>com.&lt;you&gt;.hidphone</code> and <code>com.&lt;you&gt;.hidphone.broadcast</code>.</li>
+  <li>On the iPhone, turn on Developer Mode and trust your developer certificate.</li>
+  <li><b>iCloud Desktop:</b> this repository is under <code>~/Desktop</code>. If Desktop &amp; Documents sync is on, a command-line build can fail at codesign with “resource fork, Finder information, or similar detritus”, because iCloud adds extended attributes to the build output. Pass <code>-derivedDataPath ~/Library/Developer/Xcode/DerivedData/hidphone</code> to <code>xcodebuild</code>.</li>
+  <li>Install the nRF Connect SDK with <code>nrfutil toolchain-manager</code> (or the VS Code extension) and pin one version. This step can wait until phase 2.</li>
+</ul>
+<h3>Spikes</h3>
+<table>
+  <tr><th>#</th><th>Question</th><th>Test</th><th>If it fails</th></tr>
+  <tr><td>S1</td><td>Can the Personal Team sign and run an app with a broadcast upload extension?</td><td>Start from <code>RPSystemBroadcastPickerView</code> in the app. Log fps in the extension.</td><td>Blocking. Use a paid account.</td></tr>
+  <tr><td>S2</td><td>Can the app reach a listener in the extension over loopback?</td><td>An <code>NWListener</code> on <code>127.0.0.1:8765</code> in the extension. The app calls <code>GET /status</code>.</td><td>Fall back to an App Group file plus a Darwin notification (see S4).</td></tr>
+  <tr><td>S3</td><td>Can a Mac reach the extension over Wi-Fi?</td><td>Bind a second listener to the Wi-Fi interface. Run <code>curl http://&lt;phone-ip&gt;:8765/status</code> from the Mac.</td><td>The LAN feature waits. Loopback still works.</td></tr>
+  <tr><td>S4</td><td>Does the Personal Team provision App Groups and Keychain Sharing?</td><td>Add both capabilities. Build with <code>-allowProvisioningUpdates</code>. Read the result with <code>codesign -d --entitlements -</code>.</td><td>Use the “first claim” auth fallback (see the auth section in phase 1).</td></tr>
+</table>
+<p>TN3179 supports S3. Apple's technote on local network privacy says that <i>listening for and accepting</i> TCP connections does not need the Local Network permission. Loopback is not a local network at all. Bonjour advertising does need the permission, and an extension that runs in the background is denied while the permission is undetermined. So the plan avoids Bonjour: the app shows the phone's IP address and the token instead.</p>
+<div class="exit"><strong>Exit</strong>All four spikes are answered and recorded in <code>docs/spikes.md</code>. Phase 1 starts with the transport and the auth method that the spikes confirm.</div>
+</div>
+
+<h2 id="p1">5. Phase 1: eyes, the bare-bones app <span class="tag acc">first deliverable</span></h2>
+<div class="phase">
+<p>The deliverable: you start capture in the app and switch to any other app. Then you can get the latest screen or a live stream, in the app and (optionally) in a Mac browser.</p>
+
+<h3>Extension pipeline</h3>
+<ol>
+  <li><b>Input.</b> <code>processSampleBuffer(_:with: .video)</code> receives full-resolution YUV frames, for example 1179×2556. ReplayKit sends no frames while the screen does not change. The latest frame stays valid, and <code>ageMs</code> shows how old it is.</li>
+  <li><b>Throttle.</b> Drop a frame if it arrives less than <code>1/fpsCap</code> after the last kept frame. The default <code>fpsCap</code> is 5.</li>
+  <li><b>Scale and rotate.</b> <code>VTPixelTransferSession</code> scales to <code>maxEdge</code> (default 1280 px on the long side). <code>VTPixelRotationSession</code> applies <code>RPVideoSampleOrientationKey</code> when the screen is not upright. Both write into a <code>CVPixelBufferPool</code> of two buffers. The extension does not keep ReplayKit's own buffers, because holding them can stall the capture.</li>
+  <li><b>Store.</b> Keep one <code>LatestFrame</code>: pixel buffer, <code>seq</code>, timestamp, size and orientation. Keep no queue.</li>
+  <li><b>Encode lazily.</b> Encode a JPEG only when a client asks for one and <code>seq</code> has changed. Cache the bytes per <code>seq</code>. Use the hardware JPEG encoder (<code>VTCompressionSession</code> with <code>kCMVideoCodecType_JPEG</code>, which takes YUV directly). ImageIO is the fallback.</li>
+</ol>
+<p>The memory budget: a portrait frame scaled to 1280 px on its long side is about 590×1280. Two such buffers take about 1.1 MB each as YUV 4:2:0 (about 3 MB each as BGRA). One cached JPEG takes about 150 KB, and per-client state is small. The total fits well under the extension limit of about 50 MB.</p>
+
+<h3>Frame API (FrameKit)</h3>
+<table>
+  <tr><th>Route</th><th>Returns</th></tr>
+  <tr><td><code>GET /status</code></td><td>JSON: <code>live, seq, ageMs, width, height, orientation, fpsIn, fpsOut, clients, lan</code></td></tr>
+  <tr><td><code>GET /frame.jpg</code></td><td>The latest JPEG. Headers: <code>X-Frame-Seq</code>, <code>X-Frame-Age-Ms</code>.</td></tr>
+  <tr><td><code>GET /frame.jpg?after=SEQ&amp;wait=MS</code></td><td>A long poll. The server answers as soon as <code>seq &gt; SEQ</code>, or <code>204</code> after <code>MS</code>. The phase-3 agent uses this route to get “the first frame after my tap”.</td></tr>
+  <tr><td><code>GET /stream?fps=N</code></td><td>MJPEG (<code>multipart/x-mixed-replace</code>). A slow client skips to the latest frame. The server never buffers frames for a client.</td></tr>
+  <tr><td><code>POST /config</code></td><td>Sets <code>fpsCap</code>, <code>maxEdge</code>, <code>quality</code> and <code>lan</code>. The app sends it after a connect.</td></tr>
+</table>
+
+<h3>Auth</h3>
+<p>Any app on the phone can connect to <code>127.0.0.1</code>, so the loopback server also needs a token. The plan has two options, and spike S4 picks one:</p>
+<ul class="tight">
+  <li><b>Shared keychain (preferred).</b> The app generates a token and stores it in a shared keychain access group. The extension reads it at start.</li>
+  <li><b>First claim (fallback).</b> For 10 s after the broadcast starts, the extension accepts one <code>POST /claim</code> and returns a token. The app is in the foreground at that moment, because the user just tapped the picker in it. Every later request must send that token.</li>
+</ul>
+<p>LAN mode always requires the token. A browser can send it as <code>?t=</code>, because an <code>&lt;img&gt;</code> tag cannot set headers.</p>
+
+<h3>App</h3>
+<ul class="tight">
+  <li><b>Home:</b> the start button (<code>RPSystemBroadcastPickerView</code> with <code>preferredExtension</code> set and the microphone button hidden), a status pill (Live / Stopped, fps, size, frame age), and a live preview from <code>/stream</code>.</li>
+  <li><b>Snapshot:</b> fetches <code>/frame.jpg</code> and opens the share sheet or saves to Photos (<code>NSPhotoLibraryAddUsageDescription</code>).</li>
+  <li><b>Settings:</b> fps cap, max edge, JPEG quality, and the “Serve on LAN” toggle. When the toggle is on, the app shows <code>http://&lt;ip&gt;:8765/stream?t=…</code> with a Copy button.</li>
+  <li><b>State signals:</b> the extension posts Darwin notifications (<code>…broadcast.started</code> / <code>…finished</code>), so the app needs no polling and no App Group. While the app is in the foreground, it also reads <code>/status</code>.</li>
+  <li>Swift 6 strict concurrency, SwiftUI, <code>@Observable</code>, no third-party dependencies. The server uses Network.framework.</li>
+</ul>
+
+<h3>Edge cases to handle</h3>
+<ul class="tight">
+  <li>The user stops the broadcast from the status bar or Control Center: the extension gets <code>broadcastFinished</code>, and the app shows Stopped.</li>
+  <li>The phone locks: ReplayKit pauses the broadcast. <code>/status</code> reports <code>live: false</code>, and the last frame stays available but ages.</li>
+  <li>Protected content (DRM video, some secure fields) shows black. That is expected.</li>
+  <li>A device rotation changes the frame size: the app's preview and the agent read the size from each frame.</li>
+</ul>
+
+<div class="exit"><strong>Exit</strong>
+<ol class="tight">
+  <li>You start capture and open Settings. <code>curl …/frame.jpg</code> from the Mac returns the Settings screen.</li>
+  <li><code>/frame.jpg?after=N&amp;wait=2000</code> returns within one frame interval after the screen changes.</li>
+  <li>A 30-minute broadcast in other apps runs without the extension being killed. Peak extension memory stays under 30 MB in Xcode's memory gauge.</li>
+  <li>Landscape apps come out upright.</li>
+  <li>The FrameKit tests (<code>swift test</code>) pass. They cover routing, long-poll wake-up and timeout, slow-client frame skipping, and token checks.</li>
+</ol></div>
+</div>
+
+<h2 id="p2">6. Phase 2: hands, the board and the BLE link</h2>
+<div class="phase">
+<h3>Firmware (Zephyr, <code>promicro_nrf52840/nrf52840/uf2</code>)</h3>
+<ul class="tight">
+  <li><b>Build and flash:</b> <code>west build -b promicro_nrf52840/nrf52840/uf2 firmware</code>. Double-tap RST to GND, then copy <code>build/zephyr/zephyr.uf2</code> to the drive that appears. The board has no debugger, so logs go over the USB CDC ACM console. A cheap SWD probe is optional for later.</li>
+  <li><b>Note:</b> Zephyr lists the Pro Micro target as “not actively maintained”. Pin the SDK version.</li>
+  <li><b>GATT order:</b> register the command service first and HIDS (<code>bt_hids</code>) second, so the app's handles stay stable. Turn on <code>CONFIG_BT_GATT_SERVICE_CHANGED</code>.</li>
+  <li><b>Report map (absolute, the default):</b>
+    <ul class="tight">
+      <li>ID 1, mouse: 3 buttons, X/Y as 16-bit absolute values from 0 to 32767, and a relative wheel. This is upstream's working map.</li>
+      <li>ID 2, keyboard: 8 bytes, the boot layout.</li>
+      <li>ID 3, consumer control: 16-bit.</li>
+    </ul>
+    <code>CONFIG_APP_POINTER_RELATIVE</code> builds the relative map instead. iOS caches the report map per bond, so a switch needs Forget + re-pair.</li>
+  <li><b>Command service:</b> <code>cmd</code> (write / write without response), <code>reply</code> (notify) and <code>status</code> (notify every 1 s, which also keeps the app alive in the background). The protocol is text lines, in the shape upstream uses: <code>&lt;id&gt; &lt;verb&gt; args</code>, answered with <code>&lt;id&gt; ok</code> or <code>&lt;id&gt; err &lt;reason&gt;</code>.</li>
+  <li><b>Verbs:</b> <code>ping</code>, <code>tap X Y</code>, <code>press X Y</code>, <code>move X Y</code>, <code>release</code>, <code>drag X1 Y1 X2 Y2 MS</code>, <code>longpress X Y MS</code>, <code>scroll N</code>, <code>type TEXT</code>, <code>key COMBO</code>, <code>reset</code>, <code>result ID</code>. X and Y are screen fractions from 0 to 32767, so the app converts from frame pixels and needs no calibration.</li>
+  <li><b>Reliability (the fix for #203):</b>
+    <ul class="tight">
+      <li>All reports go through one queue. When <code>bt_gatt_notify</code> returns <code>-ENOMEM</code>, the firmware retries the same report, and a button-up report goes to the front of the queue.</li>
+      <li>On a disconnect, an error, or a held button with no command for 5 s, the firmware sends “release all”.</li>
+      <li>A drag rests with small still moves before the lift, which prevents inertia scrolling (an upstream finding).</li>
+    </ul></li>
+  <li><b>Security:</b> LESC Just Works bonding, one bonded phone, and a pairing window after boot or a button press.</li>
+  <li><b>Connection:</b> request a 15 ms connection interval. Apple's accessory guidelines also allow 11.25 ms for HID.</li>
+</ul>
+
+<h3>App: BoardLink and Pointer</h3>
+<ul class="tight">
+  <li><code>CBCentralManager</code> with a restore identifier and the <code>bluetooth-central</code> background mode. When iOS already holds the HID link, the app attaches with <code>retrieveConnectedPeripherals(withServices:)</code>. Otherwise it scans.</li>
+  <li>Pairing: pair the board in Settings › Accessibility › Touch › AssistiveTouch › Devices, and turn AssistiveTouch on. The app then attaches to the same board.</li>
+  <li>The Pointer API: <code>tap(at:)</code>, <code>drag</code>, <code>longPress</code>, <code>type</code>, <code>home()</code> (a press near the bottom center, then a drag up), and <code>openApp(name)</code> (<code>Cmd+Space</code>, type the name, <code>Return</code>).</li>
+  <li>Text that the HID keyboard layout cannot type (emoji, CJK) goes through the clipboard: the app writes <code>UIPasteboard</code>, then sends <code>Cmd+V</code>.</li>
+  <li><b>Debug screen:</b> tap the live preview, and the board taps the same spot on the phone. This proves the closed loop.</li>
+</ul>
+
+<h3>Reliability gate for the absolute pointer</h3>
+<p>A <b>Touch Target</b> test screen in the app shows a grid of targets and records where touches land. The board taps each target while the app is in the foreground, so the test measures accuracy without a human.</p>
+<table>
+  <tr><th>Test</th><th>Pass</th></tr>
+  <tr><td>200 taps on a 10×20 grid</td><td>100% registered, error ≤ 2 pt</td></tr>
+  <tr><td>500 mixed actions (tap, drag, long press, home swipe, type, Spotlight open)</td><td>Zero stuck inputs</td></tr>
+  <tr><td>Faults: the board loses power during a press, goes out of range, the phone's Bluetooth toggles, the phone locks</td><td>Input recovers after a reconnect, with no stuck screen</td></tr>
+  <tr><td>Control Center and other edge gestures</td><td>Recorded only. The agent does not depend on them.</td></tr>
+</table>
+<p>If the absolute map fails the gate, build with <code>CONFIG_APP_POINTER_RELATIVE</code> and add phase 2b: relative calibration from frames, as upstream's <code>AutoCalibrator</code> does.</p>
+
+<div class="exit"><strong>Exit</strong>The gate passes on your iPhone. A tap on the preview lands on the phone. The board's ztest suite passes on <code>native_sim</code>, covering the parser, report packing and the release-on-fault logic.</div>
+</div>
+
+<h2 id="p3">7. Phase 3: brain, the agent loop on the phone</h2>
+<div class="phase">
+<ul class="tight">
+  <li><b>Model client:</b> OpenAI-compatible chat completions with an image input. Settings hold the base URL, the model and the API key. The key lives in the Keychain.</li>
+  <li><b>Loop:</b>
+    <ol class="tight">
+      <li>Fetch a fresh frame.</li>
+      <li>Send the prompt: the goal, a short history and the screenshot.</li>
+      <li>Parse a JSON action: <code>tap {x,y}</code>, <code>drag</code>, <code>type</code>, <code>key</code>, <code>home</code>, <code>open_app</code>, <code>wait</code>, <code>done</code> or <code>ask_user</code>.</li>
+      <li>Run the action through BoardLink.</li>
+      <li>Wait for the screen to change and settle.</li>
+      <li>Repeat.</li>
+    </ol>
+    The model uses coordinates from 0 to 1000 on the screenshot. The app maps them to 0–32767.</li>
+  <li><b>Settle detection:</b> ReplayKit sends frames only when the screen changes. So the app calls <code>/frame.jpg?after=seqAtAction</code> and then waits until no new <code>seq</code> arrives for 300 ms. The app needs no pixel diffing.</li>
+  <li><b>Guards:</b> a step limit, a Stop button, and a pause when the phone locks, the broadcast stops or the board disconnects. Before a payment or another irreversible action, the agent asks the user (as upstream's <code>PayGuard</code> does).</li>
+  <li><b>Run log:</b> each run stores its frames and actions, for replay and debugging.</li>
+</ul>
+<div class="exit"><strong>Exit</strong>“Open Settings and go to Wi-Fi” and a three-app task both finish on the phone without a touch. A lock, a broadcast stop or a board disconnect pauses the run with a clear message.</div>
+</div>
+
+<h2 id="p4">8. Phase 4: polish</h2>
+<div class="phase">
+<ul class="tight">
+  <li>A guided onboarding: pair the board → turn on AssistiveTouch → start the broadcast → add a model key. Each step checks itself.</li>
+  <li>A Live Activity in the Dynamic Island for run status. App Intents for “Run task” from Shortcuts. The broadcast still needs a tap in the app, because iOS requires one.</li>
+  <li>A run history with step-by-step replay.</li>
+  <li>Firmware updates: UF2 by hand at first. Over-the-air updates need MCUboot and SMP over BLE, which means replacing the UF2 bootloader through an SWD probe.</li>
+  <li>Battery level in <code>status</code> and low-power idle on the board.</li>
+</ul>
+</div>
+
+<h2 id="risks">9. Risks</h2>
+<table>
+  <tr><th>Risk</th><th>Impact</th><th>Mitigation</th></tr>
+  <tr><td>iOS kills the extension (memory limit or system pressure)</td><td class="warn">Medium</td><td>A strict memory budget and no frame queues. The app detects the stop and asks the user to restart capture.</td></tr>
+  <tr><td>The extension cannot listen, or the app cannot reach it (S2)</td><td class="warn">Medium</td><td>Fallback: an App Group file plus a Darwin notification, if S4 allows App Groups.</td></tr>
+  <tr><td>The Personal Team limits: 7-day expiry, 3 devices, unclear App Group and Keychain Sharing support</td><td class="warn">Medium</td><td>The design needs neither capability. Re-run from Xcode every 7 days, or move to a paid account later.</td></tr>
+  <tr><td>BLE absolute pointer: stuck input, lagging edge gestures (#203)</td><td class="bad">High</td><td>A report queue with retries, release-on-fault, no edge gestures, the phase-2 gate, and the relative build flag.</td></tr>
+  <tr><td>iOS caches the report map per bond</td><td class="warn">Medium</td><td>Freeze the map early. Document Forget + re-pair. Send Service Changed when the map changes.</td></tr>
+  <tr><td>The broadcast needs a user tap each session</td><td class="ok">Low</td><td>A run from Shortcuts asks the user to open the app when capture is off.</td></tr>
+  <tr><td>The app gets suspended in the background without the board</td><td class="ok">Low</td><td>Phase 1 does not need the app in the background, because the extension serves frames. From phase 2, the 1 s status notifications keep the app alive.</td></tr>
+  <tr><td>The Pro Micro target is not actively maintained in Zephyr</td><td class="ok">Low</td><td>Pin the SDK version. The board is a nice!nano clone, and the ZMK community uses it widely.</td></tr>
+</table>
+
+<h2 id="upstream">10. What we take from upstream</h2>
+<table>
+  <tr><th>Take</th><th>Leave</th></tr>
+  <tr><td>
+    <ul class="tight">
+      <li>The shape of the command protocol (<code>&lt;id&gt; verb</code> / <code>ok|err</code>, <code>reset</code>, <code>result ID</code>)</li>
+      <li>The absolute mouse report map and the drag “rest still” trick</li>
+      <li>The lessons: register HIDS last, iOS caches the report map per bond, AC Home is ignored over BLE (use the home-bar swipe), status notifications keep the app alive</li>
+      <li>The ideas for the agent loop and its guards (PayGuard, pause on lock)</li>
+    </ul>
+  </td><td>
+    <ul class="tight">
+      <li>The AirPlay receiver, Wi-Fi, the hotspot and H.264 decoding</li>
+      <li>Relative-pointer calibration, homing and cursor finding (unless the gate fails)</li>
+      <li>The ESP32, USB HID and the dual-mode firmware</li>
+      <li>The StopWatch, the Note 4 and voice features</li>
+    </ul>
+  </td></tr>
+</table>
+<p>Upstream is MIT-licensed. Protocol ideas are free to reuse. If we copy code, we keep its copyright notice. The upstream README also asks for public credit: “ESP32 iPhone Agent by Henry Yuan (https://github.com/onehumanbeing/esp32-iphone-agent)”.</p>
+
+</main>
+</body>
+</html>

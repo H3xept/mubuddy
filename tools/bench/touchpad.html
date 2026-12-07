@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>HIDPhone bench</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none;
+    -webkit-user-select: none; user-select: none; font: 15px -apple-system, sans-serif;
+    background: #111; color: #ddd; }
+  #pad { position: fixed; inset: 0; touch-action: none; }
+  #status { position: fixed; left: 12px; right: 12px; top: 40%; text-align: center;
+    pointer-events: none; color: #888; }
+  #text { position: fixed; left: 10%; width: 80%; top: 12%; height: 36px; font-size: 18px;
+    box-sizing: border-box; display: none; }
+  .dot { position: fixed; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 5px;
+    background: #4af; pointer-events: none; }
+  .dot.down { background: #fa4; }
+</style>
+</head>
+<body>
+<div id="pad"></div>
+<input id="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+<div id="status">connecting…</div>
+<script>
+// Sends every pointer event to the bench, in CSS pixels of this page.
+const pad = document.getElementById('pad');
+const status = document.getElementById('status');
+const text = document.getElementById('text');
+let seq = 0;
+
+function post(body) {
+  body.seq = seq++;
+  body.t = performance.now();
+  body.vw = window.innerWidth;
+  body.vh = window.innerHeight;
+  return fetch('/event', { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body), keepalive: true }).catch(() => {});
+}
+
+function dot(x, y, down) {
+  const d = document.createElement('div');
+  d.className = down ? 'dot down' : 'dot';
+  d.style.left = x + 'px';
+  d.style.top = y + 'px';
+  document.body.appendChild(d);
+  setTimeout(() => d.remove(), 1500);
+}
+
+let lastMove = 0;
+for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) {
+  pad.addEventListener(type, (ev) => {
+    ev.preventDefault();
+    // Report moves only while a button is down, at most one per 15 ms.
+    if (type === 'pointermove') {
+      if (!ev.buttons || ev.timeStamp - lastMove < 15) return;
+      lastMove = ev.timeStamp;
+    }
+    if (type === 'pointerdown') dot(ev.clientX, ev.clientY, true);
+    post({ e: type.slice(7), x: ev.clientX, y: ev.clientY, kind: ev.pointerType });
+  });
+}
+
+text.addEventListener('input', () => post({ e: 'text', value: text.value }));
+text.addEventListener('focus', () => post({ e: 'focus' }));
+text.addEventListener('blur', () => post({ e: 'blur' }));
+document.addEventListener('keydown', (ev) => post({ e: 'key', key: ev.key, code: ev.code }));
+
+function hello() {
+  post({ e: 'hello', sw: screen.width, sh: screen.height, dpr: devicePixelRatio,
+    standalone: !!navigator.standalone });
+}
+
+// Commands from the bench, long-polled: a status line, and show or hide the text field.
+async function poll() {
+  let v = 0, lost = false;
+  for (;;) {
+    try {
+      const r = await fetch('/poll?v=' + v);
+      const cmd = await r.json();
+      if (cmd.v === v) continue;
+      v = cmd.v;
+      if (lost) { lost = false; hello(); }
+      status.textContent = cmd.status;
+      if (cmd.text === 'show') { text.value = ''; text.style.display = 'block'; }
+      if (cmd.text === 'hide') { text.blur(); text.style.display = 'none'; }
+    } catch (e) {
+      status.textContent = 'bench unreachable, retrying…';
+      lost = true;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  }
+}
+
+hello();
+poll();
+</script>
+</body>
+</html>
