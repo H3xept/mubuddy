@@ -1,0 +1,199 @@
+# HIDPhone protocols
+
+This file is the contract between the parts of HIDPhone:
+
+1. The **board command protocol**: the phone app (or the Mac bench) tells the board what to tap and type.
+2. The **frame API**: the broadcast extension serves the latest screen image to the app.
+3. The **agent action schema**: the model tells the agent loop which action to take next.
+
+Change this file first when a contract changes, then the code on both sides.
+
+## 1. Board command protocol
+
+Firmware 0.2.0 does not implement these parts yet: the Bluetooth LE command service, the pairing window (`pair=` in `info`), `result ID`, and the `<id> err busy` reply. Until then, a full queue gets `? err busy: command dropped`, and pairing is always open.
+
+### Lines
+
+Commands and replies are text lines that end in `\n`. The board ignores `\r`.
+
+```
+<id> <verb> [args]        command, from the app to the board
+<id> ok [detail]          reply: success
+<id> err <reason>         reply: failure
+? err <reason>            reply to a line that has no valid id
+log <text>                board log (USB only)
+```
+
+- `<id>` is a decimal number from 0 to 2147483647. The sender picks it, usually a counter. The board echoes it and does not check uniqueness.
+- Words are separated by single or repeated spaces.
+- A line holds at most 255 bytes, without the `\n`. A longer line gets `? err line too long (max 255)`.
+- The board runs one command at a time, in arrival order. Up to 4 commands wait in a queue that both transports share. When the queue is full, the board replies `<id> err busy` and drops the command.
+- The board sends the reply when the gesture is complete. A `tap` takes about 200 ms; a `longpress` takes its `MS`. A sender should wait for the expected length plus 2 s before it gives up.
+- A reply goes back on the transport that delivered the command.
+
+### Coordinates
+
+`X` and `Y` are screen fractions from 0 to 32767: (0, 0) is the top-left corner and (32767, 32767) is the bottom-right corner of the screen in portrait orientation. The bench verified this mapping on an iPhone in portrait: the range spans the full screen, with a 0.2 px worst error. Landscape mapping is not verified yet.
+
+### Verbs
+
+| Command | Effect | Reply detail |
+| --- | --- | --- |
+| `ping` | Nothing. | none |
+| `info` | Reports the board state. | `fw=0.2.0 ptr=abs ready=1 buttons=0 bonds=1 pair=0 up=123456` |
+| `tap X Y` | Moves, waits 60 ms, presses for 60 ms, releases. | none |
+| `move X Y` | Moves the pointer. With the button held, glides there. | none |
+| `moveby DX DY` | Moves by a delta in the same units, each from -32767 to 32767. | none |
+| `press` | Presses the button at the current position. | none |
+| `release` | Releases the button. | none |
+| `click` | Presses and releases at the current position. | none |
+| `longpress X Y MS` | Holds at (X, Y) for MS, 1 to 60000. | none |
+| `drag X1 Y1 X2 Y2 [MS]` | Presses at the start, glides to the end over MS (0 to 10000; omitted or 0 means a speed-based glide), rests, and lifts. | none |
+| `flick X1 Y1 X2 Y2` | A fast stroke with no rest before the lift. | none |
+| `home` | Swipes up from the home bar. | none |
+| `scroll N` | One wheel step, N from -127 to 127. | none |
+| `type TEXT` | Types TEXT on a US layout. See "Text". | none, or `typed N of M` in an error |
+| `key COMBO` | Presses and releases a key combo. See "Keys". | none |
+| `reset` | Releases every button and key. | none |
+| `unpair` | Deletes all bonds on the board. | none |
+| `bootloader` | Releases every button and key, replies, then restarts into the UF2 bootloader after 250 ms. A new firmware file can then be copied to the drive with no RST short. | none |
+| `result ID` | Returns the reply to an earlier command, from the last 8 replies. | the earlier reply after its id, e.g. `ok` or `err busy` |
+
+`info` fields: `ptr` is `abs` or `rel` (the firmware build). `ready=1` means a phone is connected, encrypted, and subscribed to mouse reports. `buttons` is the held mouse button mask. `pair=1` means the pairing window is open. `up` is the uptime in ms.
+
+`result ID` exists for a sender that lost a reply, for example in a Bluetooth disconnect. An id that is not among the last 8 replies gets `<id> err unknown id`.
+
+### Text
+
+`type` sends each character of TEXT as a key press. TEXT starts after the single space that follows `type`; the board drops further leading spaces. TEXT can hold printable ASCII and tab. A character with no US key stops the command with `<id> err typed N of M: bad argument`, after N characters were typed. A sender types other text (emoji, CJK) through the clipboard and `key cmd+v`.
+
+### Keys
+
+COMBO is zero or more modifiers and one key, joined by `+`, case-insensitive:
+
+- Modifiers: `cmd` (or `gui`), `ctrl`, `alt` (or `opt`), `shift`.
+- Keys: one ASCII character, or `return` (`enter`), `escape` (`esc`), `backspace` (`delete`), `forwarddelete`, `tab`, `space`, `up`, `down`, `left`, `right`, `home`, `end`, `pageup`, `pagedown`. `cmd++` is Cmd and the plus key.
+- Media keys, without modifiers: `volup`, `voldown`, `mute`, `playpause`, `next`, `prev`, `eject`. `eject` shows or hides the software keyboard while a hardware keyboard is connected.
+
+Examples: `key cmd+space` (Spotlight), `key return`, `key cmd+v`, `key shift+tab`.
+
+### Errors
+
+| Reason | Cause |
+| --- | --- |
+| `usage: <form>` | Wrong arguments. The form shows the right ones. |
+| `unknown command` | The verb does not exist. |
+| `not ready: pair the board, turn on AssistiveTouch` | No phone is connected and subscribed. |
+| `not in this pointer build` | The verb needs the other pointer build (for example `tap` on a relative build). |
+| `bad argument` | An argument is out of range or not typeable. |
+| `report failed (<errno>)` | Bluetooth refused a report for 1 s. The board releases a held button. |
+| `busy` | The command queue was full. |
+| `unknown id` | `result` found no reply for that id. |
+
+### Transport: USB serial
+
+The board shows up as a USB CDC ACM serial port (`/dev/cu.usbmodem*` on a Mac). Any baud rate works. Lines in both directions as above; `log` lines appear only here.
+
+### Transport: Bluetooth LE command service
+
+The board serves one custom GATT service next to the HID service, on the same connection that iOS uses for HID. iOS hides the HID service from apps, but an app can attach to the connection with `retrieveConnectedPeripherals(withServices: [service UUID])` and use this service.
+
+| Item | UUID | Properties |
+| --- | --- | --- |
+| Command service | `B91C0001-1CA7-49CB-B10F-76D99E92D7D7` | primary |
+| `cmd` | `B91C0002-1CA7-49CB-B10F-76D99E92D7D7` | write, write without response |
+| `reply` | `B91C0003-1CA7-49CB-B10F-76D99E92D7D7` | notify |
+| `status` | `B91C0004-1CA7-49CB-B10F-76D99E92D7D7` | read, notify |
+
+- All three characteristics need an encrypted link, so only a bonded central can use them.
+- `cmd` and `reply` carry byte streams, not messages. A write may hold part of a line or several lines; the board joins the bytes and splits at `\n`. The board sends reply lines in chunks of at most ATT MTU − 3 bytes; the app joins them and splits at `\n`.
+- `status` is a 12-byte value, little-endian. The board notifies it every 1 s while the central is subscribed. The notifications also keep an iOS app running in the background with the `bluetooth-central` mode.
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 1 | version, 1 |
+| 1 | 1 | flags: bit 0 HID ready, bit 1 mouse button held, bit 2 pairing window open, bit 3 absolute pointer build |
+| 2 | 1 | commands waiting in the queue, not counting the running one |
+| 3 | 1 | number of bonds |
+| 4 | 4 | uptime in seconds |
+| 8 | 4 | id of the last completed command, 0xFFFFFFFF before the first |
+
+The board registers the command service before the HID service, so its handles stay stable, and it supports Service Changed. iOS caches the GATT table and the HID report map per bond: after a firmware change to either, forget the board on the iPhone and pair again.
+
+### Pairing
+
+The board accepts a new bond only while its pairing window is open: for 120 s after it starts, or at any time while it has no bond. To pair a new phone, reset the board (RST to GND once) and pair within 2 minutes. Pairing uses LE Secure Connections, Just Works. The board keeps up to 2 bonds.
+
+## 2. Frame API
+
+The broadcast extension serves HTTP/1.1 on `127.0.0.1:8765`. With LAN mode on, it also listens on the Wi-Fi address, same port.
+
+### Requests
+
+- The server closes the connection after each response, except `/stream`.
+- Headers may total 8 KB and a body 4 KB. Larger requests get `431` or `413`.
+- Every route except `/claim` needs the token: `Authorization: Bearer <token>`, or `?t=<token>` in the query (for browser `<img>` tags). A missing or wrong token gets `401`.
+- Unknown paths get `404`; a wrong method gets `405`.
+
+### Routes
+
+| Route | Response |
+| --- | --- |
+| `GET /status` | `200` JSON, below. |
+| `GET /frame.jpg` | `200` with the latest JPEG and headers `X-Frame-Seq`, `X-Frame-Age-Ms`, `X-Frame-Width`, `X-Frame-Height`. `503` when no frame exists yet. |
+| `GET /frame.jpg?after=SEQ&wait=MS` | Long poll. Answers like `/frame.jpg` as soon as a frame with `seq > SEQ` exists, or `204` after MS (0 to 30000). |
+| `GET /stream?fps=N` | `200` `multipart/x-mixed-replace; boundary=frame`. One JPEG part per new frame, at most N per second (1 to 30, default 5). Each part has `Content-Type: image/jpeg`, `Content-Length`, and `X-Frame-Seq`. A slow client skips to the latest frame; the server never queues frames for a client. |
+| `POST /config` | JSON body with any of the config fields below. `200` with the full config, or `400` with `{"error": "..."}`. |
+| `POST /claim` | Fallback auth, below. `200` `{"token": "..."}`, or `403`. |
+
+`/status` body:
+
+```json
+{"live": true, "seq": 1042, "ageMs": 180, "width": 590, "height": 1280,
+ "orientation": "up", "fpsIn": 4.9, "fpsOut": 4.8, "clients": 1, "lan": false}
+```
+
+- `live` is false before the first frame, while the phone is locked, and after the broadcast stops.
+- `seq` starts at 1 for the first frame and grows by 1 per kept frame; 0 means no frame yet.
+- `orientation` is the orientation ReplayKit reported for the latest frame: `up`, `down`, `left`, or `right`. Served frames are always upright.
+- `fpsIn` counts kept frames per second; `fpsOut` counts JPEGs sent per second over all clients.
+
+Config fields:
+
+| Field | Type | Range | Default |
+| --- | --- | --- | --- |
+| `fpsCap` | number | 1 to 30 | 5 |
+| `maxEdge` | integer | 320 to 2560 | 1280 |
+| `quality` | number | 0.1 to 1.0 | 0.7 |
+| `lan` | bool | | false |
+
+### Token
+
+The preferred source of the token is a shared keychain item that the app writes and the extension reads. If the Personal Team cannot provision Keychain Sharing, the server uses the claim fallback: for 10 s after the broadcast starts, the first `POST /claim` gets a fresh random token, and every later claim gets `403`.
+
+## 3. Agent action schema
+
+Each step, the model returns one JSON object. Coordinates are integers from 0 to 1000 on the screenshot it saw: (0, 0) is the top-left corner and (1000, 1000) the bottom-right corner.
+
+| `action` | Fields | Board commands |
+| --- | --- | --- |
+| `tap` | `x`, `y` | `tap X Y` |
+| `longpress` | `x`, `y`, `ms` (optional, 300 to 5000, default 800) | `longpress X Y MS` |
+| `drag` | `x1`, `y1`, `x2`, `y2`, `ms` (optional, 100 to 5000, default 400) | `drag X1 Y1 X2 Y2 MS` |
+| `type` | `text` (1 to 500 characters) | See "Typing" |
+| `key` | `combo` | `key COMBO` |
+| `home` | none | `home` |
+| `open_app` | `name` | `key cmd+space`, pause 600 ms, `type NAME`, pause 400 ms, `key return` |
+| `wait` | `ms` (100 to 10000) | pause |
+| `done` | `summary` | none; the run ends |
+| `ask_user` | `question` | none; the run pauses |
+
+Every object may also carry `reason`, a short string the run log stores.
+
+```json
+{"action": "tap", "x": 512, "y": 88, "reason": "Open the Wi-Fi row"}
+```
+
+- Board units: `round(v * 32767 / 1000)`, for `x` and `y` alike.
+- Typing: text with only printable ASCII and tab goes out as `type` commands of at most 200 bytes of text each. A newline becomes `key return`. A leading space of a chunk goes out as `key space`, because the board drops leading spaces. Text with any other character goes through the clipboard: the app writes it to the pasteboard, then sends `key cmd+v`.
+- An object with an unknown `action`, a missing field, or a value out of range is a parse error. The loop shows the error to the model and asks again.
