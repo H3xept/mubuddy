@@ -164,7 +164,7 @@ The phone records its own screen with ReplayKit, and an nRF52840 board taps it o
 
 <h2 id="p0">4. Phase 0: toolchain and spikes</h2>
 <div class="phase">
-<p>The goal is to remove the unknowns before writing real code. Each spike is a small throwaway target.</p>
+<p>The goal is to remove the unknowns before writing real code. The spikes ran on the real app skeleton, not on throwaway targets: the free team allows only 10 new App IDs per 7 days. <code>docs/spikes.md</code> holds the answers.</p>
 <h3>Setup</h3>
 <ul class="tight">
   <li>Install <code>brew install xcodegen</code>. Sign in with your Apple ID in Xcode › Settings › Accounts.</li>
@@ -192,8 +192,8 @@ The phone records its own screen with ReplayKit, and an nRF52840 board taps it o
 <h3>Extension pipeline</h3>
 <ol>
   <li><b>Input.</b> <code>processSampleBuffer(_:with: .video)</code> receives full-resolution YUV frames, for example 1179×2556. ReplayKit sends no frames while the screen does not change. The latest frame stays valid, and <code>ageMs</code> shows how old it is.</li>
-  <li><b>Throttle.</b> Drop a frame if it arrives less than <code>1/fpsCap</code> after the last kept frame. The default <code>fpsCap</code> is 5.</li>
-  <li><b>Scale and rotate.</b> <code>VTPixelTransferSession</code> scales to <code>maxEdge</code> (default 1280 px on the long side). <code>VTPixelRotationSession</code> applies <code>RPVideoSampleOrientationKey</code> when the screen is not upright. Both write into a <code>CVPixelBufferPool</code> of two buffers. The extension does not keep ReplayKit's own buffers, because holding them can stall the capture.</li>
+  <li><b>Throttle.</b> Let one frame pass per slot of <code>1/fpsCap</code> seconds. A frame that arrives late for its slot does not move the next slot, so the kept rate reaches <code>fpsCap</code> although ReplayKit's frames arrive a little early or late. The default <code>fpsCap</code> is 5.</li>
+  <li><b>Scale and rotate.</b> <code>VTPixelTransferSession</code> scales to <code>maxEdge</code> (default 1280 px on the long side). <code>VTPixelRotationSession</code> applies <code>RPVideoSampleOrientationKey</code> when the screen is not upright. The output goes into a <code>CVPixelBufferPool</code> of two buffers. While the screen is not upright, one more buffer holds the scaled frame before its rotation, because the rotation session cannot scale and the transfer session cannot rotate. The extension does not keep ReplayKit's own buffers, because holding them can stall the capture.</li>
   <li><b>Store.</b> Keep one <code>LatestFrame</code>: pixel buffer, <code>seq</code>, timestamp, size and orientation. Keep no queue.</li>
   <li><b>Encode lazily.</b> Encode a JPEG only when a client asks for one and <code>seq</code> has changed. Cache the bytes per <code>seq</code>. Use the hardware JPEG encoder (<code>VTCompressionSession</code> with <code>kCMVideoCodecType_JPEG</code>, which takes YUV directly). ImageIO is the fallback.</li>
 </ol>
@@ -210,7 +210,7 @@ The phone records its own screen with ReplayKit, and an nRF52840 board taps it o
 </table>
 
 <h3>Auth</h3>
-<p>Any app on the phone can connect to <code>127.0.0.1</code>, so the loopback server also needs a token. The plan has two options, and spike S4 picks one:</p>
+<p>Any app on the phone can connect to <code>127.0.0.1</code>, so the loopback server also needs a token. The plan has two options. Spike S4 picked the shared keychain: the Personal Team provisions Keychain Sharing, so the app does not use the claim.</p>
 <ul class="tight">
   <li><b>Shared keychain (preferred).</b> The app generates a token and stores it in a shared keychain access group. The extension reads it at start.</li>
   <li><b>First claim (fallback).</b> For 10 s after the broadcast starts, the extension accepts one <code>POST /claim</code> and returns a token. The app is in the foreground at that moment, because the user just tapped the picker in it. Every later request must send that token.</li>
@@ -229,7 +229,7 @@ The phone records its own screen with ReplayKit, and an nRF52840 board taps it o
 <h3>Edge cases to handle</h3>
 <ul class="tight">
   <li>The user stops the broadcast from the status bar or Control Center: the extension gets <code>broadcastFinished</code>, and the app shows Stopped.</li>
-  <li>The phone locks: ReplayKit pauses the broadcast. <code>/status</code> reports <code>live: false</code>, and the last frame stays available but ages.</li>
+  <li>The phone locks: iOS ends the broadcast and the extension gets <code>broadcastFinished</code>, as for a stop from the status bar. The app shows Stopped. (Measured on iOS 27.2, <code>docs/spikes.md</code>. The first version of this plan expected a pause.)</li>
   <li>Protected content (DRM video, some secure fields) shows black. That is expected.</li>
   <li>A device rotation changes the frame size: the app's preview and the agent read the size from each frame.</li>
 </ul>

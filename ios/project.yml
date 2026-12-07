@@ -1,0 +1,77 @@
+# XcodeGen spec. `make ios-generate` writes HIDPhone.xcodeproj and both Info.plist files from it; git ignores them.
+name: HIDPhone
+options:
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+packages:
+  FrameKit:
+    path: Packages/FrameKit
+settings:
+  base:
+    # Free Personal Team: 10 new App IDs per 7 days. Keep exactly the two bundle IDs below.
+    DEVELOPMENT_TEAM: A25CNQ56VR
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "6.0"
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+    GCC_TREAT_WARNINGS_AS_ERRORS: YES
+    TARGETED_DEVICE_FAMILY: "1"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: 1
+targets:
+  HIDPhone:
+    type: application
+    platform: iOS
+    sources: [App]
+    dependencies:
+      - target: HIDPhoneBroadcast
+      - package: FrameKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.leonardocascianelli.hidphone
+    entitlements:
+      path: App/HIDPhone.entitlements
+      properties:
+        # The app and the extension share the frame token through this keychain group (docs/spikes.md, S4).
+        # It stays first: SharedToken names no access group, so its item lands in the first one.
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.leonardocascianelli.hidphone
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: HIDPhone
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        # The frame server speaks plain HTTP on 127.0.0.1.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        # The share sheet of the Snapshot screen offers "Save Image". iOS ends the app at that tap without this text.
+        NSPhotoLibraryAddUsageDescription: HIDPhone saves a snapshot to Photos when you choose Save Image.
+  HIDPhoneBroadcast:
+    type: app-extension
+    platform: iOS
+    sources: [BroadcastExtension]
+    dependencies:
+      - package: FrameKit
+      - sdk: ReplayKit.framework
+    settings:
+      base:
+        # The app derives this ID as its own bundle ID plus ".broadcast".
+        PRODUCT_BUNDLE_IDENTIFIER: com.leonardocascianelli.hidphone.broadcast
+    entitlements:
+      path: BroadcastExtension/HIDPhoneBroadcast.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.leonardocascianelli.hidphone
+    info:
+      path: BroadcastExtension/Info.plist
+      properties:
+        CFBundleDisplayName: HIDPhone
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.broadcast-services-upload
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SampleHandler
+          RPBroadcastProcessMode: RPBroadcastProcessModeSampleBuffer

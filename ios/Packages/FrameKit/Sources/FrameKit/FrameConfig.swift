@@ -6,13 +6,13 @@ public struct FrameConfig: Sendable, Equatable, Codable {
     public static let maxEdgeRange: ClosedRange<Int> = 320...2560
     public static let qualityRange: ClosedRange<Double> = 0.1...1.0
 
-    /// Kept frames per second at most. The extension drops frames that arrive sooner than `1 / fpsCap` after the last kept one.
+    /// Kept frames per second at most, over a long time. `CaptureThrottle` gives the rule.
     public var fpsCap: Double
     /// Long side of served frames, in pixels.
     public var maxEdge: Int
     /// JPEG quality, 0.1 to 1.0.
     public var quality: Double
-    /// Whether the server also listens on the Wi-Fi address.
+    /// Whether the server also listens on the LAN address: Wi-Fi, otherwise the Personal Hotspot bridge.
     public var lan: Bool
 
     public init(fpsCap: Double = 5, maxEdge: Int = 1280, quality: Double = 0.7, lan: Bool = false) {

@@ -110,3 +110,23 @@ func eventually(timeout: Duration = .seconds(2), _ condition: @Sendable () async
     }
     return await condition()
 }
+
+/// Reads a frame stream in the background and records its frames and how it ended.
+final class StreamLog: Sendable {
+    private let state = Locked((frames: [Data](), ended: false, failure: (any Error)?.none))
+
+    init(_ stream: AsyncThrowingStream<Data, any Error>) {
+        Task { [state] in
+            do {
+                for try await frame in stream { state.withLock { $0.frames.append(frame) } }
+            } catch {
+                state.withLock { $0.failure = error }
+            }
+            state.withLock { $0.ended = true }
+        }
+    }
+
+    var frames: [Data] { state.withLock { $0.frames } }
+    var ended: Bool { state.withLock { $0.ended } }
+    var failure: (any Error)? { state.withLock { $0.failure } }
+}
