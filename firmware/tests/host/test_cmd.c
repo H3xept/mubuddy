@@ -1,7 +1,7 @@
 /*
  * The command line protocol: which action a line runs, with which arguments,
  * and the reply text. docs/protocol.md is the contract. The actions and the
- * board are fakes that record their calls.
+ * board are fakes that record their calls; result reads a real reply ring.
  */
 #include <errno.h>
 #include <stdarg.h>
@@ -10,7 +10,9 @@
 
 #include "actions.h"
 #include "cmd.h"
+#include "cmd_queue.h"
 #include "hid.h"
+#include "reply_ring.h"
 #include "system.h"
 #include "test.h"
 
@@ -104,16 +106,26 @@ int hid_release_all(void)
 	return record("release_all; ");
 }
 
+static struct system_info board = {
+	.fw_version = "9.8.7",
+	.pointer_absolute = true,
+	.ready = true,
+	.buttons = 1,
+	.bonds = 2,
+	.pairing = true,
+	.uptime_ms = 5000000000LL,
+};
+
 void system_info_get(struct system_info *info)
 {
-	*info = (struct system_info){
-		.fw_version = "9.8.7",
-		.pointer_absolute = true,
-		.ready = true,
-		.buttons = 1,
-		.bonds = 2,
-		.uptime_ms = 5000000000LL,
-	};
+	*info = board;
+}
+
+static struct reply_ring results;
+
+bool cmd_queue_result(uint32_t id, char *text, size_t text_len)
+{
+	return reply_ring_get(&results, id, text, text_len);
 }
 
 int system_unpair(void)
@@ -174,7 +186,42 @@ static void commands_without_arguments_run(void)
 
 static void info_reports_the_board_state(void)
 {
-	CHECK_STR(run("12 info"), "12 ok fw=9.8.7 ptr=abs ready=1 buttons=1 bonds=2 up=5000000000");
+	CHECK_STR(run("12 info"),
+		  "12 ok fw=9.8.7 ptr=abs ready=1 buttons=1 bonds=2 pair=1 up=5000000000");
+	board.pairing = false;
+	board.ready = false;
+	CHECK_STR(run("13 info"),
+		  "13 ok fw=9.8.7 ptr=abs ready=0 buttons=1 bonds=2 pair=0 up=5000000000");
+	board.pairing = true;
+	board.ready = true;
+}
+
+static void result_returns_an_earlier_reply(void)
+{
+	char long_text[REPLY_RING_TEXT];
+
+	CHECK_STR(run("5 result 41"), "5 err unknown id");
+
+	reply_ring_put(&results, 41, "err busy");
+	reply_ring_put(&results, 0, "ok");
+	CHECK_STR(run("5 result 41"), "5 ok err busy");
+	CHECK_STR(run("6 result 0"), "6 ok ok");
+	CHECK_STR(run("7 result 40"), "7 err unknown id");
+	/* result reads the ring and touches nothing else. */
+	CHECK_STR(calls, "");
+
+	/* The longest remembered text comes back whole, after the largest id. */
+	memset(long_text, 'x', sizeof(long_text) - 1);
+	long_text[sizeof(long_text) - 1] = '\0';
+	reply_ring_put(&results, 9, long_text);
+	CHECK(!strncmp(run("2147483647 result 9"), "2147483647 ok xxx", 17));
+	CHECK_INT(strlen(reply), strlen("2147483647 ok ") + sizeof(long_text) - 1);
+
+	check_usage("5 result", "5 err usage: result ID");
+	check_usage("5 result -1", "5 err usage: result ID");
+	check_usage("5 result 2147483648", "5 err usage: result ID");
+	check_usage("5 result x", "5 err usage: result ID");
+	check_usage("5 result 1 2", "5 err usage: result ID");
 }
 
 static void the_id_is_echoed_and_checked(void)
@@ -325,6 +372,7 @@ int main(void)
 {
 	commands_without_arguments_run();
 	info_reports_the_board_state();
+	result_returns_an_earlier_reply();
 	the_id_is_echoed_and_checked();
 	unknown_verbs_are_named_as_such();
 	relative_moves_run_within_their_range();

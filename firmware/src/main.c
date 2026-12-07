@@ -4,17 +4,17 @@
 #include <zephyr/kernel.h>
 #include <zephyr/settings/settings.h>
 
+#include "ble_link.h"
 #include "cmd.h"
+#include "cmd_queue.h"
 #include "hid.h"
 #include "serial_link.h"
+#include "system.h"
 
-#define WORKER_STACK  3072
-#define WORKER_PRIO   5
-#define POLL_INTERVAL K_MSEC(100)
-#define REPLY_MAX     160
-
-/* Every transport puts its command lines here. The worker runs them in arrival order. */
-K_MSGQ_DEFINE(cmd_queue, sizeof(struct cmd_request), 4, 4);
+#define WORKER_STACK     3072
+#define WORKER_PRIO      5
+#define POLL_INTERVAL_MS 100
+#define REPLY_MAX        160
 
 static const struct bt_data ad[] = {
 	BT_DATA_BYTES(BT_DATA_GAP_APPEARANCE, (CONFIG_BT_DEVICE_APPEARANCE >> 0) & 0xff,
@@ -52,12 +52,14 @@ static void connected(struct bt_conn *conn, uint8_t err)
 	}
 	LINK_LOG("connected %s", addr);
 	hid_connected(conn);
+	ble_link_connected(conn);
 }
 
 static void disconnected(struct bt_conn *conn, uint8_t reason)
 {
 	LINK_LOG("disconnected 0x%02x", reason);
 	hid_disconnected(conn);
+	ble_link_disconnected(conn);
 }
 
 /* The connection object is free again: advertising can restart (CONFIG_BT_MAX_CONN=1). */
@@ -100,6 +102,23 @@ static struct bt_conn_auth_info_cb auth_info = {
 	.pairing_failed = pairing_failed,
 };
 
+/* A new bond needs the pairing window; a bonded phone encrypts without pairing. */
+static enum bt_security_err pairing_accept(struct bt_conn *conn,
+					   const struct bt_conn_pairing_feat *const feat)
+{
+	ARG_UNUSED(conn);
+	ARG_UNUSED(feat);
+	if (system_pairing_open()) {
+		return BT_SECURITY_ERR_SUCCESS;
+	}
+	LINK_LOG("pairing refused: the pairing window is closed");
+	return BT_SECURITY_ERR_PAIR_NOT_ALLOWED;
+}
+
+static const struct bt_conn_auth_cb auth = {
+	.pairing_accept = pairing_accept,
+};
+
 /* Brings up the HID service and Bluetooth, then advertises. Logs the step that fails. */
 static int bluetooth_start(void)
 {
@@ -109,7 +128,10 @@ static int bluetooth_start(void)
 		LINK_LOG("hid init failed %d", err);
 		return err;
 	}
-	err = bt_conn_auth_info_cb_register(&auth_info);
+	err = bt_conn_auth_cb_register(&auth);
+	if (!err) {
+		err = bt_conn_auth_info_cb_register(&auth_info);
+	}
 	if (err) {
 		LINK_LOG("auth callbacks failed %d", err);
 		return err;
@@ -139,13 +161,13 @@ static void worker(void *a, void *b, void *c)
 	static char reply[REPLY_MAX];
 
 	for (;;) {
-		bool received = k_msgq_get(&cmd_queue, &request, POLL_INTERVAL) == 0;
+		bool received = cmd_queue_get(&request, POLL_INTERVAL_MS);
 
 		/* Before every command too, so that a busy host cannot starve the safety work. */
 		hid_poll();
 		if (received) {
 			cmd_execute(request.line, reply, sizeof(reply));
-			request.reply(reply);
+			cmd_queue_reply(&request, reply);
 		}
 	}
 }
@@ -155,7 +177,7 @@ static struct k_thread worker_thread;
 
 int main(void)
 {
-	int err = serial_link_init(&cmd_queue);
+	int err = serial_link_init();
 
 	if (err) {
 		LINK_LOG("serial init failed %d", err);

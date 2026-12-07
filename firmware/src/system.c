@@ -7,6 +7,7 @@
 #include <hal/nrf_power.h>
 
 #include "hid.h"
+#include "status.h"
 
 /* The Adafruit nRF52 bootloader stays in UF2 mode when it finds this value in GPREGRET. */
 #define UF2_RESET_MAGIC 0x57
@@ -19,15 +20,28 @@ static void count_bond(const struct bt_bond_info *info, void *user_data)
 	(*(int *)user_data)++;
 }
 
+static int bond_count(void)
+{
+	int bonds = 0;
+
+	bt_foreach_bond(BT_ID_DEFAULT, count_bond, &bonds);
+	return bonds;
+}
+
 void system_info_get(struct system_info *info)
 {
 	info->fw_version = APP_VERSION_STRING;
 	info->pointer_absolute = hid_pointer_absolute();
 	info->ready = hid_ready();
 	info->buttons = hid_buttons();
-	info->bonds = 0;
-	bt_foreach_bond(BT_ID_DEFAULT, count_bond, &info->bonds);
+	info->bonds = bond_count();
 	info->uptime_ms = k_uptime_get();
+	info->pairing = pair_window_open(info->uptime_ms, info->bonds);
+}
+
+bool system_pairing_open(void)
+{
+	return pair_window_open(k_uptime_get(), bond_count());
 }
 
 int system_unpair(void)

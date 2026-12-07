@@ -8,13 +8,19 @@
 #include <string.h>
 
 #include "actions.h"
+#include "cmd_queue.h"
 #include "hid.h"
+#include "reply_ring.h"
 #include "system.h"
 
-#define MAX_ARGS   5
-#define DETAIL_MAX 96
+#define MAX_ARGS       5
+/* Holds a remembered reply for result. */
+#define DETAIL_MAX     REPLY_RING_TEXT
 /* A command's result when the line does not match its synopsis. */
-#define CMD_USAGE  1
+#define CMD_USAGE      1
+/* The result of result when no remembered reply has the id. */
+#define CMD_UNKNOWN_ID 2
+#define ID_MAX         2147483647
 
 enum verb {
 	V_PING,
@@ -35,6 +41,7 @@ enum verb {
 	V_FLICK,
 	V_TYPE,
 	V_KEY,
+	V_RESULT,
 };
 
 struct range {
@@ -90,6 +97,7 @@ static const struct command {
 	 {COORD, COORD, COORD, COORD}},
 	{"type", "type TEXT", V_TYPE, true},
 	{"key", "key COMBO (e.g. cmd+space, return, volup)", V_KEY, true},
+	{"result", "result ID", V_RESULT, false, 1, 1, {{0, ID_MAX}}},
 };
 
 /* Splits off the next space-separated word; *rest points after it. */
@@ -179,12 +187,14 @@ static void info_detail(char *detail, size_t detail_len)
 	struct system_info info;
 
 	system_info_get(&info);
-	snprintf(detail, detail_len, "fw=%s ptr=%s ready=%d buttons=%u bonds=%d up=%lld",
+	snprintf(detail, detail_len, "fw=%s ptr=%s ready=%d buttons=%u bonds=%d pair=%d up=%lld",
 		 info.fw_version, info.pointer_absolute ? "abs" : "rel", info.ready, info.buttons,
-		 info.bonds, (long long)info.uptime_ms);
+		 info.bonds, info.pairing, (long long)info.uptime_ms);
 }
 
-/* Returns 0, a negative errno, or CMD_USAGE. On an error, detail can say how far the command got.
+/*
+ * Returns 0, a negative errno, CMD_USAGE, or CMD_UNKNOWN_ID. On an error,
+ * detail can say how far the command got.
  */
 static int run(const struct command *c, char *rest, char *detail, size_t detail_len)
 {
@@ -206,6 +216,8 @@ static int run(const struct command *c, char *rest, char *detail, size_t detail_
 	case V_INFO:
 		info_detail(detail, detail_len);
 		return 0;
+	case V_RESULT:
+		return cmd_queue_result((uint32_t)v[0], detail, detail_len) ? 0 : CMD_UNKNOWN_ID;
 	case V_RESET:
 		return hid_release_all();
 	case V_UNPAIR:
@@ -264,6 +276,8 @@ static const char *error_reason(int err)
 		return "not in this pointer build";
 	case -EINVAL:
 		return "bad argument";
+	case CMD_UNKNOWN_ID:
+		return "unknown id";
 	default:
 		return NULL;
 	}

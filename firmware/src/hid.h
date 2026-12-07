@@ -22,12 +22,16 @@ bool hid_ready(void);
 bool hid_pointer_absolute(void);
 
 /*
+ * The mouse buttons that the phone holds down, as far as the board knows.
+ * Any thread: the worker writes this one byte, and a reader on another thread
+ * (the status characteristic) can see a value that is one report old.
+ */
+uint8_t hid_buttons(void);
+
+/*
  * Everything below belongs to one thread, the command worker: the HIDS
  * library is not thread safe, and the report state has no lock.
  */
-
-/* The mouse buttons that the phone holds down, as far as the board knows. */
-uint8_t hid_buttons(void);
 
 /*
  * Report senders. Each returns 0 once the report is queued in the Bluetooth

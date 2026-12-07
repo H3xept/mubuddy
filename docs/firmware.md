@@ -12,38 +12,49 @@ module calls only the modules below it.
 
 | Module | Job | Runs on the host tests |
 | --- | --- | --- |
-| `main.c` | Starts everything. Owns the command queue, the command worker thread, advertising, and the Bluetooth connection callbacks. | no |
-| `serial_link.c` | The USB serial transport: collects bytes into lines, queues each line as a command, and writes every line to the host. | no |
+| `main.c` | Starts everything. Owns the command worker thread, advertising, the Bluetooth connection callbacks, and the pairing window check. | no |
+| `serial_link.c` | The USB serial transport: feeds received bytes into the command queue, and writes every line to the host. | no |
+| `ble_link.c` | The Bluetooth LE command service: the `cmd`, `reply`, and `status` characteristics. Feeds written bytes into the command queue, sends replies in notification chunks, and notifies the status every second. | no |
 | `cmd.c` | The parser: checks the id, the verb, and the argument ranges against one table, calls the action, and formats the reply. | yes |
+| `cmd_queue.c` | The command queue that both transports share, the busy and line-too-long replies, and the last 8 replies for `result`. | no |
+| `line.c` | Line framing: bytes into lines, the leading id, the busy reply, and the reply chunks. | yes |
+| `reply_ring.c` | The ring of the last 8 replies. | yes |
 | `actions.c` | The gestures: the sequence and timing of reports for a tap, a drag, a flick, a key, and text. | yes |
 | `keys.c` | The tables from ASCII and key names to HID usages (US layout). | yes |
 | `hid.c` | The HID over GATT service: the report map, the report senders, the held-button state, and the safety work. | no |
-| `system.c` | Board state and control for `info`, `unpair`, and `bootloader`. | no |
+| `system.c` | Board state and control for `info`, `unpair`, `bootloader`, and the status value. | no |
+| `status.c` | The 12-byte status value and the pairing window rule. | yes |
 
-`cmd.c`, `actions.c`, and `keys.c` include no Bluetooth or driver header.
-The host tests in `firmware/tests/host/` compile these files on the Mac with
-fakes for the layer below. `actions.c` gets a fake `hid.h` that records every
-report and can make any one report fail.
+`cmd.c`, `actions.c`, `keys.c`, `line.c`, `reply_ring.c`, and `status.c`
+include no Bluetooth or driver header. The host tests in
+`firmware/tests/host/` compile these files on the Mac with fakes for the layer
+below. `actions.c` gets a fake `hid.h` that records every report and can make
+any one report fail.
 
 ## Threads
 
 | Context | Code that runs there | What it may do |
 | --- | --- | --- |
-| UART interrupt | `serial_link.c` receive handler | Collect bytes, put a `struct cmd_request` into the queue. It cannot write a line: an overflow or a full queue is handed to the system work queue, which writes the `? err` line. |
-| Command worker (`main.c`, priority 5) | `hid_poll()`, `cmd_execute()`, every action, every report sender | Everything that touches HID state. |
-| Bluetooth callbacks | `connected`, `disconnected`, `security_changed` in `main.c` | Set atomic flags in `hid.c` and write log lines. |
-| System work queue | Advertising restart, the serial error lines, the delayed restart of `bootloader` | Short jobs only. |
+| UART interrupt | `serial_link.c` receive handler, `cmd_queue_receive()` | Collect bytes, put a `struct cmd_request` into the queue. It cannot write a line: an overflow or a full queue is handed to the system work queue, which writes the `? err` or `<id> err busy` line. |
+| Command worker (`main.c`, priority 5) | `hid_poll()`, `cmd_execute()`, every action, every report sender, the reply functions | Everything that touches HID state. |
+| Bluetooth receive thread | `connected`, `disconnected`, `security_changed`, `pairing_accept` in `main.c`; the `cmd` write and `status` read handlers in `ble_link.c` | Set atomic flags in `hid.c`, feed `cmd` bytes into the queue (like the UART interrupt), and write log lines. |
+| System work queue | Advertising restart, the busy and line-too-long replies of both transports, the status notification, the delayed restart of `bootloader` | Short jobs only. |
 
 The command worker is the only thread that sends HID reports. Nordic's HIDS
 library is not thread safe, and the held-button state in `hid.c` has no lock.
 A command blocks the worker for the length of its gesture, so commands run
 strictly in arrival order. The queue holds four commands. A line that finds
-the queue full is dropped and answered with `? err`.
+the queue full is dropped and answered with `<id> err busy`, or `? err busy`
+when the line does not start with a valid id. The receive side reads only the
+leading digits for that reply: it runs in an interrupt on the serial link.
 
-A second transport (for example a Bluetooth command service) follows the same
-path as the serial link: put a `struct cmd_request` into the queue with a
-reply function for that transport. The worker calls the reply function with
-the reply line.
+Each transport follows the same path: it keeps its own partial line
+(`struct cmd_receiver`), feeds received bytes to `cmd_queue_receive()`, which
+puts a `struct cmd_request` into the queue with the transport's reply
+function. The worker runs the command, `cmd_queue_reply()` remembers the reply
+for `result`, and the reply function sends it: `serial_link.c` writes a line,
+`ble_link.c` notifies `reply` in chunks of ATT MTU − 3 bytes. `log` lines go
+to USB only.
 
 ## A press must not stay down
 
@@ -74,6 +85,11 @@ a line that the board could not queue or parse, and `log ...` is a status line
 that answers no command. `LINK_LOG()` writes the third kind. A write that
 bypasses `serial_link_send()` can land inside another thread's line.
 
+On Bluetooth, `ble_link.c` sends the chunks of one reply line under a mutex,
+so the chunks of two lines do not mix. A reply goes out only while the central
+is connected and subscribed to `reply`; a lost reply stays available to
+`result`.
+
 The worker and the serial link start before Bluetooth. When Bluetooth fails to
 start, the host can still read the `log` line with the cause and can still
 send `bootloader` to flash a fix.
@@ -92,6 +108,25 @@ The absolute pointer is the default: X and Y are screen fractions from 0 to
 the position in a report that also changes a button. Each gesture therefore
 moves first, waits (`SETTLE_MS`), and presses in a later report.
 
+The command service is a static GATT service (`BT_GATT_SERVICE_DEFINE`), and
+Nordic's HIDS library registers the HID service at run time. Zephyr gives the
+static services the first handles, sorted by name, and the registered ones the
+handles after them. The link map (`build/abs/zephyr/zephyr.map`, section
+`bt_gatt_service_static_area`) shows the order: GATT (handles 1 to 8), GAP (9
+to 15), the command service (16 to 24), Device Information (25 to 31); the HID
+service follows from 32. A change to the HID service therefore leaves the
+command service's handles alone. Service Changed (`CONFIG_BT_GATT_SERVICE_CHANGED`)
+and the GATT database hash tell a bonded central when the table changed, but
+iOS keeps the HID report map of the bond: forget the board and pair again.
+
+## The pairing window
+
+`pairing_accept()` in `main.c` refuses every pairing while the window is closed
+(`CONFIG_BT_SMP_APP_PAIRING_ACCEPT`). The window is open for
+`PAIR_WINDOW_MS` (120 s) after the start, or while the board has no bond
+(`pair_window_open()` in `status.c`). A bonded phone does not pair again when it
+reconnects: it encrypts with its stored keys, and the window does not apply.
+
 ## Flash layout and the bootloader
 
 The board has the Adafruit nRF52 UF2 bootloader with SoftDevice S140 6.1.1.
@@ -107,5 +142,5 @@ and waits for the new firmware to answer `info`.
 ## Known gaps
 
 - No watchdog. A worker that hangs without a fault keeps the link up, and no mechanism releases a held button.
-- The board advertises and accepts a new bond at any time.
+- The board advertises at any time, also when the pairing window is closed.
 - The USB vendor and product IDs are Zephyr's sample values, and the Device Information PnP IDs are Nordic's sample values.

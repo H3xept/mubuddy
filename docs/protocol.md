@@ -10,8 +10,6 @@ Change this file first when a contract changes, then the code on both sides.
 
 ## 1. Board command protocol
 
-Firmware 0.2.0 does not implement these parts yet: the Bluetooth LE command service, the pairing window (`pair=` in `info`), `result ID`, and the `<id> err busy` reply. Until then, a full queue gets `? err busy: command dropped`, and pairing is always open.
-
 ### Lines
 
 Commands and replies are text lines that end in `\n`. The board ignores `\r`.
@@ -26,8 +24,8 @@ log <text>                board log (USB only)
 
 - `<id>` is a decimal number from 0 to 2147483647. The sender picks it, usually a counter. The board echoes it and does not check uniqueness.
 - Words are separated by single or repeated spaces.
-- A line holds at most 255 bytes, without the `\n`. A longer line gets `? err line too long (max 255)`.
-- The board runs one command at a time, in arrival order. Up to 4 commands wait in a queue that both transports share. When the queue is full, the board replies `<id> err busy` and drops the command.
+- A line holds at most 255 bytes, without the `\n` and any `\r`. A longer line gets `? err line too long (max 255)`.
+- The board runs one command at a time, in arrival order. Up to 4 commands wait in a queue that both transports share. When the queue is full, the board replies `<id> err busy` (`? err busy` when the line does not start with a valid id) and drops the command.
 - The board sends the reply when the gesture is complete. A `tap` takes about 200 ms; a `longpress` takes its `MS`. A sender should wait for the expected length plus 2 s before it gives up.
 - A reply goes back on the transport that delivered the command.
 
@@ -40,7 +38,7 @@ log <text>                board log (USB only)
 | Command | Effect | Reply detail |
 | --- | --- | --- |
 | `ping` | Nothing. | none |
-| `info` | Reports the board state. | `fw=0.2.0 ptr=abs ready=1 buttons=0 bonds=1 pair=0 up=123456` |
+| `info` | Reports the board state. | `fw=0.3.0 ptr=abs ready=1 buttons=0 bonds=1 pair=0 up=123456` |
 | `tap X Y` | Moves, waits 60 ms, presses for 60 ms, releases. | none |
 | `move X Y` | Moves the pointer. With the button held, glides there. | none |
 | `moveby DX DY` | Moves by a delta in the same units, each from -32767 to 32767. | none |
@@ -61,7 +59,7 @@ log <text>                board log (USB only)
 
 `info` fields: `ptr` is `abs` or `rel` (the firmware build). `ready=1` means a phone is connected, encrypted, and subscribed to mouse reports. `buttons` is the held mouse button mask. `pair=1` means the pairing window is open. `up` is the uptime in ms.
 
-`result ID` exists for a sender that lost a reply, for example in a Bluetooth disconnect. An id that is not among the last 8 replies gets `<id> err unknown id`.
+`result ID` exists for a sender that lost a reply, for example in a Bluetooth disconnect. The board remembers the last 8 replies that carry an id, `err busy` replies and the replies to `result` included; a `? err` reply has no id and is not remembered. When several remembered replies have the id, `result` returns the newest. A remembered reply is cut at 127 bytes. An id that is not among the last 8 replies gets `<id> err unknown id`.
 
 ### Text
 
@@ -107,7 +105,8 @@ The board serves one custom GATT service next to the HID service, on the same co
 
 - All three characteristics need an encrypted link, so only a bonded central can use them.
 - `cmd` and `reply` carry byte streams, not messages. A write may hold part of a line or several lines; the board joins the bytes and splits at `\n`. The board sends reply lines in chunks of at most ATT MTU − 3 bytes; the app joins them and splits at `\n`.
-- `status` is a 12-byte value, little-endian. The board notifies it every 1 s while the central is subscribed. The notifications also keep an iOS app running in the background with the `bluetooth-central` mode.
+- A write to `cmd` must fit in one ATT packet (ATT MTU − 3 bytes): the board refuses long (prepared) writes. The board drops a partial line when the central disconnects. A reply whose central has disconnected is lost; `result ID` recovers it.
+- `status` is a 12-byte value, little-endian. The board notifies it when the central subscribes and then every 1 s while the central stays subscribed. The notifications also keep an iOS app running in the background with the `bluetooth-central` mode.
 
 | Offset | Size | Field |
 | --- | --- | --- |
@@ -116,13 +115,13 @@ The board serves one custom GATT service next to the HID service, on the same co
 | 2 | 1 | commands waiting in the queue, not counting the running one |
 | 3 | 1 | number of bonds |
 | 4 | 4 | uptime in seconds |
-| 8 | 4 | id of the last completed command, 0xFFFFFFFF before the first |
+| 8 | 4 | id of the last command that ran to its reply (a command dropped as busy does not count), 0xFFFFFFFF before the first |
 
 The board registers the command service before the HID service, so its handles stay stable, and it supports Service Changed. iOS caches the GATT table and the HID report map per bond: after a firmware change to either, forget the board on the iPhone and pair again.
 
 ### Pairing
 
-The board accepts a new bond only while its pairing window is open: for 120 s after it starts, or at any time while it has no bond. To pair a new phone, reset the board (RST to GND once) and pair within 2 minutes. Pairing uses LE Secure Connections, Just Works. The board keeps up to 2 bonds.
+The board accepts a new bond only while its pairing window is open: for 120 s after it starts, or at any time while it has no bond. To pair a new phone, reset the board (RST to GND once) and pair within 2 minutes. Every pairing needs the window, also a bonded phone that forgot the board and pairs again; outside the window the board refuses it ("pairing not allowed"). A bonded phone reconnects without pairing at any time. Pairing uses LE Secure Connections, Just Works. The board keeps up to 2 bonds; with 2 stored, a new pairing fails until `unpair` deletes them.
 
 ## 2. Frame API
 

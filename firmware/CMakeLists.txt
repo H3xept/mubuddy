@@ -9,6 +9,11 @@ target_sources(app PRIVATE
   src/actions.c
   src/keys.c
   src/cmd.c
+  src/cmd_queue.c
+  src/line.c
+  src/reply_ring.c
   src/serial_link.c
+  src/ble_link.c
+  src/status.c
   src/system.c
 )

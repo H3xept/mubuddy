@@ -32,12 +32,21 @@ A board that runs firmware 0.2.0 or later needs no RST short for the next flash.
 
 ## 3. Pair
 
+The board accepts a new bond only in its pairing window: for 2 minutes after
+it starts, or while it has no bond. `info` shows `pair=1` while the window is open.
+
 1. On the iPhone, open Settings > Accessibility > Touch > AssistiveTouch, and turn it on.
-2. In AssistiveTouch, open Devices > Bluetooth Devices. Select "HIDPhone Board" and pair.
-3. Keep AssistiveTouch on. iOS shows the pointer only while AssistiveTouch is on.
+2. Reset the board: short RST to GND once. A flash also restarts the board.
+3. Within 2 minutes, in AssistiveTouch, open Devices > Bluetooth Devices. Select "HIDPhone Board" and pair.
+4. Keep AssistiveTouch on. iOS shows the pointer only while AssistiveTouch is on.
 
 Do not pair from Settings > Bluetooth: iOS lists a mouse there, but
 AssistiveTouch must own the pointer.
+
+Firmware 0.3.0 adds the command service to the GATT table. A phone that
+bonded with older firmware keeps its old copy of the table: after the first
+flash of 0.3.0, forget the board on the iPhone (AssistiveTouch > Devices, and
+Settings > Bluetooth), reset the board, and pair again within 2 minutes.
 
 ## 4. Run the bench
 
@@ -81,16 +90,32 @@ Coordinates are screen fractions from 0 to 32767. Examples:
 | `home` | Swipes up from the home bar. |
 | `type hello` | Types text. |
 | `key cmd+space` | Opens Spotlight. |
-| `info` | Shows pointer mode, ready state, held buttons, and bonds. |
+| `info` | Shows pointer mode, ready state, held buttons, bonds, and the pairing window. |
+| `result 12` | Shows the reply to command 12 again, from the last 8 replies. |
 | `reset` | Releases every button and key. |
 | `unpair` | Deletes the bonds on the board. |
 | `bootloader` | Restarts the board into the UF2 bootloader. |
+
+### Over Bluetooth
+
+```sh
+uv run tools/bench/ble.py info
+uv run tools/bench/ble.py
+```
+
+`ble.py` sends the same commands over the Bluetooth LE command service, prints
+each reply, and decodes the status notifications. The board takes one
+connection: turn the iPhone's Bluetooth off (or forget the board on it) while
+the Mac connects. macOS pairs when the script first subscribes to `reply`, so
+the pairing window must be open: reset the board and run the script within 2
+minutes. The Mac takes the second of the board's two bonds.
 
 ## When it fails
 
 - No `/dev/cu.usbmodem*` port: the cable is charge-only, or the board has no power.
 - The port exists, but no command gets a reply: the board runs the bootloader, which has a serial port of its own. The UF2 drive is mounted in that state. Flash the firmware.
-- `pairing` waits forever: remove "HIDPhone Board" from the iPhone (AssistiveTouch > Devices and Settings > Bluetooth), run `unpair` in the REPL, and pair again.
+- `pairing` waits forever: remove "HIDPhone Board" from the iPhone (AssistiveTouch > Devices and Settings > Bluetooth), reset the board, and pair again within 2 minutes. If `info` shows `bonds=2`, run `unpair` in the REPL first.
+- The iPhone shows "pairing not allowed" or fails to pair: the pairing window is closed. Reset the board and pair within 2 minutes.
 - A calibration tap misses the page: AssistiveTouch is off, or the page is not in front.
 - `calibration` fails with a span far from the screen size: report the output. The absolute pointer may not map to the full screen on this iOS version. Build the relative pointer (below) to compare.
 - `accuracy` fails, and all nine taps are off by the same distance: Safari resized its toolbars after the calibration, which moved the page. Run the bench again without a page reload, or open the page from the Home Screen icon.
