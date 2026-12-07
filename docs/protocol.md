@@ -55,11 +55,13 @@ log <text>                board log (USB only)
 | `reset` | Releases every button and key. | none |
 | `unpair` | Deletes all bonds on the board. | none |
 | `bootloader` | Releases every button and key, replies, then restarts into the UF2 bootloader after 250 ms. A new firmware file can then be copied to the drive with no RST short. | none |
-| `result ID` | Returns the reply to an earlier command, from the last 8 replies. | the earlier reply after its id, e.g. `ok` or `err busy` |
+| `result ID` | Returns the reply to an earlier command, from the last 8 replies. | the earlier reply after its id, e.g. `ok`, `ok fw=0.3.0 …` or `err busy` |
 
 `info` fields: `ptr` is `abs` or `rel` (the firmware build). `ready=1` means a phone is connected, encrypted, and subscribed to mouse reports. `buttons` is the held mouse button mask. `pair=1` means the pairing window is open. `up` is the uptime in ms.
 
-`result ID` exists for a sender that lost a reply, for example in a Bluetooth disconnect. The board remembers the last 8 replies that carry an id, `err busy` replies and the replies to `result` included; a `? err` reply has no id and is not remembered. When several remembered replies have the id, `result` returns the newest. A remembered reply is cut at 127 bytes. An id that is not among the last 8 replies gets `<id> err unknown id`.
+The board releases a held mouse button after 5 s without a mouse report, for example after a `press` that no `move` or `release` follows.
+
+`result ID` exists for a sender that lost a reply, for example in a Bluetooth disconnect. Its reply is `<rid> ok <stored>`, where `<rid>` is the id of the `result` line and `<stored>` is the earlier reply after its id. A recovered success reads `43 ok ok` or `43 ok ok fw=0.3.0 …`; a recovered failure reads `43 ok err busy`. Only a failure of `result` itself is an `err`: `43 err unknown id`. The board remembers the last 8 replies that carry an id, in a ring of 8 slots. Each `err busy` reply and each reply to `result` takes a slot too, so every `result` pushes one older reply out. A `? err` reply has no id and is not remembered. When several remembered replies have the id, `result` returns the newest. A remembered reply is cut at 127 bytes. An id that is not among the last 8 replies gets `<id> err unknown id`.
 
 ### Text
 
@@ -105,8 +107,8 @@ The board serves one custom GATT service next to the HID service, on the same co
 
 - All three characteristics need an encrypted link, so only a bonded central can use them.
 - `cmd` and `reply` carry byte streams, not messages. A write may hold part of a line or several lines; the board joins the bytes and splits at `\n`. The board sends reply lines in chunks of at most ATT MTU − 3 bytes; the app joins them and splits at `\n`.
-- A write to `cmd` must fit in one ATT packet (ATT MTU − 3 bytes): the board refuses long (prepared) writes. The board drops a partial line when the central disconnects. A reply whose central has disconnected is lost; `result ID` recovers it.
-- `status` is a 12-byte value, little-endian. The board notifies it when the central subscribes and then every 1 s while the central stays subscribed. The notifications also keep an iOS app running in the background with the `bluetooth-central` mode.
+- A write to `cmd` must fit in one ATT packet (ATT MTU − 3 bytes): the board refuses long (prepared) writes. The board drops a partial line when the central disconnects; commands that wait in the queue or run still run. A reply whose central has disconnected is lost; `result ID` recovers it.
+- `status` is a 12-byte value, little-endian. The board notifies it when the central subscribes and then every 1 s while the central stays subscribed. Assumption, not tested yet: the notifications keep an iOS app running in the background with the `bluetooth-central` mode.
 
 | Offset | Size | Field |
 | --- | --- | --- |
@@ -122,6 +124,20 @@ The board registers the command service before the HID service, so its handles s
 ### Pairing
 
 The board accepts a new bond only while its pairing window is open: for 120 s after it starts, or at any time while it has no bond. To pair a new phone, reset the board (RST to GND once) and pair within 2 minutes. Every pairing needs the window, also a bonded phone that forgot the board and pairs again; outside the window the board refuses it ("pairing not allowed"). A bonded phone reconnects without pairing at any time. Pairing uses LE Secure Connections, Just Works. The board keeps up to 2 bonds; with 2 stored, a new pairing fails until `unpair` deletes them.
+
+### Client rules
+
+A client that sends commands over the Bluetooth command service follows these rules, so that every client reports the same outcome for the same events. `ios/Packages/BoardKit` implements them.
+
+1. **Ids.** The client keeps a counter that starts at a random value and wraps inside 0 to 2147483647. Every line it writes gets a fresh id, also a retry, because `result` returns the newest reply for an id.
+2. **One command at a time.** The client writes the next line after the previous command's reply, error, or deadline. It registers the id before it writes the first chunk, and accepts the reply before the acknowledgement of the last chunk: the Bluetooth receive thread has a lower priority than the command worker, so the reply to a short command can arrive first.
+3. **Writes.** With response, in chunks of `maximumWriteValueLength(for: .withoutResponse)` bytes (62 at an ATT MTU of 65), each chunk after the acknowledgement of the previous one. The chunks of two lines never mix. A line cut short with the link still up leaves a partial line on the board. Before its next line, the client writes 256 spaces and `\n`: the board drops that line as too long, the partial line with it, and answers `? err line too long (max 255)`, which the client ignores.
+4. **Busy.** `<id> err busy` means the board dropped the command. The client retries with a fresh id after 100, 200, 400 and 800 ms, then reports that the command did not run.
+5. **Deadline.** Each command has a budget, an upper bound of its run time from `firmware/src/actions.c`: `longpress` MS + 1 s; `drag` MS + 1 s, or 3 s when MS is 0 or absent; `type` 20 ms per byte of the command + 1 s; every other verb 3 s. The deadline is the budget plus 2 s after the acknowledgement of the last chunk. Without a reply by then, with the link up, the outcome is unknown, and the client drops a later reply to that id. The deadline assumes one sender: commands that another host sends over USB at the same time delay the reply.
+6. **Disconnect with a command in flight.** When the last chunk was not written yet, the board did not run the command. When it was written, the client waits up to 8 s for the link, then sends `result <id>` once, with a fresh id and the deadline of the original command. A stored `ok …` or `err …` is the command's reply. `err unknown id` means the command did not run if the last chunk was never acknowledged, and an unknown outcome if it was. Anything else, a second disconnect included, gives an unknown outcome. The client does not poll: each `result` costs a ring slot.
+7. **No automatic retry of a gesture.** The client retries only `busy`. A doubled tap is worse than a reported error.
+
+A `? err` reply while a command is in flight means that the byte stream is damaged: the client fails that command, whose outcome is unknown. A reply with an unknown id is dropped.
 
 ## 2. Frame API
 

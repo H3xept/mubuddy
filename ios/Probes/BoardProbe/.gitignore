@@ -1,0 +1,3 @@
+# xcodegen generates both from project.yml.
+BoardProbe.xcodeproj/
+Sources/Info.plist
