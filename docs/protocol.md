@@ -133,7 +133,9 @@ The broadcast extension serves HTTP/1.1 on `127.0.0.1:8765`. With LAN mode on, i
 - The server closes the connection after each response, except `/stream`.
 - Headers may total 8 KB and a body 4 KB. Larger requests get `431` or `413`.
 - Every route except `/claim` needs the token: `Authorization: Bearer <token>`, or `?t=<token>` in the query (for browser `<img>` tags). A missing or wrong token gets `401`.
-- Unknown paths get `404`; a wrong method gets `405`.
+- Unknown paths get `404`; a wrong method gets `405` with an `Allow` header. The server checks in this order: `404`, `405`, then `401`.
+- Every error response carries a JSON body `{"error": "..."}`. A `401` adds `WWW-Authenticate: Bearer`. A request with `Transfer-Encoding` gets `501`; an HTTP version other than 1.0 or 1.1 gets `505`.
+- A client that sends no complete request within 10 s is disconnected.
 
 ### Routes
 
@@ -141,9 +143,9 @@ The broadcast extension serves HTTP/1.1 on `127.0.0.1:8765`. With LAN mode on, i
 | --- | --- |
 | `GET /status` | `200` JSON, below. |
 | `GET /frame.jpg` | `200` with the latest JPEG and headers `X-Frame-Seq`, `X-Frame-Age-Ms`, `X-Frame-Width`, `X-Frame-Height`. `503` when no frame exists yet. |
-| `GET /frame.jpg?after=SEQ&wait=MS` | Long poll. Answers like `/frame.jpg` as soon as a frame with `seq > SEQ` exists, or `204` after MS (0 to 30000). |
+| `GET /frame.jpg?after=SEQ&wait=MS` | Long poll. Answers like `/frame.jpg` as soon as a frame with `seq > SEQ` exists, or `204` after MS (0 to 30000). `after` and `wait` default to 0, so `?wait=MS` alone waits for the first frame. Invalid values get `400`. |
 | `GET /stream?fps=N` | `200` `multipart/x-mixed-replace; boundary=frame`. One JPEG part per new frame, at most N per second (1 to 30, default 5). Each part has `Content-Type: image/jpeg`, `Content-Length`, and `X-Frame-Seq`. A slow client skips to the latest frame; the server never queues frames for a client. |
-| `POST /config` | JSON body with any of the config fields below. `200` with the full config, or `400` with `{"error": "..."}`. |
+| `POST /config` | JSON body with any of the config fields below. `200` with the full config, or `400` with `{"error": "..."}`. If `lan: true` cannot open a listener (no Wi-Fi address), the reply is `400` and `lan` stays false. |
 | `POST /claim` | Fallback auth, below. `200` `{"token": "..."}`, or `403`. |
 
 `/status` body:
@@ -157,6 +159,7 @@ The broadcast extension serves HTTP/1.1 on `127.0.0.1:8765`. With LAN mode on, i
 - `seq` starts at 1 for the first frame and grows by 1 per kept frame; 0 means no frame yet.
 - `orientation` is the orientation ReplayKit reported for the latest frame: `up`, `down`, `left`, or `right`. Served frames are always upright.
 - `fpsIn` counts kept frames per second; `fpsOut` counts JPEGs sent per second over all clients.
+- `clients` counts open `/stream` connections and waiting long polls.
 
 Config fields:
 
@@ -180,20 +183,20 @@ Each step, the model returns one JSON object. Coordinates are integers from 0 to
 | `tap` | `x`, `y` | `tap X Y` |
 | `longpress` | `x`, `y`, `ms` (optional, 300 to 5000, default 800) | `longpress X Y MS` |
 | `drag` | `x1`, `y1`, `x2`, `y2`, `ms` (optional, 100 to 5000, default 400) | `drag X1 Y1 X2 Y2 MS` |
-| `type` | `text` (1 to 500 characters) | See "Typing" |
-| `key` | `combo` | `key COMBO` |
+| `type` | `text` (1 to 500 characters, counted as grapheme clusters) | See "Typing" |
+| `key` | `combo`: one word with no spaces, e.g. `cmd+space` | `key COMBO` |
 | `home` | none | `home` |
-| `open_app` | `name` | `key cmd+space`, pause 600 ms, `type NAME`, pause 400 ms, `key return` |
+| `open_app` | `name`, with no line break | `key cmd+space`, pause 600 ms, NAME typed by the Typing rules, pause 400 ms, `key return` |
 | `wait` | `ms` (100 to 10000) | pause |
 | `done` | `summary` | none; the run ends |
 | `ask_user` | `question` | none; the run pauses |
 
-Every object may also carry `reason`, a short string the run log stores.
+Every object may also carry `reason`, a short string the run log stores. The string fields `text`, `combo`, `name`, `summary`, and `question` must not be empty or blank. The parser ignores unknown fields.
 
 ```json
 {"action": "tap", "x": 512, "y": 88, "reason": "Open the Wi-Fi row"}
 ```
 
 - Board units: `round(v * 32767 / 1000)`, for `x` and `y` alike.
-- Typing: text with only printable ASCII and tab goes out as `type` commands of at most 200 bytes of text each. A newline becomes `key return`. A leading space of a chunk goes out as `key space`, because the board drops leading spaces. Text with any other character goes through the clipboard: the app writes it to the pasteboard, then sends `key cmd+v`.
+- Typing: text with only printable ASCII and tab goes out as `type` commands of at most 200 bytes of text each. A newline becomes `key return`. Each leading space of a chunk goes out as `key space`, because the board drops leading spaces. Text with any other character goes through the clipboard: the app writes it to the pasteboard, then sends `key cmd+v`.
 - An object with an unknown `action`, a missing field, or a value out of range is a parse error. The loop shows the error to the model and asks again.

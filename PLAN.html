@@ -203,7 +203,7 @@ The phone records its own screen with ReplayKit, and an nRF52840 board taps it o
 <table>
   <tr><th>Route</th><th>Returns</th></tr>
   <tr><td><code>GET /status</code></td><td>JSON: <code>live, seq, ageMs, width, height, orientation, fpsIn, fpsOut, clients, lan</code></td></tr>
-  <tr><td><code>GET /frame.jpg</code></td><td>The latest JPEG. Headers: <code>X-Frame-Seq</code>, <code>X-Frame-Age-Ms</code>.</td></tr>
+  <tr><td><code>GET /frame.jpg</code></td><td>The latest JPEG with seq, age, width and height headers. <code>docs/protocol.md</code> section 2 is the exact contract.</td></tr>
   <tr><td><code>GET /frame.jpg?after=SEQ&amp;wait=MS</code></td><td>A long poll. The server answers as soon as <code>seq &gt; SEQ</code>, or <code>204</code> after <code>MS</code>. The phase-3 agent uses this route to get “the first frame after my tap”.</td></tr>
   <tr><td><code>GET /stream?fps=N</code></td><td>MJPEG (<code>multipart/x-mixed-replace</code>). A slow client skips to the latest frame. The server never buffers frames for a client.</td></tr>
   <tr><td><code>POST /config</code></td><td>Sets <code>fpsCap</code>, <code>maxEdge</code>, <code>quality</code> and <code>lan</code>. The app sends it after a connect.</td></tr>
