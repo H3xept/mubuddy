@@ -4,6 +4,15 @@ import Foundation
 public struct FrameAPIError: Error, Equatable, Sendable {
     public let status: Int
     public let message: String
+
+    public init(status: Int, message: String) {
+        self.status = status
+        self.message = message
+    }
+
+    fileprivate init(status: Int, body: Data) {
+        self.init(status: status, message: (try? JSONDecoder().decode([String: String].self, from: body))?["error"] ?? "")
+    }
 }
 
 /// Calls the frame API (`docs/protocol.md` section 2). The app uses it over 127.0.0.1.
@@ -36,21 +45,82 @@ public struct FrameClient: Sendable {
         return try await (decode(send("POST", "/claim")) as Claim).token
     }
 
+    /// The latest frame as a JPEG. Throws a `503` error while the broadcast has no frame yet.
+    public func frame() async throws -> Data {
+        try await send("GET", "/frame.jpg")
+    }
+
+    /// The frames of `/stream` as JPEGs, at most `fps` per second. The call opens the connection.
+    /// A reader that is slower than the stream gets the newest frame and skips the ones in between.
+    /// URLSession holds a part shorter than 512 bytes until more bytes arrive; a JPEG from the encoder is longer.
+    /// The sequence ends when the server closes the stream. It throws `FrameAPIError` when the server rejects the
+    /// request and `URLError` when the connection fails. The connection closes when the reader stops.
+    public func stream(fps: Int = 5) -> AsyncThrowingStream<Data, any Error> {
+        var request = request("GET", "/stream?fps=\(fps)")
+        // The server sends nothing while the screen does not change, so silence is not a failure.
+        request.timeoutInterval = StreamParts.silenceLimit
+        return AsyncThrowingStream(bufferingPolicy: .bufferingNewest(1)) { frames in
+            let session = URLSession(configuration: .ephemeral, delegate: StreamParts(frames), delegateQueue: nil)
+            session.dataTask(with: request).resume()
+            // The session holds its delegate until it is invalidated.
+            frames.onTermination = { _ in session.invalidateAndCancel() }
+        }
+    }
+
     private func decode<T: Decodable>(_ body: Data) throws -> T {
         try JSONDecoder().decode(T.self, from: body)
     }
 
-    private func send(_ method: String, _ path: String, body: Data? = nil) async throws -> Data {
-        var request = URLRequest(url: base.appending(path: path))
+    private func request(_ method: String, _ target: String, body: Data? = nil) -> URLRequest {
+        var request = URLRequest(url: URL(string: target, relativeTo: base)!)
         request.httpMethod = method
         request.httpBody = body
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-        let (data, response) = try await Self.session.data(for: request)
+        return request
+    }
+
+    private func send(_ method: String, _ target: String, body: Data? = nil) async throws -> Data {
+        let (data, response) = try await Self.session.data(for: request(method, target, body: body))
         let status = (response as! HTTPURLResponse).statusCode
-        guard (200..<300).contains(status) else {
-            let message = (try? JSONDecoder().decode([String: String].self, from: data))?["error"] ?? ""
-            throw FrameAPIError(status: status, message: message)
-        }
+        guard (200..<300).contains(status) else { throw FrameAPIError(status: status, body: data) }
         return data
+    }
+}
+
+/// Turns one `/stream` response into frames. URLSession splits a `multipart/x-mixed-replace` body itself:
+/// it reports each part as a new response and then delivers that part's bytes.
+///
+/// `@unchecked Sendable`: URLSession calls a delegate on one serial queue, and nothing else reads the state.
+private final class StreamParts: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    static let silenceLimit: TimeInterval = 24 * 60 * 60
+
+    private let frames: AsyncThrowingStream<Data, any Error>.Continuation
+    private var status = 200
+    /// The `Content-Length` of the part that arrives now.
+    private var expected = 0
+    private var part = Data()
+
+    init(_ frames: AsyncThrowingStream<Data, any Error>.Continuation) {
+        self.frames = frames
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse) async -> URLSession.ResponseDisposition {
+        status = (response as! HTTPURLResponse).statusCode
+        expected = Int(response.expectedContentLength)
+        part = Data()
+        return .allow
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        // Most parts arrive in one piece; that piece becomes the frame without a copy.
+        if part.isEmpty { part = data } else { part.append(data) }
+        // An error answer is not multipart: its body is the reason, and `didCompleteWithError` reports it.
+        guard (200..<300).contains(status), part.count >= expected else { return }
+        frames.yield(part)
+        part = Data()
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+        frames.finish(throwing: (200..<300).contains(status) ? error : FrameAPIError(status: status, body: part))
     }
 }

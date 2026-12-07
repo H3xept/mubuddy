@@ -215,3 +215,49 @@ tested: no step of the run held the phone upside down.
 - With the Settings app in front, `seq` stayed the same for 10 s, `ageMs` grew to 10 174, and `live` stayed true. So
   ReplayKit sends no frame while the screen does not change. That nobody touched the phone in those 10 s is an
   inference.
+
+## The app's states: what the phone did in each special case
+
+**Method.** Three sources ran at the same time. The Mac read `/status` twice a second. On the Mac,
+`xcrun devicectl device notification observe` recorded the extension's `started` and `finished` signals and the lock
+signals of iOS (`com.apple.springboard.lockstate`, `lockcomplete`, `hasBlankedScreen`), each with its time. Leo read
+the label on the Home tab. All times are from 8 December 2026.
+
+### A phone lock ends the broadcast
+
+**Expected.** `PLAN.html` said that ReplayKit pauses the broadcast while the phone is locked, so `/status` reports
+`live: false` and the last frame ages.
+
+**Observed.** The broadcast ran, and the Mac got `live: true` until 01:25:19. At 01:25:20 the Mac recorded the three
+lock signals and the extension's `finished` signal, all in the same second. From 01:25:21 the Mac got
+`Connection refused`. Leo unlocked the phone at 01:25:43: the label showed Stopped, and the red indicator of iOS was
+gone. An earlier lock gave the same refusal one second after the lock. The phone has no crash report and no jetsam
+report for the extension from these runs.
+
+**Decision.** iOS 27.2 ends the broadcast at a lock and calls `broadcastFinished`; `/status` never reported
+`live: false` for a lock. The app shows Stopped, and the text below the label says that a phone lock ends the
+broadcast. `docs/protocol.md` and `PLAN.html` now say the same. A consequence for the later phases: a run that needs
+frames ends when the phone locks, and an automatic lock counts. Whether pointer input from the board delays the
+automatic lock was not tested.
+
+One run gave no result. The signals `started` and `finished` arrived in the same second (01:20:52), and the Mac never
+reached that broadcast. Leo recalls that the label showed Live for several seconds before he locked the phone. That run
+recorded no lock signals, so the mismatch is not explained. The next run did the same steps and worked as described
+above.
+
+### The other cases
+
+| Case | Observed | State on the Home tab |
+| --- | --- | --- |
+| Stop from the red indicator of iOS | `finished` at 01:24:38, `Connection refused` from 01:24:39. A new broadcast 24 s later answered from 01:25:03. | Stopped |
+| The app closes and opens again during a broadcast | `clients` went from 1 to 0 at 01:19:54 and back to 1 at 01:20:05. The broadcast ran through. | Live |
+| Rotation of the app | `/status` reported `right`, 1280×590. Leo saw a wide, upright preview that fitted the screen. | Live |
+
+**The relaunch during a broadcast.** S4 passed, so the token is in the keychain and the claim fallback is not in use.
+The app that opens again reads the same token, finds the server on its next `/status` request, and shows Live. It then
+sends its saved settings again, so the settings of the app replace a config that another client set in between. The
+test for that: the Mac set `fpsCap` to 2, and `fpsIn` stayed at or below 2.5. After the relaunch `fpsIn` reached 8.
+That the app's `POST /config` raised the cap is an inference from this value; nothing recorded the request.
+
+`fpsIn` on the Home tab was between 1 and 4 with `fpsCap` at 15. The cause is the screen, not the cap: iOS sends a frame
+only when the screen changes, and an idle Home tab changes about once a second.

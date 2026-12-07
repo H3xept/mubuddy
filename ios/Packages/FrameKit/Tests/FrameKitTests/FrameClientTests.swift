@@ -67,6 +67,60 @@ import Testing
         server.stop()
         await #expect(throws: URLError.self) { try await client.status() }
     }
+
+    @Test func frameThrows503BeforeTheFirstFrameAndThenReturnsTheLatestJPEG() async throws {
+        let store = FrameStore()
+        let (server, client) = try await start(store)
+        defer { server.stop() }
+        await #expect(throws: FrameAPIError(status: 503, message: "no frame yet")) { try await client.frame() }
+        publish(store, 1)
+        publish(store, 2)
+        #expect(try await client.frame() == fakeJPEG(2))
+    }
+
+    @Test func theStreamYieldsEachFrameWhenItIsPublished() async throws {
+        let store = FrameStore()
+        let (server, client) = try await start(store)
+        defer { server.stop() }
+        let log = StreamLog(client.stream(fps: 30))
+        #expect(await eventually { store.status().clients == 1 })
+        // URLSession holds a part shorter than 512 bytes until more bytes arrive. A real JPEG is longer, and so are these frames.
+        let frames = [UInt8(1), 2].map { Data(repeating: $0, count: 600) }
+        store.publish(FrameMeta(width: 590, height: 1280)) { frames[0] }
+        // Frame 1 must arrive while it is the newest frame, not when frame 2 follows it.
+        #expect(await eventually { log.frames == [frames[0]] })
+        store.publish(FrameMeta(width: 590, height: 1280)) { frames[1] }
+        #expect(await eventually { log.frames == frames })
+    }
+
+    @Test func aStreamWithAWrongTokenThrows401() async throws {
+        let (server, client) = try await start()
+        defer { server.stop() }
+        var stranger = client
+        stranger.token = "wrong"
+        let log = StreamLog(stranger.stream())
+        #expect(await eventually { log.ended })
+        #expect(log.failure as? FrameAPIError == FrameAPIError(status: 401, message: "missing or wrong token"))
+    }
+
+    @Test func theStreamEndsWhenTheServerStops() async throws {
+        let store = FrameStore()
+        let (server, client) = try await start(store)
+        let log = StreamLog(client.stream())
+        #expect(await eventually { store.status().clients == 1 })
+        server.stop()
+        #expect(await eventually { log.ended })
+    }
+
+    @Test func theConnectionClosesWhenTheReaderStops() async throws {
+        let store = FrameStore()
+        let (server, client) = try await start(store)
+        defer { server.stop() }
+        let reader = Task { for try await _ in client.stream() {} }
+        #expect(await eventually { store.status().clients == 1 })
+        reader.cancel()
+        #expect(await eventually { store.status().clients == 0 })
+    }
 }
 
 @Suite struct BroadcastSignalTests {

@@ -229,7 +229,7 @@ The phone records its own screen with ReplayKit, and an nRF52840 board taps it o
 <h3>Edge cases to handle</h3>
 <ul class="tight">
   <li>The user stops the broadcast from the status bar or Control Center: the extension gets <code>broadcastFinished</code>, and the app shows Stopped.</li>
-  <li>The phone locks: ReplayKit pauses the broadcast. <code>/status</code> reports <code>live: false</code>, and the last frame stays available but ages.</li>
+  <li>The phone locks: iOS ends the broadcast and the extension gets <code>broadcastFinished</code>, as for a stop from the status bar. The app shows Stopped. (Measured on iOS 27.2, <code>docs/spikes.md</code>. The first version of this plan expected a pause.)</li>
   <li>Protected content (DRM video, some secure fields) shows black. That is expected.</li>
   <li>A device rotation changes the frame size: the app's preview and the agent read the size from each frame.</li>
 </ul>

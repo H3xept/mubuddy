@@ -49,6 +49,8 @@ targets:
         # The frame server speaks plain HTTP on 127.0.0.1.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        # The share sheet of the Snapshot screen offers "Save Image". iOS ends the app at that tap without this text.
+        NSPhotoLibraryAddUsageDescription: HIDPhone saves a snapshot to Photos when you choose Save Image.
   HIDPhoneBroadcast:
     type: app-extension
     platform: iOS
