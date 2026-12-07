@@ -57,22 +57,9 @@ struct FrameService: Sendable {
         }
     }
 
-    private struct StatusBody: Encodable {
-        let live: Bool
-        let seq: UInt64
-        let ageMs: Int
-        let width: Int
-        let height: Int
-        let orientation: FrameOrientation
-        let fpsIn: Double
-        let fpsOut: Double
-        let clients: Int
-        let lan: Bool
-    }
-
     private func status() -> HTTPResponse {
         let s = store.status()
-        return .json(200, StatusBody(
+        return .json(200, FrameStatus(
             live: s.live, seq: s.seq, ageMs: s.ageMs, width: s.width, height: s.height, orientation: s.orientation,
             fpsIn: s.fpsIn, fpsOut: s.fpsOut, clients: s.clients, lan: config.current.lan
         ))

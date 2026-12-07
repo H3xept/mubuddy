@@ -1,0 +1,79 @@
+import Foundation
+import Testing
+@testable import FrameKit
+
+/// `FrameClient` against the real server on 127.0.0.1: the two sides must agree on the contract.
+@Suite(.serialized) struct FrameClientTests {
+    private func start(_ store: FrameStore = FrameStore(), auth: FrameAuth = .token(testToken)) async throws -> (FrameServer, FrameClient) {
+        let server = FrameServer(store: store, options: .init(port: 0, auth: auth, lanAddress: { nil }))
+        try await server.start()
+        return (server, FrameClient(port: try #require(server.port), token: testToken))
+    }
+
+    @Test func statusDecodesWhatTheServerReports() async throws {
+        let store = FrameStore()
+        let (server, client) = try await start(store)
+        defer { server.stop() }
+        store.publish(FrameMeta(width: 1280, height: 590, orientation: .left)) { fakeJPEG(1) }
+
+        let status = try await client.status()
+        #expect(status.live)
+        #expect(status.seq == 1)
+        #expect(status.width == 1280)
+        #expect(status.height == 590)
+        #expect(status.orientation == .left)
+        #expect(status.lan == false)
+    }
+
+    @Test func configureChangesTheServerConfig() async throws {
+        let (server, client) = try await start()
+        defer { server.stop() }
+        let wanted = FrameConfig(fpsCap: 12, maxEdge: 640, quality: 0.5)
+        #expect(try await client.configure(wanted) == wanted)
+        #expect(server.config == wanted)
+    }
+
+    @Test func aRejectedConfigThrowsTheServersReason() async throws {
+        let (server, client) = try await start()
+        defer { server.stop() }
+        await #expect(throws: FrameAPIError(status: 400, message: "lan: no Wi-Fi address")) {
+            try await client.configure(FrameConfig(lan: true))
+        }
+    }
+
+    @Test func aWrongTokenThrows401() async throws {
+        let (server, client) = try await start()
+        defer { server.stop() }
+        var stranger = client
+        stranger.token = "wrong"
+        await #expect(throws: FrameAPIError(status: 401, message: "missing or wrong token")) {
+            try await stranger.status()
+        }
+    }
+
+    @Test func theFirstClaimGetsAWorkingTokenAndTheSecondGets403() async throws {
+        let (server, client) = try await start(auth: .claim)
+        defer { server.stop() }
+        var claimer = client
+        claimer.token = try await claimer.claim()
+        #expect(try await claimer.status().seq == 0)
+        await #expect(throws: FrameAPIError(status: 403, message: "claim window closed")) {
+            try await client.claim()
+        }
+    }
+
+    @Test func aStoppedServerThrowsURLError() async throws {
+        let (server, client) = try await start()
+        server.stop()
+        await #expect(throws: URLError.self) { try await client.status() }
+    }
+}
+
+@Suite struct BroadcastSignalTests {
+    @Test @MainActor func anObserverHearsAPostedSignal() async {
+        let heard = Counter()
+        BroadcastSignal.started.observe { heard.increment() }
+        BroadcastSignal.started.post()
+        #expect(await eventually { heard.value == 1 })
+    }
+}

@@ -14,12 +14,18 @@ export ZEPHYR_BASE := $(NCS_DIR)/zephyr
 TOOLCHAIN ?= nrfutil sdk-manager toolchain launch --ncs-version $(NCS_VERSION) --
 WEST_BUILD = $(TOOLCHAIN) west build -b $(BOARD) --no-sysbuild
 
+# Xcode's toolchain: `xcode-select` may point at the Command Line Tools, which lack the iOS SDK and Swift Testing.
+XCODE      := DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+# The iPhone that `ios-provision` builds for and `ios-install` installs on (a UDID from `xcrun devicectl list devices`).
+IOS_DEVICE ?= 00008140-001925A036D0801C
+IOS_APP    := $(BUILD)/ios/Build/Products/Debug-iphoneos/HIDPhone.app
+
 C_FILES := $(wildcard firmware/src/*.[ch] firmware/tests/host/*.[ch] firmware/tests/host/stubs/zephyr/*.h firmware/tests/host/stubs/zephyr/sys/*.h)
 
-.PHONY: help check test build build-rel format format-check flash clean
+.PHONY: help check test build build-rel format format-check flash clean ios-generate ios-provision ios-build ios-install ios-test
 
 help: ## List the targets
-	@awk -F':.*## ' '/^[a-z-]+:.*## /{printf "  %-13s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk -F':.*## ' '/^[a-z-]+:.*## /{printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 check: test format-check build build-rel ## Everything CI runs
 
@@ -40,6 +46,24 @@ format-check: ## Fail when a C source is not formatted
 
 flash: build ## Flash build/abs onto the connected board (macOS)
 	uv run tools/flash.py $(BUILD)/abs/zephyr/zephyr.uf2
+
+ios-test: ## Tests of the Swift packages under ios/Packages (seconds, on the Mac)
+	cd ios/Packages/FrameKit && $(XCODE) swift test
+	cd ios/Packages/AgentKit && $(XCODE) swift test
+
+ios-generate: ## Write ios/HIDPhone.xcodeproj from ios/project.yml
+	cd ios && xcodegen generate
+
+ios-provision: ios-generate ## Build once in the Xcode app, which creates or renews the provisioning profiles
+	osascript tools/xcode_gui_build.applescript $(abspath ios/HIDPhone.xcodeproj) $(IOS_DEVICE)
+
+ios-build: ios-generate ## Build and sign the app and its broadcast extension for the iPhone
+	$(XCODE) xcodebuild -project ios/HIDPhone.xcodeproj -scheme HIDPhone -destination generic/platform=iOS \
+		-derivedDataPath $(BUILD)/ios -allowProvisioningUpdates build
+
+ios-install: ios-build ## Install the app on the iPhone and launch it
+	$(XCODE) xcrun devicectl device install app --device $(IOS_DEVICE) $(IOS_APP)
+	$(XCODE) xcrun devicectl device process launch --device $(IOS_DEVICE) --terminate-existing com.leonardocascianelli.hidphone
 
 clean: ## Delete the build output
 	rm -rf $(BUILD)

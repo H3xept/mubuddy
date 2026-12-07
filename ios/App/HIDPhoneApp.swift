@@ -1,0 +1,18 @@
+import SwiftUI
+
+@main
+struct HIDPhoneApp: App {
+    @State private var capture = CaptureModel()
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some Scene {
+        WindowGroup {
+            HomeView()
+                .environment(capture)
+                // Reads /status only while the app is in front. SwiftUI cancels the task when the phase changes.
+                .task(id: scenePhase) {
+                    if scenePhase == .active { await capture.poll() }
+                }
+        }
+    }
+}

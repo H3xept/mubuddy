@@ -20,6 +20,9 @@ public enum FrameServerError: Error, CustomStringConvertible {
 /// The frame HTTP server (`docs/protocol.md` section 2). Listens on 127.0.0.1 and, while `lan` is on,
 /// also on the Wi-Fi address, on the same port.
 public final class FrameServer: Sendable {
+    /// The port in `docs/protocol.md` section 2.
+    public static let defaultPort: UInt16 = 8765
+
     public struct Options: Sendable {
         /// Port for both listeners. 0 picks a free port; read it from `port` after `start()`.
         public var port: UInt16
@@ -34,7 +37,7 @@ public final class FrameServer: Sendable {
         public var now: @Sendable () -> ContinuousClock.Instant
 
         public init(
-            port: UInt16 = 8765,
+            port: UInt16 = FrameServer.defaultPort,
             auth: FrameAuth,
             claimWindow: Duration = .seconds(10),
             config: FrameConfig = FrameConfig(),
