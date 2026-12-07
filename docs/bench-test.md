@@ -9,7 +9,7 @@ a page from the Mac in Safari and reports every touch back.
 
 - The Pro Micro nRF52840 board and a USB-C data cable.
 - The iPhone on the same Wi-Fi network as the Mac.
-- The firmware file `build/zephyr/zephyr.uf2` (see "Build").
+- The firmware file `build/abs/zephyr/zephyr.uf2` (see "Build").
 
 ## 1. Check the bootloader
 
@@ -23,8 +23,12 @@ If the file shows another SoftDevice version, stop and report the file text.
 
 ## 2. Flash
 
-1. Copy `build/zephyr/zephyr.uf2` to the drive. The drive ejects itself, and the board restarts.
+1. Copy `build/abs/zephyr/zephyr.uf2` to the drive. The drive ejects itself, and the board restarts.
 2. Check for the serial port: `ls /dev/cu.usbmodem*`. One new port must appear.
+
+A board that runs firmware 0.2.0 or later needs no RST short for the next flash.
+`make flash` builds the firmware, sends the `bootloader` command, checks
+`INFO_UF2.TXT`, copies the file, and waits for the new firmware to answer `info`.
 
 ## 3. Pair
 
@@ -80,6 +84,7 @@ Coordinates are screen fractions from 0 to 32767. Examples:
 | `info` | Shows pointer mode, ready state, held buttons, and bonds. |
 | `reset` | Releases every button and key. |
 | `unpair` | Deletes the bonds on the board. |
+| `bootloader` | Restarts the board into the UF2 bootloader. |
 
 ## When it fails
 
@@ -91,8 +96,12 @@ Coordinates are screen fractions from 0 to 32767. Examples:
 ## Build
 
 ```sh
-west build -b promicro_nrf52840/nrf52840/uf2 --no-sysbuild firmware
+make build
 ```
 
-For the relative pointer, add `-- -DCONFIG_APP_POINTER_RELATIVE=y`. iOS caches
-the report map per bond: forget the board on the iPhone and pair again after a switch.
+The build needs nRF Connect SDK v3.4.3 and its toolchain
+(`nrfutil sdk-manager install v3.4.3`). The output is `build/abs/zephyr/zephyr.uf2`.
+
+For the relative pointer, run `make build-rel`. The output is
+`build/rel/zephyr/zephyr.uf2`. iOS caches the report map per bond: forget the
+board on the iPhone and pair again after a switch.
