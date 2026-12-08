@@ -21,6 +21,39 @@ public enum BoardError: Error, Equatable, Sendable {
     case cancelled
 }
 
+extension BoardError: CustomStringConvertible {
+    /// What happened to the command, in words for a log or a model. A board reason reads as
+    /// the board wrote it, e.g. `typed 3 of 5: bad argument`.
+    public var description: String {
+        switch self {
+        case .invalidCommand:
+            "not sent: the command is empty, holds a line break, or is longer than \(BoardSession.maxCommandBytes) bytes"
+        case .notConnected:
+            "not sent: the board is not connected"
+        case .notRun(.busy):
+            "not run: the board stayed busy"
+        case .notRun(.linkLost):
+            "not run: the Bluetooth link went down"
+        case .notRun(.writeFailed(let code?)):
+            "not run: the board refused the write with ATT error \(code)"
+        case .notRun(.writeFailed(nil)):
+            "not run: the write failed"
+        case .board(let reason, let detail?):
+            "\(detail): \(reason.text)"
+        case .board(let reason, nil):
+            reason.text
+        case .outcomeUnknown(.noReply):
+            "outcome unknown: no reply before the deadline, and the board may still run it"
+        case .outcomeUnknown(.disconnected):
+            "outcome unknown: the link went down after the board took the command"
+        case .protocolError(let reason):
+            "outcome unknown: the reply stream is damaged (\(reason))"
+        case .cancelled:
+            "cancelled"
+        }
+    }
+}
+
 public enum NotRunReason: Equatable, Sendable {
     /// The board's queue stayed full through every retry.
     case busy
@@ -54,24 +87,35 @@ public enum BoardReason: Equatable, Sendable {
     /// A reason the contract does not list.
     case unlisted(String)
 
+    /// The reasons whose text has no argument.
+    private static let fixed: [BoardReason] = [.unknownCommand, .notReady, .notInThisPointerBuild, .badArgument, .busy, .unknownId]
+
+    /// The reason as the board writes it.
+    public var text: String {
+        switch self {
+        case .usage(let form): "usage: \(form)"
+        case .unknownCommand: "unknown command"
+        case .notReady: "not ready: pair the board, turn on AssistiveTouch"
+        case .notInThisPointerBuild: "not in this pointer build"
+        case .badArgument: "bad argument"
+        case .reportFailed(let errno): "report failed (\(errno))"
+        case .busy: "busy"
+        case .unknownId: "unknown id"
+        case .unlisted(let text): text
+        }
+    }
+
     /// Parses a listed reason; nil for any other text.
     init?(listed text: Substring) {
-        switch text {
-        case "unknown command": self = .unknownCommand
-        case "not ready: pair the board, turn on AssistiveTouch": self = .notReady
-        case "not in this pointer build": self = .notInThisPointerBuild
-        case "bad argument": self = .badArgument
-        case "busy": self = .busy
-        case "unknown id": self = .unknownId
-        default:
-            if text.hasPrefix("usage: ") {
-                self = .usage(String(text.dropFirst(7)))
-            } else if text.hasPrefix("report failed ("), text.hasSuffix(")"),
-                      let errno = Int(text.dropFirst(15).dropLast()) {
-                self = .reportFailed(errno)
-            } else {
-                return nil
-            }
+        if let reason = Self.fixed.first(where: { $0.text == text }) {
+            self = reason
+        } else if text.hasPrefix("usage: ") {
+            self = .usage(String(text.dropFirst(7)))
+        } else if text.hasPrefix("report failed ("), text.hasSuffix(")"),
+                  let errno = Int(text.dropFirst(15).dropLast()) {
+            self = .reportFailed(errno)
+        } else {
+            return nil
         }
     }
 }

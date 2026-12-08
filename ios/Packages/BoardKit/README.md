@@ -12,6 +12,7 @@ The package builds on macOS so that `swift test` runs there; no Bluetooth code r
 | `BoardLink` | The CoreBluetooth transport. It attaches to the connection that iOS holds for the board's HID service. |
 | `BoardSession` | An actor over a transport. It sends one command at a time and maps every outcome to a reply or an error. |
 | `BoardStatus` | The decoded `status` characteristic. |
+| `BoardPoint` | A point in board units. It maps a point of an upright screen picture, in any orientation, to board units. |
 
 ## Use
 
@@ -25,7 +26,7 @@ let link = BoardLink(storedIdentifier: UserDefaults.standard.string(forKey: key)
 let board = BoardSession(transport: link)
 
 do {
-    let detail = try await board.send("tap 16384 16384")   // "" on a plain `ok`
+    let detail = try await board.send("tap 16384 16384")   // "" on a plain `ok`; throws only BoardError
 } catch BoardError.outcomeUnknown {
     // Look at the screen before you act again.
 } catch {
@@ -41,13 +42,19 @@ do {
 - A command is the line without its id and without `\n`, as `AgentKit.PlanStep.command` holds
   it: at most `BoardSession.maxCommandBytes` (244) bytes. BoardKit adds the id.
 - `abort()` is for a Stop button. It fails every queued `send` and the one in flight with
-  `cancelled`, and makes the board release every button and key.
+  `cancelled`, and makes the board release every button and key. A `send` from a task that is
+  cancelled already writes nothing.
+- A tap on a frame from the frame API: `BoardPoint(fractionX:fractionY:)` with the tap's fractions
+  of the frame. Board units span the screen as it is shown, and the frame is always upright, so the
+  same fractions fit portrait and landscape.
 - `stateUpdates()` and `statusUpdates()` return a new stream on each call. Each stream starts
   with the current value, so any number of views can watch.
 
 ## Errors
 
-Each error tells the caller what it knows about the command.
+Each error tells the caller what it knows about the command. Its `description` says the same
+in words, for a log or a model; a `board` error reads as the board wrote it, e.g.
+`typed 3 of 5: bad argument`.
 
 | Error | What the caller knows |
 | --- | --- |

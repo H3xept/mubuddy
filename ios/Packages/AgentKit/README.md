@@ -15,6 +15,7 @@ let client = ModelClient(config: ModelClientConfig(
     requestJSONObject: false))         // true adds response_format json_object
 let prompts = PromptBuilder()          // lists the last 8 steps
 var history: [HistoryEntry] = []
+let runner = ActionRunner(session: board.session)   // ios/App; `board` is the app's BoardModel
 
 for _ in 0..<stepLimit {
     let jpeg = try await frames.fresh()                       // Phase 3 frame fetch
@@ -31,26 +32,32 @@ for _ in 0..<stepLimit {
     }
     log.record(decision.jsonText, reason: decision.reason)
 
-    var result = "ok"
-    steps: for step in ActionPlanner.steps(for: decision.action) {
-        switch step {
-        case .command(let line):                // e.g. "tap 16384 2883"; add "<id> " and "\n"
-            let reply = try await board.send(line)
-            if !reply.isOK { result = reply.text; break steps }   // skip the rest of the action
-        case .pause(let ms):
-            try await Task.sleep(for: .milliseconds(ms))
-        case .paste(let text):                  // the next step is always .command("key cmd+v")
-            UIPasteboard.general.string = text
-        case .finish(let summary):
-            return .finished(summary)
-        case .askUser(let question):
-            return .needsUser(question)
-        }
+    let result: String
+    switch await runner.run(ActionPlanner.steps(for: decision.action)) {
+    case .ok:
+        result = "ok"
+    case .failed(let reason):                   // the board refused a command or did not run it
+        result = "failed: \(reason)"
+    case .unknown(let reason):                  // a command may have run; the next frame shows what happened
+        result = "unknown: \(reason)"
+    case .finished(let summary):
+        return .finished(summary)
+    case .needsUser(let question):
+        return .needsUser(question)
     }
     history.append(HistoryEntry(decision: decision, result: result))
     try await frames.waitForSettle()
 }
 ```
+
+`ActionRunner` (`ios/App/ActionRunner.swift`) runs the steps of one action in order and stops at the first step that is
+not `ok`. A `.command` goes through `BoardSession.send`, which returns the reply detail or throws `BoardError`; the
+runner adds no id, because BoardKit does. A `.pause` sleeps, and a `.paste` writes `UIPasteboard.general`. The runner
+maps every `BoardError` to `failed` or `unknown` by the table "Errors" in the BoardKit README, and the text of each
+outcome is `BoardError.description`, written for the model.
+
+`ActionPlanner` maps screenshot coordinates straight to board units. That fits portrait and landscape: the frame is
+always upright, and board units span the screen as it is shown (`docs/protocol.md`, "Coordinates").
 
 ## Parts
 

@@ -31,7 +31,7 @@ log <text>                board log (USB only)
 
 ### Coordinates
 
-`X` and `Y` are screen fractions from 0 to 32767: (0, 0) is the top-left corner and (32767, 32767) is the bottom-right corner of the screen in portrait orientation. The bench verified this mapping on an iPhone in portrait: the range spans the full screen, with a 0.2 px worst error. Landscape mapping is not verified yet.
+`X` and `Y` are screen fractions from 0 to 32767: (0, 0) is the top-left corner and (32767, 32767) is the bottom-right corner of the screen as it is shown now, in portrait or in landscape. The bench verified the range on an iPhone in portrait: it spans the full screen, with a 0.2 px worst error. The app's Aim test verified the orientations on an iPhone 16: with the top of the phone to the left and to the right, the touch landed within 0.2 pt of the command's fractions of the landscape screen, so X runs along the long edge there (`docs/spikes.md`, "Board units follow the screen as it is shown"). Upside down was not tested.
 
 ### Verbs
 

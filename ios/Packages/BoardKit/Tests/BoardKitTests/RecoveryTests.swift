@@ -174,6 +174,17 @@ func pingThenReconnect(acknowledged: Bool = true, writeLength: Int = 62)
         link.reply("101 ok mine")
         #expect(await outcome(second) == .success("mine"))
     }
+
+    @Test func sendFromACancelledTaskWritesNothing() async {
+        let (session, link, _) = await readySession()
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await session.send("tap 1 1")
+        }
+        #expect(await outcome(task) == .failure(.cancelled))
+        await settle()
+        #expect(link.writes.isEmpty)
+    }
 }
 
 @Suite struct DamagedStreamTests {
