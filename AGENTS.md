@@ -16,11 +16,14 @@ An iOS app captures the phone's screen and serves it as JPEG frames over HTTP.
 | `ios/BroadcastExtension/` | The broadcast upload extension: captures the screen and runs the frame server. |
 | `ios/Packages/FrameKit/` | The frame server, its client, and the capture decisions that need no device, with tests. |
 | `ios/Packages/AgentKit/` | The prompt, the action parser and the model client of the agent loop, for a later phase. |
+| `ios/Packages/BoardKit/` | The app's Bluetooth link to the board: the client side of the board command protocol, with tests. |
+| `ios/Probes/BoardProbe/` | A separate app, with its own Xcode project and bundle ID, that measures BoardKit on the phone. |
 | `ios/project.yml` | The source of the Xcode project. `make ios-generate` writes `ios/HIDPhone.xcodeproj`, which git ignores. |
 
 ## Read before you change
 
 - A command verb, an argument range, or a reply text: `docs/protocol.md` is the contract. Change the document, `firmware/src/cmd.c`, and `firmware/tests/host/test_cmd.c` together.
+- The app's side of the board link (ids, retries, deadlines, error outcomes): the "Client rules" of `docs/protocol.md` section 1 are the contract. Change the document, `ios/Packages/BoardKit`, and its tests together.
 - A firmware module, a thread, or a release path: `docs/firmware.md`.
 - A flash or a run on the iPhone: `docs/bench-test.md`.
 - A frame API route, field, or status code: `docs/protocol.md` section 2 is the contract. Change the document, `ios/Packages/FrameKit`, and its tests together.
