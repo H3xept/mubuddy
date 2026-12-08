@@ -4,12 +4,13 @@ The app's link to the HIDPhone board. A host sends a board command line and gets
 detail or a typed `BoardError`. BoardKit implements the client side of `docs/protocol.md`
 section 1, including its "Client rules", over the board's Bluetooth LE command service.
 
-Foundation, CoreBluetooth and Synchronization only. iOS 18, macOS 15, Swift 6 language mode.
+Foundation, CoreBluetooth, Network and Synchronization only. iOS 18, macOS 15, Swift 6 language mode.
 The package builds on macOS so that `swift test` runs there; no Bluetooth code runs on the Mac.
 
 | Type | Job |
 | --- | --- |
 | `BoardLink` | The CoreBluetooth transport. It attaches to the connection that iOS holds for the board's HID service. |
+| `TCPBoardTransport` | The TCP transport to an emulated board. The simulator build of the app uses it, because a simulator has no Bluetooth (`docs/protocol.md` section 1, "Transport: TCP (simulator)"). |
 | `BoardSession` | An actor over a transport. It sends one command at a time and maps every outcome to a reply or an error. |
 | `BoardStatus` | The decoded `status` characteristic. |
 | `BoardPoint` | A point in board units. It maps a point of an upright screen picture, in any orientation, to board units. |
@@ -106,4 +107,4 @@ The 200-byte line holds the 189-byte command and an id of 9 or 10 digits, so it 
 ## Tests
 
 `swift test` in this directory. The tests drive `BoardSession` with a fake transport and a
-manual clock.
+manual clock, and drive `TCPBoardTransport` against a local TCP server.

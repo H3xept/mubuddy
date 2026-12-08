@@ -4,6 +4,7 @@ import SwiftUI
 struct HIDPhoneApp: App {
     @State private var capture = CaptureModel()
     @State private var board = BoardModel()
+    @State private var agent = AgentSettings()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -15,6 +16,7 @@ struct HIDPhoneApp: App {
             }
             .environment(capture)
             .environment(board)
+            .environment(agent)
             // Reads /status only while the app is in front. SwiftUI cancels the task when the phase changes.
             .task(id: scenePhase) {
                 if scenePhase == .active { await capture.poll() }

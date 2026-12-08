@@ -121,6 +121,17 @@ The board serves one custom GATT service next to the HID service, on the same co
 
 The board registers the command service before the HID service, so its handles stay stable, and it supports Service Changed. iOS caches the GATT table and the HID report map per bond: after a firmware change to either, forget the board on the iPhone and pair again.
 
+### Transport: TCP (simulator)
+
+A simulator has no Bluetooth, so the simulator build of the app reaches an emulated board, the simulator rig in `ios/Sim`, over TCP on `127.0.0.1:8766`. The device build never uses it. The rig serves one client at a time. The byte stream is the same as on the command service: the app writes `<id> <verb> [args]\n` and reads reply lines, and the "Client rules" below apply unchanged.
+
+`TCPBoardTransport` in BoardKit gives the session the events of the Bluetooth transport:
+
+- `connecting` until the TCP connection is up, then `ready` with a write length of 62 bytes, the chunk size of the command service at an ATT MTU of 65.
+- One synthetic `status` value at connect, since TCP has no `status` characteristic: version 1, HID ready, absolute pointer build, 1 bond, no last id. It is not repeated.
+- Each chunk counts as acknowledged when the TCP stack takes it; a send error is a failed write.
+- When the rig closes the connection or refuses it, the link goes back to `connecting`, and the transport tries again every second.
+
 ### Pairing
 
 The board accepts a new bond only while its pairing window is open: for 120 s after it starts, or at any time while it has no bond. To pair a new phone, reset the board (RST to GND once) and pair within 2 minutes. Every pairing needs the window, also a bonded phone that forgot the board and pairs again; outside the window the board refuses it ("pairing not allowed"). A bonded phone reconnects without pairing at any time. Pairing uses LE Secure Connections, Just Works. The board keeps up to 2 bonds; with 2 stored, a new pairing fails until `unpair` deletes them.
