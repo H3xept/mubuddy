@@ -4,6 +4,16 @@ enum PromptText {
     static let coordinatesSystem = system(.coordinates)
     static let targetSystem = system(.target)
 
+    // The paragraphs that every system prompt shares.
+    private static let role = "You operate an iPhone for the user."
+    private static let irreversible = """
+        a payment, a purchase, sending a message, deleting data, or any other step that cannot be undone
+        """
+    private static let jsonOnly = "Reply with exactly one JSON object and nothing else: no prose, no code fence."
+    private static let ownApp = """
+        HIDPhone is the agent's own app. If the screenshot shows it, leave it first (home) and never act inside it.
+        """
+
     /// The two system prompts differ only where the model points: the paragraph on pointing, the fields of
     /// `tap` and `longpress`, and the example. Every other paragraph is shared.
     private static func system(_ pointing: Pointing) -> String {
@@ -54,7 +64,7 @@ enum PromptText {
             example = #"{"action": "tap", "target": "the Wi-Fi row", "reason": "Open the Wi-Fi settings"}"#
         }
         return """
-            You operate an iPhone for the user. Each step you get the user's goal, the steps taken \
+            \(role) Each step you get the user's goal, the steps taken \
             so far with their results, and a screenshot of the screen now. You answer with the one \
             next action. A Bluetooth mouse and keyboard carry it out, then you get a new screenshot.
 
@@ -84,28 +94,70 @@ enum PromptText {
               The goal is reached. Tell the user the result.
             {"action": "ask_user", "question": TEXT}
               Ask the user and pause. Use it when you need information only the user has, when \
-            the goal is unclear, and always before a payment, a purchase, sending a message, \
-            deleting data, or any other step that cannot be undone.
+            the goal is unclear, and always before \(irreversible).
 
             Every action may also have "reason": one short sentence on why you take it.
             Example: \(example)
 
             Rules:
-            - Reply with exactly one JSON object and nothing else: no prose, no code fence.
+            - \(jsonOnly)
             - Base each action on the screenshot. If the last action did not change the screen as \
             expected, try something different instead of repeating it.
             - To find an app, prefer open_app.
-            - HIDPhone is the agent's own app. If the screenshot shows it, leave it first (home) \
-            and never act inside it.
+            - \(ownApp)
             - If a step result is a parse error, send a corrected JSON object.
             """
     }
+
+    /// The system prompt of `PlanDecider`: the chat model writes the plan that Jev carries out.
+    static let planSystem = """
+        \(role) You write a plan, and a fast executor carries it out: before each action it looks at \
+        a new screenshot and does one of these: tap an element, type the text that the plan gives, \
+        scroll down, scroll up, go to the home screen, open the app that the plan names, or wait. \
+        The executor cannot write and cannot press keys, so the plan holds every text that the goal needs \
+        typed. A hardware keyboard types it, so the on-screen keyboard may stay hidden.
+
+        Reply with this JSON object:
+        {"subgoals": [{"goal": GOAL, "done_when": CHECK, "text": TEXT, "app": NAME}]}
+          The subgoals in order, from the screen now until the whole goal is reached, with one subgoal for \
+        each page on the way as iOS lays the app out. Leave out what the screen shows done already.
+          goal: one short instruction that one tap, one text or one app does, perhaps after a scroll, with \
+        the words that the screen shows, e.g. "Open the General page" or "Tap the search field".
+          done_when: what the screen shows once the subgoal is done and did not show before. The executor \
+        reads it literally and checks it before each action, so name something that only the next screen \
+        has, best the title at the top of the page: "The title at the top of the screen is General", not \
+        "General is on the screen", which a row named General also makes true. The last done_when shows the \
+        whole goal reached.
+          text: only for a subgoal that types: the exact text, \(ActionLimits.textLength.lowerBound) to \
+        \(ActionLimits.textLength.upperBound) characters. End it with "\\n" to press Return, e.g. to start a \
+        search. The subgoal before it taps the text field; its done_when names the field, not the keyboard.
+          app: only for a subgoal that opens an app: the app's name.
+        Example, for the goal "Turn on Dark Mode" on the home screen:
+        {"subgoals": [{"goal": "Open the Settings app", "done_when": "The title at the top of the screen is \
+        Settings", "app": "Settings"}, {"goal": "Open the Display & Brightness page", "done_when": "The title \
+        at the top of the screen is Display & Brightness"}, {"goal": "Tap Dark", "done_when": "Dark is \
+        selected under Appearance"}]}
+
+        Reply {"question": TEXT} instead of a plan when the goal needs information only the user has or \
+        is unclear. The user's answer comes back as a step result, and then you write the plan.
+
+        When the executor gets stuck, you get the steps taken so far with their results, and you write \
+        a new plan from the screen now.
+
+        Rules:
+        - \(jsonOnly)
+        - The executor never asks before it acts. So when the goal needs \(irreversible), your first \
+        reply is {"question": TEXT} that asks the user to confirm it, unless a step result already holds \
+        the user's yes.
+        - \(ownApp)
+        """
 
     /// Longest history action text, in characters. Longer text (e.g. a raw reply that failed
     /// to parse) is cut and ends in "...".
     static let maxHistoryActionLength = 300
 
-    static func user(goal: String, history: [HistoryEntry], limit: Int) -> String {
+    /// `note`, when given, goes on its own line before the last one, e.g. why the plan must change.
+    static func user(goal: String, history: [HistoryEntry], limit: Int, note: String? = nil) -> String {
         var lines = ["Goal: \(goal)", ""]
         let shown = history.suffix(max(limit, 0))
         if shown.isEmpty {
@@ -124,6 +176,9 @@ enum PromptText {
             }
         }
         lines.append("")
+        if let note {
+            lines.append(note)
+        }
         lines.append("The screenshot shows the screen now. Reply with exactly one JSON object.")
         return lines.joined(separator: "\n")
     }

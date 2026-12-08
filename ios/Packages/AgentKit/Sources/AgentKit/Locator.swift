@@ -39,9 +39,22 @@ public struct JevLocator: Locator {
     ]
 
     public func locate(_ target: String, in screen: Screenshot) async throws -> Location {
-        let answers = try await client.ask(
-            state: ["task": target], screen: screen.fitted(maxSide: maxSide, quality: quality),
-            questions: Self.questions)
+        try location(of: target, in: await ask(target, in: screen))
+    }
+
+    /// One request with the locator's two questions on `target` (state key `task`), plus `questions` on the same
+    /// screenshot with `state`. `PlanDecider` asks its own questions in the request that locates its target.
+    func ask(
+        _ target: String, in screen: Screenshot, with questions: [String: JevQuestion] = [:],
+        state: [String: String] = [:]
+    ) async throws -> JevAnswers {
+        try await client.ask(
+            state: state.merging(["task": target]) { $1 }, screen: screen.fitted(maxSide: maxSide, quality: quality),
+            questions: questions.merging(Self.questions) { $1 })
+    }
+
+    /// What the locator's two questions in `answers` say about `target`.
+    func location(of target: String, in answers: JevAnswers) throws -> Location {
         guard let visible = answers.noul("visible"), let box = answers.box("box") else {
             throw ModelClientError.malformedResponse("no answer to the box or visible question")
         }
