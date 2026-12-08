@@ -1,0 +1,697 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HIDPhone agent loop: research and proposal</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1d1d1f; --muted: #6e6e73; --border: #d2d2d7; --surface: #f5f5f7;
+    --accent: #0071e3; --ok: #1a7f37; --warn: #9a6700; --bad: #cf222e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111113; --fg: #f5f5f7; --muted: #a1a1a6; --border: #3a3a3c; --surface: #1c1c1e;
+            --accent: #2997ff; --ok: #3fb950; --warn: #d29922; --bad: #f85149; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 15px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 40px 24px 96px; }
+  h1 { font-size: 30px; margin: 0 0 4px; letter-spacing: -0.02em; }
+  h2 { font-size: 21px; margin: 48px 0 12px; padding-top: 14px; border-top: 1px solid var(--border); }
+  h3 { font-size: 16px; margin: 24px 0 8px; }
+  p, li { max-width: 80ch; }
+  a { color: var(--accent); text-decoration: none; } a:hover { text-decoration: underline; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  code { font: 13px/1.4 ui-monospace, "SF Mono", Menlo, monospace; background: var(--surface);
+         padding: 1px 5px; border-radius: 4px; }
+  pre { font: 12.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; background: var(--surface);
+        border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; overflow-x: auto; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 8px 0 16px; font-size: 14px; }
+  th, td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+  td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .box { border: 1px solid var(--border); border-radius: 12px; padding: 4px 20px 14px; margin: 16px 0; }
+  .box > h3:first-child { margin-top: 16px; }
+  .lead { background: var(--surface); border-radius: 12px; padding: 14px 20px; margin: 16px 0; }
+  .lead p:first-child { margin-top: 0; } .lead > :last-child { margin-bottom: 0; }
+  .tag { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 8px; border-radius: 999px;
+         border: 1px solid currentColor; margin-left: 6px; vertical-align: 2px; white-space: nowrap; text-indent: 0; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); } .acc { color: var(--accent); }
+  .muted { color: var(--muted); }
+  .src { font-size: 12.5px; color: var(--muted); }
+  .means { border-left: 3px solid var(--accent); padding: 2px 0 2px 12px; margin: 8px 0 4px; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+  .card { border: 1px solid var(--border); border-radius: 12px; padding: 2px 16px 12px; }
+  .card.rec { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .card h3 { margin-top: 14px; }
+  .card ul { padding-left: 18px; margin: 6px 0; }
+  .card li { margin: 3px 0; }
+  ul.tight li, ol.tight li { margin: 2px 0; }
+  nav ol { columns: 2; padding-left: 20px; }
+  /* latency ranges */
+  .lat { display: grid; grid-template-columns: 250px 1fr 120px; gap: 6px 12px; align-items: center; font-size: 13.5px; }
+  .track { position: relative; height: 14px; background: var(--surface); border-radius: 7px; }
+  .track span { position: absolute; top: 0; bottom: 0; border-radius: 7px; background: var(--accent); opacity: .85; }
+  .track span.slow { background: var(--warn); } .track span.fix { background: var(--muted); }
+  .axis { position: relative; height: 16px; font-size: 11px; color: var(--muted); }
+  .axis i { position: absolute; font-style: normal; transform: translateX(-50%); white-space: nowrap; }
+  /* decisions */
+  fieldset { border: 1px solid var(--border); border-radius: 12px; margin: 14px 0; padding: 6px 18px 12px; }
+  legend { font-weight: 600; padding: 0 6px; }
+  fieldset label { display: block; margin: 5px 0; padding-left: 24px; text-indent: -24px; max-width: 86ch; }
+  fieldset input[type=radio] { margin: 0 8px 0 0; }
+  fieldset textarea { width: 100%; min-height: 34px; margin-top: 6px; font: inherit; font-size: 13.5px; color: var(--fg);
+                      background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; }
+  .why { color: var(--muted); font-size: 13.5px; margin: 2px 0 6px; max-width: 86ch; }
+  .actions { position: sticky; bottom: 0; background: var(--bg); border-top: 1px solid var(--border);
+             padding: 10px 0; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  button { font: inherit; font-weight: 600; color: #fff; background: var(--accent); border: 0; border-radius: 8px;
+           padding: 7px 14px; cursor: pointer; }
+  button.ghost { background: none; color: var(--accent); border: 1px solid var(--accent); }
+  #out { width: 100%; min-height: 150px; font: 12.5px/1.45 ui-monospace, Menlo, monospace; color: var(--fg);
+         background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; display: none; }
+  svg text { font-family: -apple-system, BlinkMacSystemFont, sans-serif; fill: var(--fg); }
+  svg .m { fill: var(--muted); } svg .b { fill: var(--surface); stroke: var(--border); }
+  svg .ba { fill: var(--surface); stroke: var(--accent); stroke-width: 1.5; }
+  svg .l { stroke: var(--muted); fill: none; stroke-width: 1.3; } svg .la { stroke: var(--accent); fill: none; stroke-width: 1.5; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>The agent loop: research and proposal</h1>
+<p class="sub">HIDPhone, phase 3. Written on 8 December 2026 for the owner's review. Nothing in this document is implemented.
+It replaces the loop sketch in <code>PLAN.html</code> section 7 once the decisions in <a href="#decisions">section 7</a> are approved.</p>
+
+<div class="lead">
+<p><strong>The question.</strong> The app sees the iPhone screen as a JPEG and acts through a Bluetooth mouse and keyboard.
+Which models should turn a screenshot into the next action, so that each step is fast and few taps miss?</p>
+<p><strong>The short answer.</strong></p>
+<ul class="tight">
+  <li><strong>Keep your split: a slow model plans, a fast model acts.</strong> Every leaderboard and the one paper built on Jev confirm it.
+      The contract between the two models matters more than the choice of the fast model.</li>
+  <li><strong>Jev is a good decider and a weak pair of eyes.</strong> Jev is TypeSafe's hosted model that answers typed questions in 0.2 to 0.4 s.
+      Every phone agent built on Jev reads an Android accessibility tree. iOS gives no tree, and the open models that rebuild a tree from pixels miss about half of the targets on phone screens.</li>
+  <li><strong>My proposal: "Jev decides, a grounder points".</strong> Jev gets text only: the text that Apple's on-device recognizer reads from the screen.
+      Jev picks the operation and the target line, and it answers the yes/no checks. When the target is an icon or is not in the text,
+      a self-hosted open model returns the tap point from the screenshot. The planner handles what is left.</li>
+  <li><strong>Measure before we build.</strong> No source has measured any of these models on our screens. A two-day spike on 150 of our own frames decides between the options.</li>
+  <li><strong>Fine-tune the pointing model first.</strong> It is open, it runs on your GPUs, and training on iPhone screens has the largest measured gain. Jev cannot be trained.</li>
+</ul>
+</div>
+
+<nav><ol class="tight">
+  <li><a href="#terms">Terms</a></li>
+  <li><a href="#cost">What one step costs</a></li>
+  <li><a href="#findings">What the research found</a></li>
+  <li><a href="#shape">The loop that every option shares</a></li>
+  <li><a href="#options">Five ways to decide a step</a></li>
+  <li><a href="#proposal">The proposal in stages</a></li>
+  <li><a href="#decisions">Decisions for you</a></li>
+  <li><a href="#spike">The spike</a></li>
+  <li><a href="#tune">Fine-tuning</a></li>
+  <li><a href="#repo">What changes in the repository</a></li>
+  <li><a href="#open">What is not verified</a></li>
+  <li><a href="#sources">Sources</a></li>
+</ol></nav>
+
+<h2 id="terms">1. Terms</h2>
+<table>
+<tr><th>Term</th><th>Meaning in this document</th></tr>
+<tr><td>Step</td><td>One action on the phone and the wait for the screen after it: a tap, a drag, typed text, or a key combo.</td></tr>
+<tr><td>Planner</td><td>A large vision-language model. It sees the screenshot, reasons, and writes text. One call takes seconds.</td></tr>
+<tr><td>Executor</td><td>The fast part that decides each step without the planner.</td></tr>
+<tr><td>Delegation</td><td>The order that the planner hands to the executor: a subgoal, the condition that proves the subgoal done, the exact text to type, and a step budget.</td></tr>
+<tr><td>Jev</td><td>TypeSafe's hosted "System One" model. It generates no text. It answers typed questions about a <em>state</em> that we send:
+  a <strong>Choice</strong> (one of our options, with a probability for each), a <strong>Noul</strong> (the probability that a statement is true),
+  and a <strong>Box</strong> (where something is in an image; preview only).</td></tr>
+<tr><td>Screen parser</td><td>A model that turns a screenshot into a list of elements: a box, a type, and a text or a caption for each.</td></tr>
+<tr><td>Grounder</td><td>A model that takes a screenshot and a description ("the Wi-Fi row") and returns one point to tap.</td></tr>
+<tr><td>Settle</td><td>The wait after an action until the screen stops changing. <code>FrameClient.settle</code> already does it.</td></tr>
+</table>
+
+<h2 id="cost">2. What one step costs</h2>
+<p>The loop in <code>PLAN.html</code> section 7 sends the screenshot to one large model on every step and gets a JSON action with coordinates.
+The parts of that step that we own are already fast. The model call is the cost.</p>
+<table>
+<tr><th>Part of a step</th><th>Time</th><th>Source</th></tr>
+<tr><td>Read the newest frame from the frame server</td><td class="num">3 ms median</td><td>Measured on the phone, <code>docs/spikes.md</code></td></tr>
+<tr><td>A tap through the board</td><td class="num">about 200 ms</td><td><code>docs/protocol.md</code>; the bench puts nine taps within 8 px</td></tr>
+<tr><td>Settle: the quiet time after the last new frame</td><td class="num">300 ms + the animation</td><td>The default of <code>settle</code>; the animation length is not measured</td></tr>
+<tr><td>One decision by a large model on a phone screenshot</td><td class="num">4.1 to 8.1 s</td><td>Measured for LLM decisions on AndroidWorld, <a href="https://arxiv.org/abs/2610.13092">arXiv 2610.13092</a></td></tr>
+<tr><td>One Jev request, text only</td><td class="num">0.23 to 0.4 s</td><td>Third-party measurements; TypeSafe states "about 100 ms". A whole Jev decision in the study above took 1.0 to 1.8 s.</td></tr>
+</table>
+<p><strong>One advantage we already have.</strong> The board sends an absolute pointer, so a tap goes straight to its point.
+Every other public project that drives a real iPhone over HID uses a relative mouse. Such a project moves the pointer, finds it in the picture, corrects, and then clicks:
+Ghosthand reports 1 to 3 s per tap
+(<a href="https://github.com/orange0730/Ghosthand">Ghosthand</a>, <a href="https://developer.espressif.com/blog/2026/12/esp32-s3-usb-hid-iphone-agent/">Espressif</a>).</p>
+
+<h2 id="findings">3. What the research found</h2>
+<p>Three research notes hold every number below with its source:
+<a href="research/jev-system-one.md">Jev</a>, <a href="research/screen-parsing.md">screen parsing</a>, and
+<a href="research/gui-agents-sota.md">models that act from pixels</a>. The ten findings here are the ones that change a decision.</p>
+
+<div class="box">
+<h3>F1. Jev is cheap, fast, hosted, and fixed</h3>
+<ul class="tight">
+  <li>One request holds one state and any number of questions. Jev evaluates the questions in parallel.</li>
+  <li>Price: $0.042 per million input tokens. Output is free. A step costs about a hundredth of a cent.</li>
+  <li>Jev runs only on TypeSafe's servers. All accounts get the same weights. TypeSafe offers no fine-tuning and no self-hosting.</li>
+  <li>The API is its own: <code>POST /v1/systemone</code>. It is not an OpenAI-compatible chat endpoint, so <code>AgentKit.ModelClient</code> cannot call it.</li>
+  <li>TypeSafe lists the weak points itself: a literal reading of the question, counting and numbers, a state full of unrelated detail, and a lean toward the first Choice option. A Choice takes at most 255 options.</li>
+  <li>Images and Box questions carry the label "Dreamer-ready". TypeSafe's words: they "aren't yet up to our standards to call ready for production".</li>
+</ul>
+<p class="src">Sources: <a href="https://docs.typesafe.ai/models.md">models</a>, <a href="https://docs.typesafe.ai/primitives/choice.md">Choice</a>,
+<a href="https://docs.typesafe.ai/primitives/box.md">Box</a>, <a href="https://docs.typesafe.ai/model-jaggedness.md">known weak points</a>,
+<a href="https://docs.typesafe.ai/images.md">images</a>. I read the models, Box, weak-points and images pages myself.</p>
+</div>
+
+<div class="box">
+<h3>F2. Every Jev phone agent reads an accessibility tree, and iOS gives none</h3>
+<p>The research found nine open systems that put Jev in a phone loop. All nine build Jev's option list from an accessibility tree first:
+the Android tree, or the iOS Simulator's tree through XCUITest. A third-party app on a real iPhone gets neither.</p>
+<p>One system, Coati, builds the list from the screenshot with a vision model when the tree is empty. On 14 screens that parse found 52 % of the elements, and 26 % of the taps landed inside the target.
+A repair pass with text recognition raised the two values to 64 % and 32 %
+(<a href="https://arxiv.org/abs/2611.02644">arXiv 2611.02644</a>, table 7).</p>
+<p>Two systems have a second route that is close to what we need, and neither publishes an accuracy number.
+<code>mobile-jev-ultrafast</code> offers the centres of recognized text boxes as tap options when the tree is sparse.
+<code>droidjev</code> asks Jev for a Box on a screen that the tree cannot describe, and it snaps the box to the nearest row.</p>
+<p class="means">For us: your idea needs a screen parser, and the parser sets the accuracy of the whole loop. Jev cannot pick an element that the list does not hold.</p>
+</div>
+
+<div class="box">
+<h3>F3. Open screen parsers miss about half of the targets on phone screens</h3>
+<table>
+<tr><th>Parser</th><th>Targets found on the ScreenSpot mobile split</th><th>Notes</th></tr>
+<tr><td>OmniParser v2 (Microsoft)</td><td class="num">49 %</td><td>0.6 s per frame on an A100. Its output has a box, a text, and "text or icon". It has no element type, no on/off state, and no grouping.</td></tr>
+<tr><td>RT-DETRv2 trained on ScreenParse</td><td class="num">58 %</td><td>The best open detector found. Trained on web pages.</td></tr>
+<tr><td>A vision-language model used as a parser (ScreenVLM, Qwen3-VL-8B)</td><td class="num">7 to 19 %</td><td></td></tr>
+</table>
+<ul class="tight">
+  <li>The icon captions of OmniParser are right 44 % of the time. A captioner tuned on mobile icons reaches 76 %.</li>
+  <li>No open parser was trained on iPhone screens. Apple trained one on 77,637 iPhone screens, with classes for a toggle that is on and a toggle that is off. Apple ships it only inside VoiceOver.</li>
+  <li>The public iPhone data is small: 110 screenshots in ScreenSpot-v2, and 1,000 screens in MUIAnno under a non-commercial licence.</li>
+</ul>
+<p class="src">Sources: <a href="https://arxiv.org/abs/2602.14276">ScreenParse, arXiv 2602.14276</a>; <a href="https://arxiv.org/abs/2507.16704">Screen2AX, arXiv 2507.16704</a>;
+<a href="https://arxiv.org/abs/2101.04893">Apple Screen Recognition, arXiv 2101.04893</a>.</p>
+<p class="means">For us: a parser that is good enough for iPhone screens does not exist. We would train it, and we would first have to build its training data.</p>
+</div>
+
+<div class="box">
+<h3>F4. Jev as the executor is about 4 times faster, and it finishes fewer tasks</h3>
+<p>One study swapped the LLM that picks each action for Jev 1.13 in existing agents on AndroidWorld, with a real accessibility tree
+(<a href="https://arxiv.org/abs/2610.13092">arXiv 2610.13092</a>):</p>
+<table>
+<tr><th>Agent</th><th>Success with an LLM</th><th>Success with Jev</th><th>Time per decision</th></tr>
+<tr><td>T3A</td><td class="num">57.5 %</td><td class="num">44.3 %</td><td rowspan="2">4.1 to 8.1 s became 1.0 to 1.8 s</td></tr>
+<tr><td>FastAgent</td><td class="num">50.0 %</td><td class="num">31.9 %</td></tr>
+</table>
+<p>The failures were: no recovery after a wrong step (29 %), a search that found nothing (25 %), the wrong target (17 %), and "done" declared too early (6 %).
+One run declared "done" while the Wi-Fi switch still read "Off".</p>
+<p class="means">For us: Jev needs a planner above it, and "done" needs a second check. Section 4 builds both in.</p>
+</div>
+
+<div class="box">
+<h3>F5. The contract between planner and executor is worth more than the executor model</h3>
+<p>The paper that started as "Jev-Mobile" is the closest published design to your idea. Its second version, renamed ScopeAct, reaches 96.3 % extended success on AndroidWorld with
+5.3 planner calls and 18 executor requests per task. It also replaced Jev with another vendor's typed-decision API. Its ablations show where the result comes from
+(<a href="https://arxiv.org/abs/2609.30186v2">arXiv 2609.30186v2</a>):</p>
+<table>
+<tr><th>Variant</th><th>Success</th><th>What was removed</th></tr>
+<tr><td>Full system</td><td class="num">96.3 %</td><td></td></tr>
+<tr><td>Without the curated option list</td><td class="num">58.0 %</td><td>Every visible node became an option, described by its own attributes only.</td></tr>
+<tr><td>Without the review</td><td class="num">74.4 %</td><td>The review of the executor's result was removed.</td></tr>
+<tr><td>Without the text binding</td><td class="num">77.6 %</td><td>The text that the planner supplies for typing was removed. A task then took 34.7 actions.</td></tr>
+<tr><td>Without the delegation</td><td class="num">79.9 %</td><td>The hand-over of several steps to the executor was removed.</td></tr>
+<tr><td>A small open LLM as the executor</td><td class="num">89.9 %</td><td>Qwen3.5-9B with structured output in place of the typed-decision API.</td></tr>
+</table>
+<p class="means">For us: copy the contract. The executor model is a part that we can swap.</p>
+</div>
+
+<div class="box">
+<h3>F6. Open models now point at phone elements well, and they can be trained</h3>
+<table>
+<tr><th>Model</th><th>Licence</th><th>ScreenSpot-v2</th><th>iPhone screens</th></tr>
+<tr><td>MAI-UI-8B</td><td>Apache-2.0</td><td class="num">95.2 % (all platforms)</td><td class="num">97.1 % basic, 90.0 % advanced (iOS split of MMBench-GUI)</td></tr>
+<tr><td>GUI-Owl-1.5-8B</td><td>MIT</td><td class="num">97.4 % text, 90.5 % icons (phone split)</td><td class="num">not found</td></tr>
+<tr><td>Jev 1.14 Box, for comparison</td><td>hosted, preview</td><td class="num">92.8 % text, 82.9 % icons (phone split)</td><td class="num">90.7 % (the 1170×2532 screenshots of ScreenSpot-v2)</td></tr>
+</table>
+<ul class="tight">
+  <li>Training data from the same platform matters. In Apple's Ferret-UI 2, a model trained on Android screens scores 66.7 on iPhone screens. Trained on iPhone screens, it scores 84.1
+      (<a href="https://arxiv.org/abs/2410.18967">arXiv 2410.18967</a>, table 4).</li>
+  <li>The Jev Box numbers come from one independent benchmark: median 0.89 s per call, $0.00015 per call. A Box answer always holds a box, also when the target is absent.
+      On phone screens a miss is a wrong element, a median 95 to 228 px away, so a second zoomed call does not help
+      (<a href="https://github.com/arthurkatcher/jev-click-bench/blob/main/REPORT.md">jev-click-bench</a>).</li>
+</ul>
+<p class="src">Sources: <a href="https://arxiv.org/abs/2512.22047">MAI-UI, arXiv 2512.22047</a>; <a href="https://arxiv.org/abs/2602.16855">GUI-Owl-1.5, arXiv 2602.16855</a>;
+<a href="https://gui-agent.github.io/grounding-leaderboard/">grounding leaderboard</a>.</p>
+</div>
+
+<div class="box">
+<h3>F7. A typed decision straight from pixels exists, without Jev and without a parser</h3>
+<p>"Slot reading" is a small adapter on an open model. The model does not write its answer. The server reads the probabilities of the action, of x and of y at fixed places in one forward pass.
+This is the Jev idea on an open model that sees the screen.</p>
+<ul class="tight">
+  <li>65 ms per step on a 2B model and 190 ms on a 31B model, on one RTX PRO 6000. Writing the same answer as JSON takes 323 ms and about 500 ms.</li>
+  <li>The adapter was trained on 5,000 recorded steps.</li>
+  <li>The published models are less accurate than the grounders in F6: 77 % (2B) and 87 % (31B) on ScreenSpot-v2, all platforms.</li>
+</ul>
+<p class="src">Source: <a href="https://huggingface.co/infinitylogesh/GUI-Decisions-2B">GUI-Decisions-2B model card</a> (I read it), <a href="https://huggingface.co/infinitylogesh/GUI-Decisions-31B">31B card</a>.</p>
+</div>
+
+<div class="box">
+<h3>F8. A text list drops what only the pixels show, and models do not say so</h3>
+<ul class="tight">
+  <li>On a real iPhone, three frontier models answered 30 of 30 questions with the screenshot and 0 of 30 with the tree alone. All 30 blind answers named a wrong word. None said "I cannot see it"
+      (<a href="https://blolabel.ai/blog/screenshot-removed-agents-substitute/">Blolabel</a>, a measured blog with public data).</li>
+  <li>A text list has no toggle state, no colour, no disabled look, no picture content, and no grouping, unless the parser adds them.</li>
+  <li>Small models get worse with a large tree. On iOSWorld, the tree raised Claude Opus 4.6 from 26.3 % to 51.9 % and lowered GPT-5.4 Mini from 26.3 % to 15.8 %
+      (<a href="https://arxiv.org/abs/2606.09764">arXiv 2606.09764</a>).</li>
+</ul>
+<p class="means">For us: the planner must see the screenshot. The text-only executor needs a rule that sends a step to a model with eyes.</p>
+</div>
+
+<div class="box">
+<h3>F9. On iOS from pixels alone, the home screen is the main trap</h3>
+<p>Frontier models finish 20 to 29 % of the iOSWorld tasks from screenshots alone. About 70 % of Claude Opus's failures came from the home screen and from switching apps.
+An action that opens an app by name removes that failure.</p>
+<p class="means">For us: <code>open_app</code> already exists in <code>ActionPlanner</code>. It types the name into Spotlight, and it needs no model call. Keep every such action outside the models.</p>
+</div>
+
+<div class="box">
+<h3>F10. The largest time saving is a model call that never happens</h3>
+<table>
+<tr><th>Technique</th><th>Measured effect</th><th>Source</th></tr>
+<tr><td>Replay a recorded action sequence when the same screen appears again</td><td>About 80 % fewer tokens, 1.5 to 2.4 times faster; 70 to 80 % of actions reused on real devices</td><td><a href="https://arxiv.org/abs/2610.31712">2610.31712</a>, <a href="https://arxiv.org/abs/2604.14872">2604.14872</a></td></tr>
+<tr><td>Read the decision in one pass (F7)</td><td>2.7 to 5 times faster per decision</td><td>GUI-Decisions cards</td></tr>
+<tr><td>Start the next perception while the action still runs</td><td>1.6 to 2.4 times faster per step</td><td><a href="https://arxiv.org/abs/2609.32166">2609.32166</a></td></tr>
+<tr><td>Several actions from one decision</td><td>Up to 51 % fewer model calls</td><td><a href="https://github.com/microsoft/UFO/blob/main/documents/docs/ufo2/core_features/multi_action.md">UFO²</a></td></tr>
+<tr><td>Keep the unchanged start of the prompt cached on the server</td><td>30 % less time over 10 steps</td><td><a href="https://rdiachenko.com/posts/inference/computer-use-agent-vllm/">measured blog</a></td></tr>
+</table>
+</div>
+
+<h2 id="shape">4. The loop that every option shares</h2>
+<p>All five options in section 5 fit one loop. The planner is called a few times per task. The executor is called on every step. Code owns everything that code can decide.</p>
+
+<svg viewBox="0 0 980 430" role="img" aria-label="Planner, delegation, executor loop, and the return paths">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--muted)"/></marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--accent)"/></marker>
+  </defs>
+  <!-- row 1 -->
+  <rect class="b" x="10" y="20" width="130" height="70" rx="10"/>
+  <text x="75" y="50" text-anchor="middle" font-size="14" font-weight="600">Goal</text>
+  <text class="m" x="75" y="70" text-anchor="middle" font-size="12">from the user</text>
+  <rect class="ba" x="190" y="10" width="270" height="90" rx="10"/>
+  <text x="325" y="36" text-anchor="middle" font-size="14" font-weight="600">Planner: a large vision model</text>
+  <text class="m" x="325" y="56" text-anchor="middle" font-size="12">sees the screenshot; seconds per call</text>
+  <text class="m" x="325" y="74" text-anchor="middle" font-size="12">called at the start, on a return, for "done"</text>
+  <rect class="b" x="520" y="10" width="450" height="90" rx="10"/>
+  <text x="745" y="34" text-anchor="middle" font-size="14" font-weight="600">Delegation</text>
+  <text class="m" x="745" y="53" text-anchor="middle" font-size="12">subgoal: "Open the Wi-Fi page of Settings"</text>
+  <text class="m" x="745" y="70" text-anchor="middle" font-size="12">done when: "the title of the screen is Wi-Fi" · text to type · risk flag</text>
+  <text class="m" x="745" y="87" text-anchor="middle" font-size="12">budget: 12 steps</text>
+  <path class="l" d="M140 55H188" marker-end="url(#a)"/>
+  <path class="la" d="M460 55H518" marker-end="url(#b)"/>
+  <!-- executor frame -->
+  <rect x="10" y="150" width="960" height="200" rx="12" fill="none" stroke="var(--border)" stroke-dasharray="5 4"/>
+  <text x="24" y="172" font-size="13" font-weight="600">Executor: runs on every step, no planner call</text>
+  <rect class="b" x="24" y="190" width="150" height="80" rx="10"/>
+  <text x="99" y="218" text-anchor="middle" font-size="13.5" font-weight="600">1. See</text>
+  <text class="m" x="99" y="237" text-anchor="middle" font-size="12">newest settled frame</text>
+  <text class="m" x="99" y="254" text-anchor="middle" font-size="12">+ screen text</text>
+  <rect class="b" x="214" y="190" width="150" height="80" rx="10"/>
+  <text x="289" y="218" text-anchor="middle" font-size="13.5" font-weight="600">2. Code first</text>
+  <text class="m" x="289" y="237" text-anchor="middle" font-size="12">open_app, home,</text>
+  <text class="m" x="289" y="254" text-anchor="middle" font-size="12">bound text, replay</text>
+  <rect class="ba" x="404" y="190" width="170" height="80" rx="10"/>
+  <text x="489" y="218" text-anchor="middle" font-size="13.5" font-weight="600">3. Decide</text>
+  <text class="m" x="489" y="237" text-anchor="middle" font-size="12">operation, target, done?,</text>
+  <text class="m" x="489" y="254" text-anchor="middle" font-size="12">risky?, with a confidence</text>
+  <rect class="ba" x="614" y="190" width="150" height="80" rx="10"/>
+  <text x="689" y="218" text-anchor="middle" font-size="13.5" font-weight="600">4. Point</text>
+  <text class="m" x="689" y="237" text-anchor="middle" font-size="12">a box from the list,</text>
+  <text class="m" x="689" y="254" text-anchor="middle" font-size="12">or a grounder</text>
+  <rect class="b" x="804" y="190" width="150" height="80" rx="10"/>
+  <text x="879" y="218" text-anchor="middle" font-size="13.5" font-weight="600">5. Act and settle</text>
+  <text class="m" x="879" y="237" text-anchor="middle" font-size="12">board command, then</text>
+  <text class="m" x="879" y="254" text-anchor="middle" font-size="12">wait for a quiet screen</text>
+  <path class="l" d="M174 230H212" marker-end="url(#a)"/><path class="l" d="M364 230H402" marker-end="url(#a)"/>
+  <path class="l" d="M574 230H612" marker-end="url(#a)"/><path class="l" d="M764 230H802" marker-end="url(#a)"/>
+  <path class="l" d="M879 270V315H99V272" marker-end="url(#a)"/>
+  <text class="m" x="489" y="333" text-anchor="middle" font-size="12">next step; an unchanged screen after a tap counts as a failed step</text>
+  <!-- delegation down, return up -->
+  <path class="la" d="M745 100V148" marker-end="url(#b)"/>
+  <path class="l" d="M325 150V102" marker-end="url(#a)"/>
+  <text class="m" x="335" y="130" font-size="12">return: "done" claimed · low confidence · two failed steps · budget spent</text>
+  <!-- stops -->
+  <rect class="b" x="10" y="372" width="960" height="46" rx="10"/>
+  <text x="24" y="392" font-size="13" font-weight="600">Stops owned by code</text>
+  <text class="m" x="24" y="409" font-size="12">Stop button · step limit · phone lock · broadcast end · board disconnect · a risky screen pauses the run and asks the user</text>
+</svg>
+
+<h3>The rules of the loop</h3>
+<ol class="tight">
+  <li><strong>The planner writes the delegation, with the screenshot in view.</strong> The delegation names the proof of success, so "done" can be checked.</li>
+  <li><strong>The planner supplies every text that will be typed.</strong> Jev cannot write text (F1), and the text binding carries 19 points in F5.</li>
+  <li><strong>The executor returns instead of guessing.</strong> It returns on a low confidence, after two steps that left the screen unchanged, and when the budget is spent.
+      <code>settle</code> already reports <code>.unchanged</code>, so a tap that did nothing costs no model call to detect.</li>
+  <li><strong>The planner checks "done" on a fresh screenshot.</strong> The executor's "done" is a claim (F4).</li>
+  <li><strong>Each decision carries a confidence.</strong> A Jev Choice returns a probability for each option. This number is what makes rule 3 possible.</li>
+</ol>
+
+<h2 id="options">5. Five ways to decide a step</h2>
+<p>The options differ only in boxes 1, 3 and 4 of the picture: what the executor sees, which model decides, and where the tap point comes from.</p>
+
+<div class="grid2">
+<div class="card">
+<h3>E1. Jev over a trained screen parser <span class="tag muted">your starting idea</span></h3>
+<ul>
+  <li><strong>How:</strong> a detector, text recognition and an icon captioner turn the frame into an element list. Jev picks the operation and the element. The tap goes to the centre of the element's box.</li>
+  <li><strong>For:</strong> the tap point comes from a box, so it cannot drift. A text request is a few kilobytes, and the screenshot can stay on the phone when the parser runs there.</li>
+  <li><strong>Against:</strong> the parser does not exist for iPhone screens (F3). Its training data must be built first. Jev stays fixed, so every gain must come from the parser and from the wording of the list.</li>
+  <li><strong>Build cost:</strong> high. Weeks, most of them on data.</li>
+</ul>
+</div>
+
+<div class="card rec">
+<h3>E2. Jev over the screen text, a grounder for the rest <span class="tag acc">proposed</span></h3>
+<ul>
+  <li><strong>How:</strong> Apple's Vision framework reads the text lines of the frame on the phone. Jev gets these lines and answers one request: the operation, the target line, "is the target in the list?", "is the subgoal done?", "is this screen risky?".
+      A confident answer taps the line's box. Any other answer sends the frame and the planner's target description to a grounder.</li>
+  <li><strong>For:</strong> no model to train on day one. Jev does the work that the evidence supports: fast text judgments with a probability. The grounder covers icons, and it is open and trainable.</li>
+  <li><strong>Against:</strong> a text line is not an element. A line can be a title and not a button. A toggle has no text for its state. No source measured Jev over such a list.</li>
+  <li><strong>Build cost:</strong> medium. One Jev client, one text-recognition stage, one served open model.</li>
+</ul>
+</div>
+
+<div class="card">
+<h3>E3. A self-hosted grounder decides every step <span class="tag muted">no Jev</span></h3>
+<ul>
+  <li><strong>How:</strong> one open model gets the frame and the subgoal and returns the operation and the point. With slot reading (F7), the server reads the answer in one pass.</li>
+  <li><strong>For:</strong> one stage and one model, trainable on our own frames, 65 to 190 ms per decision in the published runs. The model sees the toggle state and the icons.</li>
+  <li><strong>Against:</strong> every step uploads a screenshot to your GPU server. The published slot-reading model is weaker than the full grounders, so we would train our own adapter. The "done" and "risky" checks need a second answer or a second model.</li>
+  <li><strong>Build cost:</strong> medium. A served model first, an adapter after the spike.</li>
+</ul>
+</div>
+
+<div class="card">
+<h3>E4. Jev with the screenshot: Box questions <span class="tag warn">preview API</span></h3>
+<ul>
+  <li><strong>How:</strong> the frame goes into the Jev request, scaled to 724×1568. A Box question returns the target's box. Nouls in the same request check "is it visible?" and "is the subgoal done?".</li>
+  <li><strong>For:</strong> no parser, no GPU server, one vendor. 90.7 % on iPhone-size screenshots in one independent run, at 0.89 s and $0.00015 per call.</li>
+  <li><strong>Against:</strong> TypeSafe calls images and Box not ready for production. Jev cannot be trained, so 83 % on icons stays 83 %. A Box always returns a box. You prefer not to depend on it.</li>
+  <li><strong>Build cost:</strong> low.</li>
+</ul>
+</div>
+
+<div class="card">
+<h3>E5. One large model on every step <span class="tag muted">PLAN section 7 today</span></h3>
+<ul>
+  <li><strong>How:</strong> the planner model also picks every action and its coordinates. <code>AgentKit</code> already has the prompt, the parser and the client for this.</li>
+  <li><strong>For:</strong> it exists. It is the baseline that the other options must beat. Gemini's computer-use API has a phone mode with custom actions.</li>
+  <li><strong>Against:</strong> seconds per step and the highest price. Frontier models reach 20 to 29 % on iOS tasks from pixels alone (F9).</li>
+  <li><strong>Build cost:</strong> lowest.</li>
+</ul>
+</div>
+</div>
+
+<h3>Time per decision</h3>
+<p class="src">Each bar is a range that I composed from the measurements in section 3. None of the values was measured on our phone. The network time from the phone is not included.
+E1 = a parser (0.25 to 0.8 s on a server) + one Jev request. E2 = Vision text recognition (0.1 to 0.4 s on an iPhone 16) + one Jev request. The grounder adds 0.07 to 0.95 s.</p>
+<div class="lat">
+  <div></div><div class="axis"><i style="left:0%">0</i><i style="left:12.5%">1 s</i><i style="left:25%">2 s</i><i style="left:50%">4 s</i><i style="left:75%">6 s</i><i style="left:100%">8 s</i></div><div></div>
+  <div>E1 parser + Jev text</div><div class="track"><span style="left:6%;width:9%"></span></div><div class="muted">0.5 to 1.2 s</div>
+  <div>E2 screen text + Jev text</div><div class="track"><span style="left:4.4%;width:5.6%"></span></div><div class="muted">0.35 to 0.8 s</div>
+  <div>E2 when the grounder is needed</div><div class="track"><span style="left:5.3%;width:16.6%"></span></div><div class="muted">0.4 to 1.75 s</div>
+  <div>E3 grounder only</div><div class="track"><span style="left:0.9%;width:11%"></span></div><div class="muted">0.07 to 0.95 s</div>
+  <div>E4 Jev Box</div><div class="track"><span style="left:11.1%;width:12.8%"></span></div><div class="muted">0.89 s, 1.9 s at p90</div>
+  <div>E5 large model</div><div class="track"><span class="slow" style="left:51%;width:49%"></span></div><div class="muted">4 to 8 s</div>
+  <div class="muted">One planner call</div><div class="track"><span class="slow" style="left:51%;width:49%"></span></div><div class="muted">4 to 8 s, every few steps</div>
+  <div class="muted">Fixed: tap + settle</div><div class="track"><span class="fix" style="left:6.25%;width:6.25%"></span></div><div class="muted">0.5 to 1.0 s</div>
+</div>
+<p><strong>What the bars say.</strong> The fixed part of a step is about as long as a fast decision. Below about 0.5 s the decision is no longer the largest part of a step.
+The planner calls are. So the order of work is: fewer planner calls first, then a faster executor, then the fixed part.</p>
+
+<h3>The options side by side</h3>
+<table>
+<tr><th></th><th>E1</th><th>E2</th><th>E3</th><th>E4</th><th>E5</th></tr>
+<tr><td>Sees icons and toggle state</td><td>only what the parser labels</td><td>through the grounder</td><td>yes</td><td>yes</td><td>yes</td></tr>
+<tr><td>Can be trained on our frames</td><td>the parser</td><td>the grounder</td><td>the whole executor</td><td>nothing</td><td>nothing</td></tr>
+<tr><td>Confidence for each decision</td><td>yes</td><td>yes</td><td>yes, with slot reading</td><td>yes</td><td>no</td></tr>
+<tr><td>Screenshot leaves the phone on a step</td><td>no, with an on-device parser</td><td>only for the grounder</td><td>yes, to your server</td><td>yes, to TypeSafe</td><td>yes, to the model vendor</td></tr>
+<tr><td>Works on day one</td><td>no</td><td>yes</td><td>yes, untrained</td><td>yes</td><td>yes</td></tr>
+<tr><td>Evidence on phone screens</td><td>49 to 58 % of targets found, untrained</td><td>none for the list; 95 to 97 % for the grounder</td><td>95 to 97 % pointing</td><td>90.7 % pointing</td><td>20 to 29 % of iOS tasks</td></tr>
+</table>
+
+<h2 id="proposal">6. The proposal in stages</h2>
+<div class="box">
+<h3>Stage 0. Measure on our own screens <span class="tag acc">2 days</span></h3>
+<p>Capture 150 frames from the phone and label about 400 targets. Run every candidate on them. <a href="#spike">Section 8</a> gives the measurements and the pass marks.
+The frame API and the Mac already give us the frames, so the spike needs no new app code.</p>
+</div>
+<div class="box">
+<h3>Stage 1. The loop with the contract</h3>
+<p>Build the loop of section 4 with the executor behind one interface: it takes a frame and a delegation, and it returns one typed decision with a confidence.
+The first executor is the one that passes the spike. My expectation is E2. The loop, the delegation, the planner check and the stops do not depend on that choice.</p>
+<p>One Jev request per step looks like this. The state is small, and all five answers arrive together:</p>
+<pre><code>POST https://api.typesafe.ai/v1/systemone
+{ "model": "jev-1.14.0",
+  "state": {
+    "subgoal":   "Open the Wi-Fi page of Settings",
+    "done_when": "The title of the screen is Wi-Fi",
+    "last_steps": ["open_app Settings: the screen changed"],
+    "lines": [ {"id": "L1", "text": "Settings", "place": "title"},
+               {"id": "L4", "text": "Wi-Fi", "same_row": "Home-5G"},
+               {"id": "L5", "text": "Bluetooth", "same_row": "On"} ] },
+  "questions": {
+    "operation": {"type": "choice", "instructions": "Which one operation moves `subgoal` forward on this screen?",
+                  "criteria": {"tap": "...", "type_text": "...", "scroll_down": "...", "scroll_up": "...", "back": "...", "wait": "..."}},
+    "target":    {"type": "choice", "instructions": "Which entry of `lines` must be tapped for `subgoal`?",
+                  "criteria": {"L1": "Settings, the title", "L4": "Wi-Fi, a row that shows Home-5G", "L5": "Bluetooth, a row that shows On"}},
+    "listed":    {"type": "noul",   "instructions": "Is the control that `subgoal` needs one of the entries of `lines`?"},
+    "done":      {"type": "noul",   "instructions": "Do `lines` show that `done_when` is true?"},
+    "risky":     {"type": "noul",   "instructions": "Do `lines` show a payment, a purchase, a send or a delete confirmation?"} } }</code></pre>
+<p class="src">A sketch. The names <code>model</code>, <code>state</code>, <code>questions</code>, <code>type</code>, <code>instructions</code> and <code>criteria</code>, and the types <code>choice</code> and <code>noul</code>, are those of the TypeSafe API reference.
+The spike sent requests of this shape with the questions "target" and "listed"; the names inside <code>state</code> are ours. The wording of the questions is a result of the spike, not of this document.
+"listed" follows TypeSafe's advice to pair a Choice with a yes/no question, because a Choice always picks an option.</p>
+</div>
+<div class="box">
+<h3>Stage 2. Train the grounder on iPhone frames</h3>
+<p>Each run stores its frames, its decisions and whether the screen changed. That log is training data. <a href="#tune">Section 9</a> gives the plan.</p>
+</div>
+<div class="box">
+<h3>Stage 3. Replay and the full parser, when the log shows the need</h3>
+<p>Replay of a recorded step sequence saves the most model calls (F10). It needs a way to recognise a screen, and the screen text of stage 1 gives one.
+The trained parser of E1 becomes worth its cost when the log shows that most grounder calls are for the same few element kinds.</p>
+</div>
+
+<p><strong>Where I may be wrong.</strong> If the spike shows that a grounder alone hits 95 % in under 300 ms from the phone, E3 is the simpler system.
+Jev then keeps the yes/no checks only: "done", "risky", and "did the screen change as expected". The interface of stage 1 makes this a swap, not a rewrite.</p>
+
+<h2 id="decisions">7. Decisions for you</h2>
+<p>Each decision has my recommendation preselected. Change what you disagree with, add notes, and press "Copy my decisions". Paste the text into the chat.</p>
+
+<form id="dform">
+<fieldset data-d="D1" data-t="Loop shape">
+<legend>D1. Loop shape</legend>
+<label><input type="radio" name="D1" value="Planner + executor under a delegation contract" checked> Planner + executor under a delegation contract (section 4) <span class="tag acc">recommended</span></label>
+<label><input type="radio" name="D1" value="One large model on every step, as in PLAN section 7"> One large model on every step, as in PLAN section 7</label>
+<p class="why">Why: F5. The delegation, the text binding and the review each carry 16 to 22 points of task success in the closest published design.</p>
+<textarea name="D1n" placeholder="Notes"></textarea>
+</fieldset>
+
+<fieldset data-d="D2" data-t="Executor">
+<legend>D2. What decides a step</legend>
+<label><input type="radio" name="D2" value="E2: Jev over the on-device screen text, a grounder for the rest" checked> E2: Jev over the on-device screen text, a grounder for the rest <span class="tag acc">recommended, if the spike passes</span></label>
+<label><input type="radio" name="D2" value="E1: Jev over a trained screen parser"> E1: Jev over a trained screen parser, from the start</label>
+<label><input type="radio" name="D2" value="E3: a self-hosted grounder decides every step, no Jev for taps"> E3: a self-hosted grounder decides every step, no Jev for taps</label>
+<label><input type="radio" name="D2" value="E4: Jev with the screenshot (Box)"> E4: Jev with the screenshot (Box)</label>
+<label><input type="radio" name="D2" value="Decide after the spike"> Decide after the spike; build only the interface now</label>
+<p class="why">Why: E2 uses Jev for text judgments, where the measurements are good (F1), and keeps Jev away from seeing, where they are poor (F2, F3). E1 remains the goal of stage 3.</p>
+<textarea name="D2n" placeholder="Notes"></textarea>
+</fieldset>
+
+<fieldset data-d="D3" data-t="Pixel fallback">
+<legend>D3. Who points when the target is not in the text</legend>
+<label><input type="radio" name="D3" value="A self-hosted open grounder (MAI-UI-8B or GUI-Owl-1.5-8B, picked by the spike)" checked> A self-hosted open grounder: MAI-UI-8B or GUI-Owl-1.5-8B, picked by the spike <span class="tag acc">recommended</span></label>
+<label><input type="radio" name="D3" value="Jev Box"> Jev Box: no server of our own, preview API</label>
+<label><input type="radio" name="D3" value="The planner gives coordinates"> The planner gives coordinates: no extra model, seconds per use</label>
+<p class="why">Why: F6. The open grounders score higher than Jev Box on icons, they say more than a box, and only they can be trained. Jev Box stays in the spike as the option with no infrastructure.</p>
+<textarea name="D3n" placeholder="Notes"></textarea>
+</fieldset>
+
+<fieldset data-d="D4" data-t="Planner model">
+<legend>D4. The planner model</legend>
+<label><input type="radio" name="D4" value="Hosted, picked by the spike from 3 candidates" checked> Hosted, picked by the spike from three candidates through the OpenAI-compatible client we have <span class="tag acc">recommended</span></label>
+<label><input type="radio" name="D4" value="Self-hosted open model on our GPUs"> Self-hosted open model on your GPUs, so that no screenshot leaves your hardware</label>
+<label><input type="radio" name="D4" value="Gemini computer-use API with its phone mode"> Gemini's computer-use API with its phone mode: needs a second client</label>
+<p class="why">Why: the planner needs the strongest reasoning, and it runs a few times per task, so its price and speed weigh less. Note the cost on privacy: the planner sees screenshots of your real phone.</p>
+<textarea name="D4n" placeholder="Notes: which hosted models do you want in the spike?"></textarea>
+</fieldset>
+
+<fieldset data-d="D5" data-t="Spike">
+<legend>D5. Spike before the build</legend>
+<label><input type="radio" name="D5" value="Yes: 2 days, 150 of our frames, pass marks of section 8" checked> Yes: two days, 150 of our frames, the pass marks of section 8 <span class="tag acc">recommended</span></label>
+<label><input type="radio" name="D5" value="No: build E2 now and measure in the loop"> No: build now and measure in the loop</label>
+<p class="why">Why: no source measured Jev over a list from an iPhone screenshot, and no open model was measured on our screens. D2, D3 and D4 rest on these two unknowns.</p>
+<textarea name="D5n" placeholder="Notes"></textarea>
+</fieldset>
+
+<fieldset data-d="D6" data-t="Fine-tuning">
+<legend>D6. What to fine-tune first</legend>
+<label><input type="radio" name="D6" value="The grounder, with an adapter trained on our iPhone frames" checked> The grounder, with an adapter trained on our iPhone frames <span class="tag acc">recommended</span></label>
+<label><input type="radio" name="D6" value="An iPhone element detector, the first part of the E1 parser"> An iPhone element detector, the first part of the E1 parser</label>
+<label><input type="radio" name="D6" value="An open typed-decision model to replace Jev"> An open typed-decision model that replaces Jev</label>
+<label><input type="radio" name="D6" value="Nothing until the spike shows the weakest part"> Nothing until the spike shows the weakest part</label>
+<p class="why">Why: the grounder has the largest measured gain from same-platform data (66.7 to 84.1, F6), and its training data falls out of the run log.</p>
+<textarea name="D6n" placeholder="Notes"></textarea>
+</fieldset>
+
+<fieldset data-d="D7" data-t="Speed features">
+<legend>D7. Speed features in the first loop</legend>
+<label><input type="radio" name="D7" value="Code-only actions, bound text, and type+return as one step in v1; replay later" checked> Code-only actions, bound text, and "type, then Return" as one step in the first loop; replay in a later version <span class="tag acc">recommended</span></label>
+<label><input type="radio" name="D7" value="Also replay in v1"> Also replay in the first loop</label>
+<label><input type="radio" name="D7" value="Also start the next decision before the screen is quiet"> Also start the next decision before the screen is quiet, and drop it when a newer frame arrives</label>
+<p class="why">Why: replay saves the most (F10), but it needs run logs that do not exist yet. The early start saves up to the 300 ms quiet time and adds wasted calls.</p>
+<textarea name="D7n" placeholder="Notes"></textarea>
+</fieldset>
+
+<fieldset data-d="D8" data-t="Risky actions">
+<legend>D8. The guard before a payment, a send, or a delete</legend>
+<label><input type="radio" name="D8" value="Two layers: planner risk flag + a check on every step; ask the user" checked> Two layers: the planner marks a risky delegation, and a yes/no check runs on every step; either one pauses the run and asks you <span class="tag acc">recommended</span></label>
+<label><input type="radio" name="D8" value="The planner alone decides when to ask"> The planner alone decides when to ask, as in PLAN section 7</label>
+<p class="why">Why: the planner does not see the steps inside a delegation. The per-step check goes in the same Jev request. TypeSafe lists adversarial content among Jev's weak points, so this check is a second layer and not a guarantee.</p>
+<textarea name="D8n" placeholder="Notes"></textarea>
+</fieldset>
+
+<fieldset data-d="D9" data-t="Settings">
+<legend>D9. Model endpoints in the app's Settings</legend>
+<label><input type="radio" name="D9" value="Three roles: planner, decider (Jev), grounder" checked> Three roles, each with a URL, a model name and a key: planner, decider, grounder <span class="tag acc">recommended</span></label>
+<label><input type="radio" name="D9" value="One endpoint now; add roles with the loop"> One endpoint now, as <code>PLAN.html</code> section 7 says; add the roles with the loop</label>
+<p class="why">Why: Jev's API is not the chat API of the planner (F1). The planned model-settings screen assumes one base URL, one model and one key, so this decision changes that screen before its work starts.</p>
+<textarea name="D9n" placeholder="Notes"></textarea>
+</fieldset>
+
+<div class="actions">
+  <button type="button" id="copy">Copy my decisions</button>
+  <button type="button" class="ghost" id="reset">Reset to the recommendations</button>
+  <span class="muted" id="msg"></span>
+</div>
+<textarea id="out" readonly></textarea>
+</form>
+
+<h2 id="spike">8. The spike</h2>
+<p><strong>Data.</strong> 150 frames from the phone through the frame API: 15 apps, first-party and App Store apps, light and dark mode, the keyboard up, a sheet, an alert, a list that scrolls.
+Two or three targets per frame, each with a sentence ("the Wi-Fi row") and a hand-drawn box. That gives about 400 targets, split into text targets and icon targets.
+The 110 iPhone screenshots of ScreenSpot-v2 serve as an outside check.</p>
+<table>
+<tr><th>#</th><th>Measurement</th><th>Candidates</th><th>Pass mark</th></tr>
+<tr><td>1</td><td>Jev text: the right line picked from the on-device screen text. Also with the options shuffled, to size the first-option lean.</td><td>Jev 1.14</td><td>When "listed" and the confidence are both high: 97 % right. And this covers half of the targets or more.</td></tr>
+<tr><td>2</td><td>Does Jev's confidence separate right from wrong on our lists?</td><td>Jev 1.14</td><td>A threshold exists that meets mark 1.</td></tr>
+<tr><td>3</td><td>Pointing: the tap point inside the target box, text and icons apart.</td><td>MAI-UI-8B, GUI-Owl-1.5-8B, Jev Box, each planner candidate</td><td>95 % on text, 90 % on icons.</td></tr>
+<tr><td>4</td><td>Time per call from the phone, on Wi-Fi and on the mobile network: median and 90th percentile.</td><td>All of the above</td><td>Median: 0.4 s for Jev text, 0.5 s for the grounder.</td></tr>
+<tr><td>5</td><td>Screen text on the phone: time per frame, and whether it runs while another app is in front.</td><td>Vision, fast and accurate mode</td><td>Under 150 ms, and it runs in the background.</td></tr>
+<tr><td>6</td><td>Parsers, as the entry price of E1: the share of our targets that each one finds.</td><td>OmniParser v2 with the MIT detector, RT-DETRv2 + ScreenParse</td><td>No mark. The value sizes stage 3.</td></tr>
+<tr><td>7</td><td>Ten scripted tasks, end to end, with a Mac script as the loop: steps, wrong taps, seconds per task.</td><td>E5 against the winner of 1 to 4</td><td>The winner uses half the time of E5 or less, with no more wrong taps.</td></tr>
+</table>
+<p><strong>The decision rule.</strong> E2 when marks 1, 2 and 5 pass. E3 when they fail and mark 3 passes for an open grounder. E4 when no open grounder passes and Jev Box does.
+E5 stays the fallback inside every option: it is the planner.</p>
+<p><strong>What the spike needs from you.</strong> A TypeSafe API key, one GPU machine that the phone can reach, about an hour with the phone unlocked for the capture, and the list of hosted planner models to include.
+Measurement 7 sends board commands, so it needs your go-ahead under rule 1 of <code>AGENTS.md</code>.</p>
+
+<h2 id="tune">9. Fine-tuning</h2>
+<p>You have the compute. The limit is data from iPhone screens, because almost all public data is from Android.</p>
+<table>
+<tr><th>Source of iPhone data</th><th>What it gives</th><th>Limit</th></tr>
+<tr><td><strong>The run log of our own loop</strong></td><td>Frame, target description, tap point, and whether the screen changed. Steps that the planner confirmed become positive examples at no labelling cost.</td><td>Starts empty. Wrong taps need a filter.</td></tr>
+<tr><td><strong>The iOS Simulator with its accessibility tree</strong></td><td>A screenshot with the frame, role, label and value of every element, read through <code>idb</code>. It labels types and switch states automatically. This is the route to the E1 parser.</td><td>Only apps that run in the Simulator: Apple's own and open-source apps.</td></tr>
+<tr><td>Frames from the phone, labelled by a large model and checked by hand</td><td>App Store apps, which the Simulator cannot run.</td><td>Hand work.</td></tr>
+<tr><td>Public data</td><td>ScreenSpot-v2 (110 iPhone screenshots, Apache-2.0) and MUIAnno iOS-1K (1,000 screens) as test sets. MONDAY has about half iOS videos; its licence field is empty. Android sets (AMEX, GUI-Odyssey, OS-Atlas, Aguvis) for mixing in.</td><td>MUIAnno is non-commercial: tests only.</td></tr>
+</table>
+<p><strong>What a run costs.</strong> The published adapter runs are small: 5,000 steps for the slot-reading adapter (F7), and 14,900 rows for one epoch on a 35B model.
+Published numbers for the gain: 66.7 to 84.1 from same-platform data (F6), and 36 % fewer errors on phone icons for a fully fine-tuned 4B model
+(<a href="https://arxiv.org/abs/2612.00985">arXiv 2612.00985</a>).</p>
+<p><strong>Order.</strong> First the grounder adapter, from the run log and the Simulator. Then the slot-reading adapter on the same data, when the grounder's time per call is what limits a step.
+Then the detector for E1, from the Simulator data. Each of the three has its test set from the spike, so each gain is a measured one.</p>
+<p><strong>Licences to respect.</strong> The Ultralytics YOLO models and the first OmniParser detector are AGPL. OmniParser's <code>icon_detect_v3</code> is MIT, and RF-DETR is Apache-2.0.
+Manina-4B-HD forbids commercial use. UI-Venus-2 has no final licence yet.</p>
+
+<h2 id="repo">10. What changes in the repository</h2>
+<p>For the later implementation. Nothing here is done.</p>
+<table>
+<tr><th>Place</th><th>Change</th></tr>
+<tr><td><code>docs/protocol.md</code> section 3</td><td>The action contract gains two messages: the delegation that the planner writes, and the typed decision that the executor returns. The JSON action with coordinates stays for the planner's own taps.</td></tr>
+<tr><td><code>ios/Packages/AgentKit</code></td><td>New: the delegation, the decision, the executor interface, a client for <code>POST /v1/systemone</code>, a client for the grounder. Unchanged: <code>ActionPlanner</code> and <code>PlanStep</code>, which turn a decision into board commands.</td></tr>
+<tr><td><code>ios/App</code></td><td>The text-recognition stage, the loop, the run screen, the run log. <code>ActionRunner</code> from the <code>hands</code> slice runs the steps as planned.</td></tr>
+<tr><td><code>ios/Packages/FrameKit</code></td><td>No change. <code>settle</code> gives the frame and the "nothing changed" signal. The frame size comes from <code>POST /config</code>: Jev accepts at most 1568 px on the long side.</td></tr>
+<tr><td>The model-settings screen (planned, not started)</td><td>Three endpoint roles in place of one, if you approve D9.</td></tr>
+<tr><td>A new <code>tools/</code> folder for the spike</td><td>The capture script, the labelled set, and the benchmark scripts. The labelled set is also the regression test for every later model change.</td></tr>
+</table>
+
+<h2 id="open">11. What is not verified</h2>
+<ul>
+  <li><strong>Nothing in this document was measured on our phone.</strong> Every model number comes from a paper, a model card, a vendor page, or a third-party repository. Many 2026 sources are preprints.</li>
+  <li><strong>The research was done by three agents that read the sources.</strong> I read four TypeSafe pages myself and checked five of the other sources against the notes: they agreed. I did not re-check the rest.</li>
+  <li><strong>Text recognition in the background.</strong> The loop runs while another app is in front. Inference, not tested: iOS limits GPU work of an app in the background, so Vision may run slower there or fail. Measurement 5 of the spike answers this. If it fails, the text stage moves to the server or into the broadcast extension, which has about 50 MB of memory.</li>
+  <li><strong>Jev over a list from an iPhone screenshot.</strong> No source measured it. E2 rests on it.</li>
+  <li><strong>Network time from the phone.</strong> All published times were taken from a server or a desktop. A JPEG upload on the mobile network can cost more than the model call.</li>
+  <li><strong>The animation length</strong> in the settle time. It sets the fixed part of a step and was never measured.</li>
+  <li><strong>Jev's image input can change.</strong> TypeSafe labels images and Box as a preview. Its pages on images and on Box state that the request format, the answers and the limits can change between releases.</li>
+  <li><strong>The background run of the app itself</strong> is being measured by the <code>hands</code> slice. The loop depends on its result.</li>
+</ul>
+
+<h2 id="sources">12. Sources</h2>
+<p>The three notes list every source with its link and state what was not found:</p>
+<ul class="tight">
+  <li><a href="research/jev-system-one.md"><code>docs/research/jev-system-one.md</code></a>: Jev's API and limits, the Jev-Mobile paper and its critique, nine open implementations and how each writes its option list, independent measurements.</li>
+  <li><a href="research/screen-parsing.md"><code>docs/research/screen-parsing.md</code></a>: parsers, their output fields, their speed and licences, on-device stages, what a text list loses, the data plan.</li>
+  <li><a href="research/gui-agents-sota.md"><code>docs/research/gui-agents-sota.md</code></a>: open and hosted models that act from pixels, the leaderboards, speed techniques by measured effect, datasets, real-iPhone HID projects.</li>
+</ul>
+</main>
+
+<script>
+(function () {
+  var form = document.getElementById('dform'), out = document.getElementById('out'), msg = document.getElementById('msg');
+  var KEY = 'hidphone-agent-loop-decisions-v1';
+  var defaults = {};
+  form.querySelectorAll('input[type=radio]:checked').forEach(function (r) { defaults[r.name] = r.value; });
+  function state() {
+    var s = {};
+    form.querySelectorAll('input[type=radio]:checked').forEach(function (r) { s[r.name] = r.value; });
+    form.querySelectorAll('fieldset textarea').forEach(function (t) { s[t.name] = t.value; });
+    return s;
+  }
+  function apply(s) {
+    Object.keys(s).forEach(function (k) {
+      var t = form.querySelector('textarea[name="' + k + '"]');
+      if (t) { t.value = s[k]; return; }
+      form.querySelectorAll('input[name="' + k + '"]').forEach(function (r) { r.checked = (r.value === s[k]); });
+    });
+  }
+  try { var saved = JSON.parse(localStorage.getItem(KEY) || 'null'); if (saved) apply(saved); } catch (e) {}
+  form.addEventListener('input', function () { try { localStorage.setItem(KEY, JSON.stringify(state())); } catch (e) {} });
+  document.getElementById('copy').addEventListener('click', function () {
+    var s = state(), lines = ['Agent loop decisions (docs/agent-loop-proposal.html)'];
+    form.querySelectorAll('fieldset').forEach(function (f) {
+      var d = f.dataset.d, changed = s[d] !== defaults[d];
+      lines.push(d + ' ' + f.dataset.t + ': ' + s[d] + (changed ? '  [changed from the recommendation]' : ''));
+      if (s[d + 'n'] && s[d + 'n'].trim()) lines.push('   note: ' + s[d + 'n'].trim());
+    });
+    out.value = lines.join('\n'); out.style.display = 'block'; out.select();
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(out.value).then(function () { msg.textContent = 'Copied. Paste it into the chat.'; },
+        function () { msg.textContent = 'Select the text below and copy it.'; });
+    } else { msg.textContent = 'Select the text below and copy it.'; }
+  });
+  document.getElementById('reset').addEventListener('click', function () {
+    apply(defaults); form.querySelectorAll('fieldset textarea').forEach(function (t) { t.value = ''; });
+    try { localStorage.removeItem(KEY); } catch (e) {}
+    out.style.display = 'none'; msg.textContent = 'Reset.';
+  });
+})();
+</script>
+</body>
+</html>

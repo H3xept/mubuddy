@@ -10,3 +10,5 @@ ios/*/*.entitlements
 # Written by cad/shell.py and cad/render/scene.py: inputs of the Blender scene, and its images.
 cad/out/render/
 cad/render/out/
+# Screenshots of a real phone, downloaded test sets and model answers of the spike.
+tools/spike/data/
