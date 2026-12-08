@@ -15,13 +15,15 @@ public enum ActionParseError: Error, Equatable, Sendable, CustomStringConvertibl
     case outOfRange(field: String, allowed: String, got: String)
     /// `action` names no contract action.
     case unknownAction(String)
+    /// A `tap` or `longpress` gave `x` or `y` where the control method asks for `target`.
+    case coordinatesInsteadOfTarget(action: String)
 
     public var message: String {
         let actions = AgentAction.names.joined(separator: ", ")
         switch self {
         case .noJSONObject:
             return "No JSON object found. Reply with exactly one JSON object, like "
-                + #"{"action": "tap", "x": 500, "y": 500}."#
+                + #"{"action": "home"}."#
         case .invalidJSON:
             return "The reply has no valid JSON object. Check the quotes, commas and braces, "
                 + "and reply with exactly one JSON object."
@@ -35,6 +37,9 @@ public enum ActionParseError: Error, Equatable, Sendable, CustomStringConvertibl
             return "Field \"\(field)\" must be \(allowed), got \(got)."
         case let .unknownAction(name):
             return "Unknown action \"\(name)\". Use one of: \(actions)."
+        case let .coordinatesInsteadOfTarget(action):
+            return "Action \"\(action)\" takes \"target\", not \"x\" and \"y\". Describe the element, like "
+                + #"{"action": "\#(action)", "target": "the Wi-Fi row"}."#
         }
     }
 
@@ -101,6 +106,14 @@ public enum ActionParser {
             start = end + 1
         }
         throw .invalidJSON
+    }
+
+    /// The `target` of a `tap` or `longpress`, for a control method where a `Locator` finds the tap point; nil for
+    /// every other action. It rejects `x` and `y`: a model that sends coordinates must not get past the locator.
+    static func target(in object: [String: JSONValue]) throws(ActionParseError) -> String? {
+        guard case let .string(name)? = object["action"], name == "tap" || name == "longpress" else { return nil }
+        guard object["x"] == nil, object["y"] == nil else { throw .coordinatesInsteadOfTarget(action: name) }
+        return try Fields(object: object, action: name).nonEmpty("target")
     }
 
     // MARK: Field validation

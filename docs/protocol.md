@@ -193,11 +193,16 @@ The app and the extension share the token through a keychain item: the first one
 
 Each step, the model returns one JSON object. Coordinates are integers from 0 to 1000 on the screenshot it saw: (0, 0) is the top-left corner and (1000, 1000) the bottom-right corner.
 
+`tap` and `longpress` point at their element in one of two ways, set by the control method:
+
+- **By coordinates** (method `model`): `x` and `y`.
+- **By target** (methods with Jev): `target`, a short description of the element, such as `the Wi-Fi row`. Jev finds the element on the screenshot, and the app taps the centre of its box. An object with `x` or `y` is a parse error in this mode, so that every tap goes through Jev. When Jev scores the element below 0.7 as visible, nothing is sent, and the step result is `the target is not on the screen: <target>`.
+
 | `action` | Fields | Board commands |
 | --- | --- | --- |
-| `tap` | `x`, `y` | `tap X Y` |
-| `longpress` | `x`, `y`, `ms` (optional, 300 to 5000, default 800) | `longpress X Y MS` |
-| `drag` | `x1`, `y1`, `x2`, `y2`, `ms` (optional, 100 to 5000, default 400) | `drag X1 Y1 X2 Y2 MS` |
+| `tap` | `x`, `y`; or `target` | `tap X Y` |
+| `longpress` | `x`, `y`; or `target`. `ms` (optional, 300 to 5000, default 800) | `longpress X Y MS` |
+| `drag` | `x1`, `y1`, `x2`, `y2`, `ms` (optional, 100 to 5000, default 400), in both modes | `drag X1 Y1 X2 Y2 MS` |
 | `type` | `text` (1 to 500 characters, counted as grapheme clusters) | See "Typing" |
 | `key` | `combo`: one word with no spaces, e.g. `cmd+space` | `key COMBO` |
 | `home` | none | `home` |
@@ -206,10 +211,11 @@ Each step, the model returns one JSON object. Coordinates are integers from 0 to
 | `done` | `summary` | none; the run ends |
 | `ask_user` | `question` | none; the run pauses |
 
-Every object may also carry `reason`, a short string the run log stores. The string fields `text`, `combo`, `name`, `summary`, and `question` must not be empty or blank. The parser ignores unknown fields.
+Every object may also carry `reason`, a short string the run log stores. The string fields `text`, `combo`, `name`, `summary`, `question`, and `target` must not be empty or blank. The parser ignores unknown fields.
 
 ```json
 {"action": "tap", "x": 512, "y": 88, "reason": "Open the Wi-Fi row"}
+{"action": "tap", "target": "the Wi-Fi row", "reason": "Open the Wi-Fi settings"}
 ```
 
 - Board units: `round(v * 32767 / 1000)`, for `x` and `y` alike.

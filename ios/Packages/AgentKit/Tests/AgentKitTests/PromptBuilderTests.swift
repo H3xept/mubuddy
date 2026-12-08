@@ -3,14 +3,23 @@ import Testing
 @testable import AgentKit
 
 struct PromptBuilderTests {
-    @Test func systemPromptDescribesEveryActionAndTheReplyFormat() {
-        let system = PromptBuilder().build(goal: "x", history: []).system
+    @Test(arguments: [Pointing.coordinates, .target])
+    func systemPromptDescribesEveryActionAndTheReplyFormat(pointing: Pointing) {
+        let system = PromptBuilder(pointing: pointing).build(goal: "x", history: []).system
         for name in AgentAction.names {
             #expect(system.contains(#"{"action": "\#(name)""#), "missing action \(name)")
         }
         #expect(system.contains("integers from 0 to 1000"))
         #expect(system.contains("top-left"))
         #expect(system.contains("exactly one JSON object"))
+        #expect(system.contains("HIDPhone is the agent's own app"))
+    }
+
+    @Test func targetPromptAsksForATargetAndNoCoordinatesForATap() {
+        let system = PromptBuilder(pointing: .target).build(goal: "x", history: []).system
+        #expect(system.contains(#"{"action": "tap", "target": TARGET}"#))
+        #expect(system.contains(#"{"action": "longpress", "target": TARGET, "ms": MS}"#))
+        #expect(!system.contains(#""x": X, "y": Y"#))
     }
 
     @Test func firstStepHasGoalAndNoHistory() {

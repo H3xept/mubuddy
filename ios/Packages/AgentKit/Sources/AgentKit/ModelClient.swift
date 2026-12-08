@@ -1,43 +1,5 @@
 import Foundation
 
-/// Sends HTTP requests. `URLSessionTransport` is the real one; tests inject a fake.
-public protocol HTTPTransport: Sendable {
-    func data(for request: URLRequest) async throws -> (Data, URLResponse)
-}
-
-public struct URLSessionTransport: HTTPTransport {
-    public let session: URLSession
-
-    public init(session: URLSession = .shared) {
-        self.session = session
-    }
-
-    public func data(for request: URLRequest) async throws -> (Data, URLResponse) {
-        try await session.data(for: request)
-    }
-}
-
-public enum ModelClientError: Error, Equatable, Sendable, CustomStringConvertible {
-    /// The server answered with a non-2xx status. `message` is the API error message,
-    /// or the start of the body when it has none.
-    case http(status: Int, message: String)
-    /// The request took longer than `ModelClient.timeout`.
-    case timeout
-    /// The request did not complete, e.g. no connection or a TLS failure.
-    case network(String)
-    /// A 2xx response that is not a chat completion with assistant text.
-    case malformedResponse(String)
-
-    public var description: String {
-        switch self {
-        case let .http(status, message): "Model server error \(status): \(message)"
-        case .timeout: "The model server did not answer in time."
-        case let .network(message): "Cannot reach the model server: \(message)"
-        case let .malformedResponse(message): "Unexpected model server response: \(message)"
-        }
-    }
-}
-
 /// An OpenAI-compatible chat completions client that sends one prompt and one screenshot.
 /// It posts to `{endpoint.baseURL}/chat/completions`.
 public struct ModelClient: Sendable {
@@ -63,40 +25,13 @@ public struct ModelClient: Sendable {
     /// `data:image/jpeg;base64,...` image in the user message. Returns the assistant text.
     ///
     /// Throws `ModelClientError`, or `CancellationError` when the task or request is cancelled.
+    /// Retries a transient failure, as `HTTPTransport.send` describes.
     public func complete(prompt: Prompt, jpeg: Data) async throws -> String {
-        let request = try makeRequest(prompt: prompt, jpeg: jpeg)
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await transport.data(for: request)
-        } catch let error as URLError {
-            switch error.code {
-            case .timedOut: throw ModelClientError.timeout
-            case .cancelled: throw CancellationError()
-            default: throw ModelClientError.network(error.localizedDescription)
-            }
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch {
-            throw ModelClientError.network(String(describing: error))
-        }
-        guard let http = response as? HTTPURLResponse else {
-            throw ModelClientError.malformedResponse("not an HTTP response")
-        }
-        guard (200...299).contains(http.statusCode) else {
-            throw ModelClientError.http(status: http.statusCode, message: Self.errorMessage(in: data))
-        }
-        return try Self.assistantText(in: data)
+        try Self.assistantText(in: await transport.send(makeRequest(prompt: prompt, jpeg: jpeg)))
     }
 
     func makeRequest(prompt: Prompt, jpeg: Data) throws -> URLRequest {
-        var request = URLRequest(url: endpoint.baseURL.appending(path: "chat/completions"), timeoutInterval: timeout)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        if !endpoint.apiKey.isEmpty {
-            request.setValue("Bearer \(endpoint.apiKey)", forHTTPHeaderField: "Authorization")
-        }
+        var request = endpoint.jsonPost(path: "chat/completions", timeout: timeout)
         let body = ChatRequest(
             model: endpoint.model,
             messages: [
@@ -133,19 +68,6 @@ public struct ModelClient: Sendable {
             throw ModelClientError.malformedResponse("the assistant message has no text")
         }
         return text
-    }
-
-    /// The `error.message` (or `error` / `message` string) of a JSON error body,
-    /// else the body text cut to 300 characters.
-    static func errorMessage(in data: Data) -> String {
-        if let body = try? JSONDecoder().decode(ErrorBody.self, from: data),
-            let message = body.error?.message ?? body.message
-        {
-            return message
-        }
-        let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.isEmpty { return "empty body" }
-        return text.count > 300 ? String(text.prefix(300)) + "..." : text
     }
 }
 
@@ -242,24 +164,4 @@ private struct ChatResponse: Decodable {
     }
 
     let choices: [Choice]
-}
-
-private struct ErrorBody: Decodable {
-    struct Detail: Decodable {
-        let message: String?
-
-        init(from decoder: any Decoder) throws {
-            // `error` is an object with `message` (OpenAI) or a plain string (some proxies).
-            if let s = try? decoder.singleValueContainer().decode(String.self) {
-                message = s
-            } else {
-                message = try decoder.container(keyedBy: Keys.self).decodeIfPresent(String.self, forKey: .message)
-            }
-        }
-
-        private enum Keys: String, CodingKey { case message }
-    }
-
-    let error: Detail?
-    let message: String?
 }

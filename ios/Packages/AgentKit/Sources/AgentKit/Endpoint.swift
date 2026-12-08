@@ -18,6 +18,18 @@ public struct Endpoint: Equatable, Sendable, Codable {
     private enum CodingKeys: String, CodingKey {
         case baseURL, model
     }
+
+    /// A JSON POST to `{baseURL}/{path}` that carries the key. Each client adds its body.
+    func jsonPost(path: String, timeout: TimeInterval) -> URLRequest {
+        var request = URLRequest(url: baseURL.appending(path: path), timeoutInterval: timeout)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if !apiKey.isEmpty {
+            request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        }
+        return request
+    }
 }
 
 /// A job that a model does for the agent. Each role has one endpoint in `ModelSettings`.
