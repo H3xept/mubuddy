@@ -24,7 +24,7 @@ SHOTS = {
     "phone": ("phone", 1920, 1080, "cover", 50, 50, []),
     "inside": ("exploded_dark", 1240, 930, "contain", 50, 50, [("left", .05, .21), ("bottom", 0, .24)]),
     "hack": ("macro", 900, 1080, "cover", 70, 50, [("right", 0, .16)]),
-    "ear": ("ports", 1120, 1080, "cover", 55, 50, [("left", 0, .22), ("bottom", 0, .16)]),
+    "ear": ("mic", 1120, 1080, "cover", 42, 50, [("left", 0, .18), ("bottom", 0, .16)]),
     "build": ("open", 1200, 1080, "cover", 22, 50, [("left", 0, .22)]),
     "close": ("hero", 1800, 1500, "cover", 40, 50, [("left", 0, .22)]),
 }

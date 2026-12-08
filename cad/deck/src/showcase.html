@@ -94,6 +94,7 @@ h2 { font-weight: 500; font-size: 104px; line-height: .95; letter-spacing: -.035
 .drw .bl { fill: rgba(90,169,230,.16); stroke: var(--blue); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
 .drw .sg { fill: var(--signal); }
 .drw .sgl { fill: none; stroke: var(--signal); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.drw .ko { paint-order: stroke; stroke: var(--ink); stroke-width: .8px; stroke-linejoin: round; }
 
 /* ---------- 04 phone (full bleed) ---------- */
 .s-phone .img { inset: 0; width: 1920px; height: 1080px; object-position: 50% 50%; }
@@ -125,7 +126,7 @@ h2 { font-weight: 500; font-size: 104px; line-height: .95; letter-spacing: -.035
 .s-hack code { font: 400 .88em var(--mono); color: var(--paper); }
 
 /* ---------- 07 the ear ---------- */
-.s-ear .img { left: 800px; top: 0; width: 1120px; height: 1080px; object-position: 55% 50%; }
+.s-ear .img { left: 800px; top: 0; width: 1120px; height: 1080px; object-position: 42% 50%; }
 .s-ear h2 { position: absolute; left: 80px; top: 96px; }
 .s-ear .facts { position: absolute; left: 82px; top: 370px; width: 640px; }
 .s-ear .facts div { border-top: 1px solid rgba(138,140,145,.35); padding: 14px 0 16px; font-size: 23px; line-height: 1.3; color: #C9C8C3; }
@@ -216,10 +217,10 @@ h2 { font-weight: 500; font-size: 104px; line-height: .95; letter-spacing: -.035
 
 <!-- 01 cover -->
 <section class="slide s-cover" id="s1">
-  <img class="img" src="img/cover.jpg" alt="TESSERA, closed, clear shell: the module, the piezo disc under its ports and the cell show through">
+  <img class="img" src="img/cover.jpg" alt="TESSERA, closed, clear shell: the module, the microphone capsule in the lid and the cell show through">
   <h1>TESSERA</h1>
   <p class="desc"><span class="o">/</span>the hidphone card</p>
-  <p class="lbl meta">printed shell, no carrier board<br>85.6 × 56.6 × 7.0 mm</p>
+  <p class="lbl meta">printed shell, no carrier board<br>85.6 × 56.6 × 8.0 mm</p>
   <p class="lbl note">a bluetooth mouse and keyboard for an iphone, in a card on its back. tessera: a small tile or token.</p>
   <div class="foot"><span><b>tessera</b> · the hidphone card</span><span class="sec">cover</span><span class="num">01 / 13</span></div>
 </section>
@@ -229,8 +230,8 @@ h2 { font-weight: 500; font-size: 104px; line-height: .95; letter-spacing: -.035
   <p class="lbl lead">four bought parts and no carrier board. each part has its pocket:</p>
   <div class="verbs">
     <div class="verb"><span>tilt in,</span><span class="lbl">the module: usb-c in the edge, a latch behind</span></div>
-    <div class="verb"><span>hook in,</span><span class="lbl">the switch: knob first, through the wall</span></div>
-    <div class="verb"><span>lay in</span><span class="lbl">the piezo disc on its ledge, the cell in its bay</span></div>
+    <div class="verb"><span>drop in,</span><span class="lbl">the switch: its knob in a slot of the wall</span></div>
+    <div class="verb"><span>lay in</span><span class="lbl">the microphone on its seat, the cell in its bay</span></div>
     <div class="verb last"><span>snap shut.</span><span class="lbl">the lid: a toe, four tabs, no screws</span></div>
   </div>
   <div class="foot"><span><b>tessera</b> · the hidphone card</span><span class="sec">premise</span><span class="num">02 / 13</span></div>
@@ -242,7 +243,7 @@ h2 { font-weight: 500; font-size: 104px; line-height: .95; letter-spacing: -.035
   <div class="dims">
     <div class="dim"><span class="n">85.6</span><span class="lbl">length<br>mm</span></div>
     <div class="dim"><span class="n">56.6</span><span class="lbl">width<br>mm</span></div>
-    <div class="dim"><span class="n">7.0</span><span class="lbl">thickness<br>mm</span></div>
+    <div class="dim"><span class="n">8.0</span><span class="lbl">thickness<br>mm</span></div>
   </div>
   <p class="cap">A bank card, 2.6 mm wider: the whole magnet ring sits inside the outline, with a 1.0 mm rim on three sides.<span class="lbl">drawing: lid face, from cad/out/params.json</span></p>
   <svg class="drw" viewBox="-3 -11 106 97.5" role="img" aria-label="Dimensioned top and side view of the card">
@@ -254,34 +255,32 @@ h2 { font-weight: 500; font-size: 104px; line-height: .95; letter-spacing: -.035
     <rect class="bl" x="4" y="22.88" width="17.78" height="33.02"/>
     <rect class="th" x="6.2" y="21.68" width="13.4" height="1"/>
     <circle class="th" cx="18.73" cy="47.64" r="1.5"/>
-    <circle class="th" cx="36.2" cy="28.3" r="11.3"/>
-    <circle class="ln" cx="36.2" cy="28.3" r="10"/>
-    <g class="sg">
-      <circle cx="36.2" cy="28.3" r=".6"/>
-      <circle cx="38.6" cy="28.3" r=".6"/><circle cx="37.4" cy="30.378" r=".6"/><circle cx="35" cy="30.378" r=".6"/>
-      <circle cx="33.8" cy="28.3" r=".6"/><circle cx="35" cy="26.222" r=".6"/><circle cx="37.4" cy="26.222" r=".6"/>
-      <circle cx="41" cy="28.3" r=".6"/><circle cx="40.357" cy="30.7" r=".6"/><circle cx="38.6" cy="32.457" r=".6"/>
-      <circle cx="36.2" cy="33.1" r=".6"/><circle cx="33.8" cy="32.457" r=".6"/><circle cx="32.043" cy="30.7" r=".6"/>
-      <circle cx="31.4" cy="28.3" r=".6"/><circle cx="32.043" cy="25.9" r=".6"/><circle cx="33.8" cy="24.143" r=".6"/>
-      <circle cx="36.2" cy="23.5" r=".6"/><circle cx="38.6" cy="24.143" r=".6"/><circle cx="40.357" cy="25.9" r=".6"/>
-    </g>
-    <!-- switch: finger scoop, body, knob -->
-    <rect class="th" x="0" y="4.6" width="2" height="12"/>
-    <rect class="ln" x="3.2" y="6.35" width="3.5" height="8.5"/>
-    <rect class="ln" x=".2" y="10.85" width="3" height="1.5" style="fill: var(--paper)"/>
+    <!-- microphone board: outline, hole of the lid, capsule -->
+    <rect class="th" x="1.9" y="6" width="20.8" height="13.8" rx="1.2"/>
+    <circle class="sgl" cx="15.8" cy="12.9" r="5.3"/>
+    <circle class="ln" cx="15.8" cy="12.9" r="4.15"/>
+    <!-- switch: thumb bay in the edge, flange, body, pins, knob -->
+    <rect x="22" y="-.5" width="16" height="1" style="fill: var(--ink)"/>
+    <path class="ln" d="M22 0V2.5a1.5 1.5 0 0 0 1.5 1.5h13a1.5 1.5 0 0 0 1.5-1.5V0"/>
+    <rect class="ln" x="24.7" y="5.2" width="10.6" height="5"/>
+    <line class="ln" x1="20.2" y1="5.2" x2="39.8" y2="5.2"/>
+    <path class="th" d="M27 10.2v3M30 10.2v3M33 10.2v3"/>
+    <rect x="26.9" y=".2" width="3" height="5" style="fill: var(--paper)"/>
     <!-- snap tabs -->
     <g style="fill: var(--paper)">
-      <rect x="11" y="1.6" width="6" height=".8"/><rect x="36" y="1.6" width="6" height=".8"/>
       <rect x="24.5" y="54.2" width="6" height=".8"/><rect x="36" y="54.2" width="6" height=".8"/>
+      <rect x="7" y="1.6" width="6" height=".8"/><rect x="43.2" y="1.6" width="4.4" height=".8"/>
     </g>
     <line class="ln" x1="8.42" y1="56.6" x2="17.36" y2="56.6" style="stroke: var(--blue); stroke-width: 4"/>
     <!-- labels -->
-    <text class="t" x="4" y="20.4">module, latch</text>
-    <text class="t" x="8.2" y="11.2">switch</text>
-    <text class="t" x="23.6" y="5.6">piezo ø 20</text>
-    <line class="th" x1="29" y1="6.5" x2="31.4" y2="18.06"/>
-    <text class="t" x="27.4" y="44.6" style="fill: var(--signal)">19 ports</text>
-    <line class="th" x1="33" y1="42.8" x2="34.6" y2="34.4" style="stroke: var(--signal)"/>
+    <text class="t" x="6" y="30">module</text>
+    <text class="t" x="23.2" y="22.8">latch</text>
+    <line class="th" x1="22.8" y1="22.2" x2="20" y2="22.2"/>
+    <text class="t ko" x="41" y="8.3">switch</text>
+    <text class="t ko" x="25.6" y="17.4">microphone board</text>
+    <line class="th" x1="25.2" y1="16.8" x2="22.9" y2="16.8"/>
+    <text class="t ko" x="25.6" y="20.9" style="fill: var(--signal)">capsule, in the lid</text>
+    <line class="th" x1="25.2" y1="20.2" x2="20.1" y2="16.2" style="stroke: var(--signal)"/>
     <text class="t" x="23.2" y="48.3">led</text>
     <line class="th" x1="22.8" y1="47.7" x2="20.3" y2="47.7"/>
     <text class="t" x="27.2" y="52.5">snap tab ×4</text>
@@ -304,17 +303,17 @@ h2 { font-weight: 500; font-size: 104px; line-height: .95; letter-spacing: -.035
     <text class="d" x="93.2" y="29.3" text-anchor="start">56.6</text>
     <!-- side view -->
     <text class="t" x="0" y="64.8">side</text>
-    <rect class="ln" x="0" y="66.6" width="85.6" height="7" rx=".6"/>
+    <rect class="ln" x="0" y="66.6" width="85.6" height="8" rx=".6"/>
     <line class="th" x1=".95" y1="67.6" x2="84.65" y2="67.6"/>
-    <line class="hid" x1="30" y1="72.4" x2="84.6" y2="72.4"/>
-    <text class="t" x="0" y="77">lid 1.0</text>
-    <text class="t" x="85.6" y="77" text-anchor="end">ring 1.0 in a 1.2 groove, phone face</text>
+    <line class="hid" x1="30" y1="73.4" x2="84.6" y2="73.4"/>
+    <text class="t" x="0" y="78">lid 1.0</text>
+    <text class="t" x="85.6" y="78" text-anchor="end">ring 1.0 in a 1.2 groove, phone face</text>
     <line class="th" x1="86.6" y1="66.6" x2="93" y2="66.6"/>
-    <line class="th" x1="86.6" y1="73.6" x2="93" y2="73.6"/>
-    <line class="ln" x1="91.2" y1="66.6" x2="91.2" y2="73.6"/>
+    <line class="th" x1="86.6" y1="74.6" x2="93" y2="74.6"/>
+    <line class="ln" x1="91.2" y1="66.6" x2="91.2" y2="74.6"/>
     <line class="ln" x1="90.4" y1="67.4" x2="92" y2="65.8"/>
-    <line class="ln" x1="90.4" y1="74.4" x2="92" y2="72.8"/>
-    <text class="d" x="93.2" y="71" text-anchor="start">7.0</text>
+    <line class="ln" x1="90.4" y1="75.4" x2="92" y2="73.8"/>
+    <text class="d" x="93.2" y="71.5" text-anchor="start">8.0</text>
     <!-- scale bar -->
     <rect x="0" y="81.6" width="5" height=".9" style="fill: var(--paper)"/>
     <rect x="5" y="81.6" width="5" height=".9" style="fill: none; stroke: var(--paper); stroke-width: 1" vector-effect="non-scaling-stroke"/>
@@ -338,14 +337,14 @@ h2 { font-weight: 500; font-size: 104px; line-height: .95; letter-spacing: -.035
 
 <!-- 05 inside -->
 <section class="slide s-inside" id="s5">
-  <img class="img" src="img/inside.jpg" alt="Exploded view: lid, piezo disc, cell, module, switch, tray, magnet ring">
+  <img class="img" src="img/inside.jpg" alt="Exploded view: lid, microphone board, switch, module, cell, tray, magnet ring">
   <h2>Look<br>inside.</h2>
   <div class="parts">
-    <div class="part" style="top: 340px"><div class="nm"><i>01</i>lid</div><div class="lbl">printed, 19 sound ports, four snap tabs</div></div>
-    <div class="part" style="top: 432px"><div class="nm"><i>02</i>piezo disc</div><div class="lbl">ø 20 mm, brass side to the ports</div></div>
-    <div class="part" style="top: 524px"><div class="nm"><i>03</i>cell</div><div class="lbl">lipo pouch 303450, 3.0 × 34 × 52 mm</div></div>
-    <div class="part" style="top: 616px"><div class="nm"><i>04</i>module</div><div class="lbl">pro micro nrf52840 (supermini), usb-c</div></div>
-    <div class="part" style="top: 708px"><div class="nm"><i>05</i>switch</div><div class="lbl">ss-12d00g3, in the cell's positive lead</div></div>
+    <div class="part" style="top: 340px"><div class="nm"><i>01</i>lid</div><div class="lbl">printed, a capsule hole, four snap tabs</div></div>
+    <div class="part" style="top: 432px"><div class="nm"><i>02</i>microphone</div><div class="lbl">gy-max4466, electret capsule ø 9.7 mm</div></div>
+    <div class="part" style="top: 524px"><div class="nm"><i>03</i>switch</div><div class="lbl">ss12f15g5, in the cell's positive lead</div></div>
+    <div class="part" style="top: 616px"><div class="nm"><i>04</i>cell</div><div class="lbl">lipo pouch 303450, 3.0 × 34 × 52 mm</div></div>
+    <div class="part" style="top: 708px"><div class="nm"><i>05</i>module</div><div class="lbl">pro micro nrf52840 (supermini), usb-c</div></div>
     <div class="part" style="top: 800px"><div class="nm"><i>06</i>tray</div><div class="lbl">printed, a pocket for every part</div></div>
     <div class="part" style="top: 892px"><div class="nm"><i>07</i>ring</div><div class="lbl">magnet, ø 54 / 46 × 1.0 mm</div></div>
   </div>
@@ -353,29 +352,29 @@ h2 { font-weight: 500; font-size: 104px; line-height: .95; letter-spacing: -.035
        (the top centre of each body as a fraction of the picture), moved onto a clear spot of the part. -->
   <svg viewBox="0 0 1920 1080" aria-hidden="true">
     <g class="lead">
-      <line x1="1470" y1="174" x2="1690" y2="130"/>
-      <line x1="1162" y1="388" x2="870" y2="372"/>
-      <line x1="1470" y1="467" x2="1740" y2="452"/>
-      <line x1="980" y1="514" x2="846" y2="566"/>
-      <line x1="939" y1="433" x2="836" y2="468"/>
-      <line x1="1601" y1="673" x2="1750" y2="640"/>
+      <line x1="1470" y1="190" x2="1690" y2="130"/>
+      <line x1="1028" y1="397" x2="860" y2="380"/>
+      <line x1="1126" y1="413" x2="1146" y2="356"/>
+      <line x1="1439" y1="515" x2="1740" y2="470"/>
+      <line x1="1000" y1="560" x2="846" y2="590"/>
+      <line x1="1590" y1="690" x2="1750" y2="660"/>
       <line x1="1526" y1="811" x2="1700" y2="850"/>
     </g>
     <g class="dot">
-      <circle cx="1470" cy="174" r="5"/>
-      <circle cx="1162" cy="388" r="5"/>
-      <circle cx="1470" cy="467" r="5"/>
-      <circle cx="980" cy="514" r="5"/>
-      <circle cx="939" cy="433" r="5"/>
-      <circle cx="1601" cy="673" r="5"/>
+      <circle cx="1470" cy="190" r="5"/>
+      <circle cx="1028" cy="397" r="5"/>
+      <circle cx="1126" cy="413" r="5"/>
+      <circle cx="1439" cy="515" r="5"/>
+      <circle cx="1000" cy="560" r="5"/>
+      <circle cx="1590" cy="690" r="5"/>
       <circle cx="1526" cy="811" r="5"/>
     </g>
     <g class="chip"><rect x="1668" y="116" width="44" height="28"/><text x="1690" y="130">01</text></g>
-    <g class="chip"><rect x="848" y="358" width="44" height="28"/><text x="870" y="372">02</text></g>
-    <g class="chip"><rect x="1718" y="438" width="44" height="28"/><text x="1740" y="452">03</text></g>
-    <g class="chip"><rect x="824" y="552" width="44" height="28"/><text x="846" y="566">04</text></g>
-    <g class="chip"><rect x="814" y="454" width="44" height="28"/><text x="836" y="468">05</text></g>
-    <g class="chip"><rect x="1728" y="626" width="44" height="28"/><text x="1750" y="640">06</text></g>
+    <g class="chip"><rect x="838" y="366" width="44" height="28"/><text x="860" y="380">02</text></g>
+    <g class="chip"><rect x="1124" y="342" width="44" height="28"/><text x="1146" y="356">03</text></g>
+    <g class="chip"><rect x="1718" y="456" width="44" height="28"/><text x="1740" y="470">04</text></g>
+    <g class="chip"><rect x="824" y="576" width="44" height="28"/><text x="846" y="590">05</text></g>
+    <g class="chip"><rect x="1728" y="646" width="44" height="28"/><text x="1750" y="660">06</text></g>
     <g class="chip"><rect x="1678" y="836" width="44" height="28"/><text x="1700" y="850">07</text></g>
   </svg>
   <div class="foot"><span><b>tessera</b> · the hidphone card</span><span class="sec">inside</span><span class="num">05 / 13</span></div>
@@ -383,13 +382,13 @@ h2 { font-weight: 500; font-size: 104px; line-height: .95; letter-spacing: -.035
 
 <!-- 06 hackable -->
 <section class="slide s-hack" id="s6">
-  <img class="img" src="img/hack.jpg" alt="Close-up with the lid off: the module, its USB-C socket in the card's edge and the piezo disc in its tower">
+  <img class="img" src="img/hack.jpg" alt="Close-up with the lid off: the module, its USB-C socket in the card's edge, and the switch's pins behind it">
   <h2>Made to be<br>opened.</h2>
   <ol>
-    <li><span class="lbl">01</span><div><h3>The module is the only board</h3><p>A Pro Micro nRF52840 with nothing under it. Six solder joints join it to the cell, the switch and the piezo disc.</p></div></li>
-    <li><span class="lbl">02</span><div><h3>A lid without screws</h3><p>A toe at the far end and four snap tabs hold the lid. A notch at the switch end takes a fingernail.</p></div></li>
+    <li><span class="lbl">01</span><div><h3>No carrier board</h3><p>A Pro Micro nRF52840 with nothing under it. Ten solder joints join it to the cell, the switch and the microphone board.</p></div></li>
+    <li><span class="lbl">02</span><div><h3>A lid without screws</h3><p>A toe at the far end and four snap tabs hold the lid. A notch in the edge beside the module takes a fingernail.</p></div></li>
     <li><span class="lbl">03</span><div><h3>Drag-and-drop firmware</h3><p>USB-C through the card's edge. The <code>bootloader</code> command restarts the board as a UF2 drive.</p></div></li>
-    <li><span class="lbl">04</span><div><h3>Off is off</h3><p>A slide switch in the cell's positive lead, reached in a scoop of the edge. Its knob stays below the outline.</p></div></li>
+    <li><span class="lbl">04</span><div><h3>Off is off</h3><p>A slide switch in the cell's positive lead, in a thumb bay of the long edge. Its knob stays inside the outline.</p></div></li>
     <li><span class="lbl">05</span><div><h3>Text commands</h3><p><code>tap X Y</code>, <code>type TEXT</code>, <code>key cmd+space</code>: lines over USB serial or over the Bluetooth link the phone already holds.</p></div></li>
   </ol>
   <div class="foot"><span><b>tessera</b> · the hidphone card</span><span class="sec">hackable</span><span class="num">06 / 13</span></div>
@@ -397,29 +396,29 @@ h2 { font-weight: 500; font-size: 104px; line-height: .95; letter-spacing: -.035
 
 <!-- 07 the ear -->
 <section class="slide s-ear" id="s7">
-  <img class="img" src="img/ear.jpg" alt="The sound ports of the lid, with the brass piezo disc behind them">
-  <h2>An ear<br>under the lid.</h2>
+  <img class="img" src="img/ear.jpg" alt="The long edge of the closed card: the switch knob in its bay, and the microphone capsule in its hole of the lid">
+  <h2>An ear<br>in the lid.</h2>
   <div class="facts">
-    <div><span class="lbl">disc</span>A ø 20 mm piezo disc, brass side up, on a 1.5 mm ledge of a printed tower.</div>
-    <div><span class="lbl">clamp</span>A ring under the lid holds the disc by its rim. No glue.</div>
-    <div><span class="lbl">ports</span>19 holes of ø 1.2 mm through the 1.0 mm lid, on the face away from the phone.</div>
-    <div><span class="lbl">input</span>Two leads to P0.02 (AIN0) and GND, 1 MΩ across the disc.</div>
-    <div><span class="lbl o">open</span>Firmware 0.3.0 does not read this input, and the disc's level through air is not measured.</div>
+    <div><span class="lbl">board</span>A GY-MAX4466 board: an electret capsule, a MAX4466 amplifier and a gain trimmer.</div>
+    <div><span class="lbl">capsule</span>The ø 9.7 mm capsule stands in a hole of the lid, 0.1 mm below its face. A collar around it holds the board down. No glue.</div>
+    <div><span class="lbl">gain</span>The trimmer faces a window in the phone face. A screwdriver reaches it with the lid on.</div>
+    <div><span class="lbl">input</span>OUT to P0.02 (AIN0), VCC to the 3.3 V pad, GND to GND.</div>
+    <div><span class="lbl o">open</span>Firmware 0.3.0 does not read this input. The board is drawn from its data, not from a part in hand.</div>
   </div>
   <div class="foot"><span><b>tessera</b> · the hidphone card</span><span class="sec">the ear</span><span class="num">07 / 13</span></div>
 </section>
 
 <!-- 08 assembly -->
 <section class="slide s-build" id="s8">
-  <img class="img" src="img/build.jpg" alt="The card with the lid off: switch, module, piezo disc and cell in the tray, with their wires">
+  <img class="img" src="img/build.jpg" alt="The card with the lid off: microphone board, switch, module and cell in the tray, with their wires">
   <h2>Seven steps<br>to close it.</h2>
   <p class="lbl sub">no board to order. two printed parts, four bought parts and a ring:</p>
   <ol>
     <li>stick the ring in its groove</li>
-    <li>solder six joints on the bench</li>
-    <li>hook in the switch</li>
+    <li>solder ten joints on the bench</li>
+    <li>drop in the switch</li>
     <li>tilt in the module</li>
-    <li>lay in the disc and the cell</li>
+    <li>lay in the microphone and the cell</li>
     <li>snap the lid</li>
     <li>pair the phone</li>
   </ol>
@@ -432,8 +431,8 @@ h2 { font-weight: 500; font-size: 104px; line-height: .95; letter-spacing: -.035
   <h2>The shell<br>is a script.</h2>
   <div class="code">
     <div><span class="c"># every dimension is a parameter</span><br>cad/shell.py --set ring_t=0.8</div>
-    <div><span class="c"># another switch is a preset</span><br>cad/shell.py --switch msk12c02</div>
-    <div><span class="c"># each build checks itself</span><br>cad/out/checks.md: 27 of 27 pass</div>
+    <div><span class="c"># a bought part measures different</span><br>cad/shell.py --set mic_cap_off=13.5</div>
+    <div><span class="c"># each build checks itself</span><br>cad/out/checks.md: 33 of 33 pass</div>
   </div>
   <p class="tail">Drawn for FDM, a 0.4 mm nozzle and no supports. Pick any colour you can print.</p>
   <span class="tag" style="right: 80px; top: 84px">lid face</span>
@@ -443,12 +442,12 @@ h2 { font-weight: 500; font-size: 104px; line-height: .95; letter-spacing: -.035
 
 <!-- 10 the wiring (light) -->
 <section class="slide light s-board" id="s10">
-  <img class="img" src="../../render/out/top.png" alt="Top view with the lid off: switch, module, piezo disc and cell in the tray, with the wires between them">
+  <img class="img" src="../../render/out/top.png" alt="Top view with the lid off: microphone board, switch, module and cell in the tray, with the wires between them">
   <p class="lbl k">lid off, from above</p>
-  <h2>Six<br>joints.<br>No board.</h2>
+  <h2>Ten<br>joints.<br>No carrier.</h2>
   <div class="facts">
     <div><span class="lbl">power</span>cell + to the switch, the switch to B+; cell − to B−</div>
-    <div><span class="lbl">sound</span>piezo to P0.02 (AIN0) and GND, with 1 MΩ across the disc</div>
+    <div><span class="lbl">sound</span>microphone OUT to P0.02 (AIN0), VCC to 3.3 V, GND to GND</div>
     <div><span class="lbl">charge</span>through the module's USB-C, with the switch on</div>
   </div>
   <div class="foot"><span><b>tessera</b> · the hidphone card</span><span class="sec">the wiring</span><span class="num">10 / 13</span></div>
@@ -459,7 +458,7 @@ h2 { font-weight: 500; font-size: 104px; line-height: .95; letter-spacing: -.035
   <p class="lbl k">the numbers</p>
   <div class="cols">
     <div class="col">
-      <div class="big">27</div>
+      <div class="big">33</div>
       <span class="tagx">computed at every build</span>
       <p>checks, and all pass: no part shares volume with the shell, every clearance holds, the snap strain stays under 2.5 %.</p>
       <p class="lbl">design values from the model. no part is printed or measured yet.</p>
@@ -473,19 +472,19 @@ h2 { font-weight: 500; font-size: 104px; line-height: .95; letter-spacing: -.035
     <div class="col">
       <div class="big">18<small>g</small></div>
       <span class="tagx g">from the mesh, solid petg</span>
-      <p>of plastic in the two printed parts: 14.5 cm³ at 1.27 g/cm³.</p>
-      <p class="lbl">tray 9.8 cm³, lid 4.7 cm³. the bought parts are not weighed.</p>
+      <p>of plastic in the two printed parts: 14.1 cm³ at 1.27 g/cm³.</p>
+      <p class="lbl">tray 9.5 cm³, lid 4.6 cm³. the bought parts are not weighed.</p>
     </div>
   </div>
   <div class="bar">
-    <p class="lbl top">where the 7.0 mm goes, under the cell · biggest line: the cell, <span class="o">43 %</span></p>
+    <p class="lbl top">where the 8.0 mm goes, at the microphone · biggest line: the capsule, <span class="o">56 %</span></p>
     <div class="segs">
-      <i class="hi" style="width: 17.14%"></i><i style="width: 8.57%"></i><i style="width: 2.86%"></i><i class="mid" style="width: 42.86%"></i><i style="width: 14.29%"></i><i style="width: 14.28%; border: 0"></i>
+      <i style="width: 3.75%"></i><i style="width: 18.75%"></i><i class="mid" style="width: 20%"></i><i class="hi" style="width: 56.25%"></i><i style="width: 1.25%; border: 0"></i>
     </div>
     <div class="keys">
-      <span style="width: 17.14%">ring groove<em>1.2</em></span><span style="width: 8.57%">skin<em>0.6</em></span><span style="width: 2.86%; overflow: visible">tape<em>0.2</em></span><span style="width: 42.86%">cell<em>3.0</em></span><span style="width: 14.29%">swell and air<em>0.3 + 0.7</em></span><span style="width: 14.28%; padding: 0">lid<em>1.0</em></span>
+      <span style="width: 3.75%">air<em>0.3</em></span><span style="width: 18.75%">amplifier, trimmer<em>1.5</em></span><span style="width: 20%">board<em>1.6</em></span><span style="width: 51.5%">capsule<em>4.5</em></span><span style="width: 6%; padding: 0; text-align: right">air<em>0.1</em></span>
     </div>
-    <p class="lbl" style="margin-top: 4px; font-size: 14px">from the phone face to the lid face, in mm. the ring groove is 1.0 ring + 0.1 adhesive + 0.1 below the face. the 0.6 mm skin over it is three print layers.</p>
+    <p class="lbl" style="margin-top: 4px; font-size: 14px">from the phone face to the lid face, in mm. the amplifier and the trimmer hang under the board in a window of the floor. the switch on its side fills the same 8.0 mm; the cell beside them uses 5.3 mm.</p>
   </div>
   <div class="foot"><span><b>tessera</b> · the hidphone card</span><span class="sec">numbers</span><span class="num">11 / 13</span></div>
 </section>
@@ -513,7 +512,7 @@ h2 { font-weight: 500; font-size: 104px; line-height: .95; letter-spacing: -.035
   <div class="lines">
     <div><span class="lbl">kind</span>printed shell for the hidphone board</div>
     <div><span class="lbl">status</span>design complete, nothing printed</div>
-    <div><span class="lbl">open</span>the piezo input has no firmware yet</div>
+    <div><span class="lbl">open</span>the microphone has no firmware yet</div>
   </div>
   <div class="foot"><span><b>tessera</b> · the hidphone card</span><span class="sec">build</span><span class="num">13 / 13</span></div>
 </section>

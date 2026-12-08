@@ -219,10 +219,14 @@ def materials(shell):
     m["parts"] = principled("module_parts", (0.02, 0.02, 0.022), rough=0.45)
     m["antenna"] = principled("antenna_ceramic", (0.78, 0.77, 0.72), rough=0.5)
     m["knob"] = principled("knob", (0.015, 0.015, 0.016), rough=0.5)
-    m["brass"] = principled("brass", (0.83, 0.62, 0.22), rough=0.24, metal=1.0, noise_bump=0.02)
-    m["ceramic"] = principled("piezo_ceramic", (0.80, 0.80, 0.78), rough=0.4, metal=0.6)
+    m["switch_frame"] = principled("switch_frame", (0.05, 0.05, 0.055), rough=0.38, metal=1.0)
+    m["phenolic"] = principled("phenolic", (0.50, 0.30, 0.12), rough=0.6)
+    m["mic_pcb"] = principled("mic_pcb", (0.13, 0.02, 0.26), rough=0.35, coat=0.6)
+    m["capsule"] = principled("capsule", (0.80, 0.80, 0.82), rough=0.3, metal=1.0, noise_bump=0.02)
+    m["felt"] = principled("felt", (0.01, 0.01, 0.011), rough=0.95, noise_bump=0.3)
     m["wire_red"] = principled("wire_red", (0.62, 0.02, 0.02), rough=0.45)
     m["wire_black"] = principled("wire_black", (0.012, 0.012, 0.013), rough=0.45)
+    m["wire_yellow"] = principled("wire_yellow", (0.80, 0.50, 0.02), rough=0.45)
     m["wire_white"] = principled("wire_white", (0.78, 0.78, 0.76), rough=0.45)
     m["floor_dark"] = principled("floor_dark", (0.012, 0.012, 0.014), rough=0.55)
     m["floor_light"] = principled("floor_light", (0.42, 0.42, 0.41), rough=0.7)
@@ -234,8 +238,9 @@ def materials(shell):
 
 MATMAP = {"tray": "shell", "lid": "shell", "cell": "cell", "cell_tape": "cell_tape", "ring": "ring",
           "module_pcb": "pcb", "module_usb": "steel", "module_parts": "parts", "module_antenna": "antenna",
-          "switch_body": "steel", "switch_knob": "knob", "piezo_brass": "brass", "piezo_ceramic": "ceramic",
-          "wires_red": "wire_red", "wires_black": "wire_black", "wires_white": "wire_white"}
+          "switch_body": "switch_frame", "switch_base": "phenolic", "switch_pins": "steel", "switch_knob": "knob",
+          "mic_pcb": "mic_pcb", "mic_capsule": "capsule", "mic_felt": "felt", "mic_parts": "parts",
+          "wires_red": "wire_red", "wires_black": "wire_black", "wires_yellow": "wire_yellow", "wires_white": "wire_white"}
 
 
 # -------------------------------------------------------------------- scene
@@ -344,24 +349,24 @@ SHOTCFG = {
                       lens=85, fstop=8, shell="signal"),
     # exploded, light stage
     "exploded": dict(rot=(0, 0, 28), loc=(0, 0, 4.0), explode=1.0, theme="light", shell="bone",
-                     cam=(8, -36, 27), target=(0, 0, 6.0), lens=95, res=(2400, 1800)),
+                     cam=(8, -36, 27.5), target=(0, 0, 6.5), lens=95, res=(2400, 1800)),
     # exploded, dark stage, clear shell
     "exploded_dark": dict(rot=(0, 0, 28), loc=(0, 0, 4.0), explode=1.0, shell="clear", bounce=2500,
-                          cam=(8, -36, 27), target=(0, 0, 6.0), lens=95, res=(2400, 1800)),
-    # lid off: module, switch, piezo, cell and the wires
+                          cam=(8, -36, 27.5), target=(0, 0, 6.5), lens=95, res=(2400, 1800)),
+    # lid off: module, microphone board, switch, cell and the wires
     "open": dict(rot=(0, 0, 18), hide=("lid",), cam=(-12, -21, 15), target=(0, 0, 0.3), lens=85,
                  fstop=5.6, shell="bone", bounce=2500),
-    # macro on the module, the USB-C corner and the switch
+    # macro on the module and its USB-C corner, the microphone board behind
     "macro": dict(rot=(0, 0, 0), hide=("lid",), cam=(-6.6, -7.9, 3.6), target=(-2.4, -1.2, 0.45), lens=100,
                   fstop=4, shell="clear", bounce=2500),
-    # macro on the sound ports of the lid
-    "ports": dict(rot=(0, 0, 0), cam=(-4.4, -7.6, 7.4), target=(-0.66, 0.0, 0.7), lens=100, fstop=11,
-                  shell="clear"),
+    # macro on the capsule in the lid and the switch in its bay
+    "mic": dict(rot=(0, 0, 180), cam=(5.6, -8.6, 5.6), target=(2.05, -2.0, 0.7), lens=62, fstop=16,
+                shell="clear", bounce=2500),
     # top view, lid off
     "top": dict(rot=(0, 0, 0), hide=("lid",), theme="light", shell="bone", cam=(0, 0, 40),
                 target=(0, 0, 0), ortho=10.5, res=(2400, 1600)),
     # on the back of a phone: the card stands upright, the far end toward the cameras
-    "phone": dict(rot=(0, 0, 90), loc=(0, 0, 0.781 + 0.35), phone=(0.0, 1.45),
+    "phone": dict(rot=(0, 0, 90), loc=(0, 0, 0.781 + 0.4), phone=(0.0, 1.45),
                   cam=(-11, -19, 15), target=(0, 0.6, 0.6), lens=50, fstop=8, shell="clear", light=0.45),
 }
 
