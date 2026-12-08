@@ -1,81 +1,76 @@
+import AgentKit
 import Foundation
-import FrameKit
 import SimRig
 
 let usage = """
     usage: simphone serve --udid <UDID> [--app-sim <UDID>]
+           simphone run "<goal>" --udid <UDID> [--method <id>] [--steps N] [--log DIR]
 
-      Makes the booted simulator <UDID> look like the phone hardware: its screen on the frame API
-      (http://127.0.0.1:8765, token "simulator") and an emulated board on TCP 127.0.0.1:8766.
-      --app-sim: the simulator the app runs on; `key cmd+v` first copies its pasteboard.
-      Finds AXe through $AXE, else $PATH. Ctrl+C stops it.
+      serve: makes the booted simulator <UDID> look like the phone hardware: its screen on the frame API
+        (http://127.0.0.1:8765, token "simulator") and an emulated board on TCP 127.0.0.1:8766.
+        --app-sim: the simulator the app runs on; `key cmd+v` first copies its pasteboard.
+      run: the agent loop of AgentKit on simulator <UDID>, without the app. One line per step, then
+        `done: <summary>` (exit status 0) or `stopped: <why>` (exit status 1). A question reads its answer from stdin.
+        --method: \(ControlMethod.allCases.map { "\($0.rawValue) (\($0.title))" }.joined(separator: ", ")).
+          Default: \(ControlMethod.default.rawValue).
+        --steps: the step limit; default 30.
+        --log: writes the run log into DIR: run.json, steps.jsonl and the screenshot of each step.
+        The models come from the environment; an unset variable keeps the app's default:
+          \(ModelRole.allCases.map { EndpointVariables($0).usage }.joined(separator: "\n      "))
+      Finds AXe through $AXE, else $PATH. Ctrl+C stops it, with every AXe process it started.
     """
 
-/// The value of each `--name value` pair after the subcommand; nil when a word is not such a pair.
-func options(_ words: ArraySlice<String>) -> [String: String]? {
+/// The value of each `--name value` pair; nil when a word is not such a pair or a name is not in `allowed`.
+func options(_ words: ArraySlice<String>, allowed: Set<String>) -> [String: String]? {
     guard words.count % 2 == 0 else { return nil }
     var options: [String: String] = [:]
     for pair in stride(from: words.startIndex, to: words.endIndex, by: 2) {
-        guard words[pair].hasPrefix("--") else { return nil }
-        options[String(words[pair].dropFirst(2))] = words[pair + 1]
+        let name = String(words[pair].dropFirst(2))
+        guard words[pair].hasPrefix("--"), allowed.contains(name) else { return nil }
+        options[name] = words[pair + 1]
     }
     return options
 }
 
-let arguments = CommandLine.arguments.dropFirst()
-guard arguments.first == "serve", let given = options(arguments.dropFirst()), let udid = given["udid"],
-      Set(given.keys).isSubset(of: ["udid", "app-sim"])
-else {
+func exitWithUsage() -> Never {
     print(usage)
     exit(2)
 }
 
-// Ctrl+C and SIGTERM stop the AXe children before simphone exits. A write to a closed pipe is an error, not a signal.
+let arguments = CommandLine.arguments.dropFirst()
+let work: Task<Int32, Never>
+switch arguments.first {
+case "serve":
+    guard let given = options(arguments.dropFirst(), allowed: ["udid", "app-sim"]), let udid = given["udid"]
+    else { exitWithUsage() }
+    work = Task { await serve(udid: udid, appSim: given["app-sim"]) }
+case "run":
+    let goal = arguments.dropFirst().first ?? ""
+    guard !goal.isEmpty, !goal.hasPrefix("--"),
+          let given = options(arguments.dropFirst(2), allowed: ["udid", "method", "steps", "log"]),
+          let udid = given["udid"],
+          let method = ControlMethod(rawValue: given["method"] ?? ControlMethod.default.rawValue)
+    else { exitWithUsage() }
+    // Nil keeps the loop's default; 0 stands for a word that is not a positive number.
+    let stepLimit = given["steps"].map { Int($0) ?? 0 }
+    guard stepLimit ?? 1 > 0 else { exitWithUsage() }
+    work = Task { await run(goal: goal, udid: udid, method: method, stepLimit: stepLimit, log: given["log"]) }
+default:
+    exitWithUsage()
+}
+
+// Ctrl+C and SIGTERM cancel the work; it ends, and then the AXe children stop before simphone exits.
+// A write to a closed pipe is an error, not a signal.
 for signal in [SIGINT, SIGTERM, SIGPIPE] {
     Darwin.signal(signal, SIG_IGN)
 }
-let stopSources = [SIGINT, SIGTERM].map { signal in
+let stopSources = [SIGINT, SIGTERM].map { [work] signal in
     let source = DispatchSource.makeSignalSource(signal: signal, queue: .main)
-    source.setEventHandler {
-        log("stopping")
-        AXe.stopAll()
-        exit(0)
-    }
+    source.setEventHandler { work.cancel() }
     source.resume()
     return source
 }
 
-let frames: FrameServer
-let board: BoardServer
-do {
-    let axe = try AXe.locate()
-    let simulator = try await SimulatorBoard(axe: axe, udid: udid, pasteboardSource: given["app-sim"])
-    let store = FrameStore()
-    let feed = FrameFeed(axe: axe, udid: udid, screen: simulator.screen, store: store)
-    frames = FrameServer(store: store, options: .init(auth: .token("simulator"), lanAddress: { nil })) { config in
-        do {
-            try feed.start(config)
-        } catch {
-            log("cannot restart the frame stream: \(error)")
-            AXe.stopAll()
-            exit(1)
-        }
-    }
-    try feed.start(frames.config)
-    try await frames.start()
-    board = BoardServer(board: simulator)
-    try await board.start()
-    let screen = simulator.screen
-    log("""
-        serving \(udid) (\(Int(screen.width)) x \(Int(screen.height)) pt): frames on http://127.0.0.1:\(FrameServer.defaultPort) \
-        (token "simulator"), board on 127.0.0.1:\(BoardServer.defaultPort)
-        """)
-} catch {
-    log("\(error)")
-    AXe.stopAll()
-    exit(1)
-}
-
-while true {
-    try? await Task.sleep(for: .seconds(3600))
-}
+let status = await work.value
+AXe.stopAll()
+exit(status)

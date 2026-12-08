@@ -13,9 +13,8 @@ let package = Package(
         .package(path: "../Packages/AgentKit"),
     ],
     targets: [
-        .target(name: "SimRig", dependencies: ["FrameKit"]),
-        .executableTarget(name: "simphone", dependencies: ["SimRig", "FrameKit"]),
-        // AgentKit only for the tests: the rig must parse every line that `ActionPlanner` writes.
+        .target(name: "SimRig", dependencies: ["FrameKit", "AgentKit"]),
+        .executableTarget(name: "simphone", dependencies: ["SimRig", "FrameKit", "AgentKit"]),
         .testTarget(name: "SimRigTests", dependencies: ["SimRig", "AgentKit"]),
     ],
     swiftLanguageModes: [.v6]

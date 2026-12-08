@@ -68,6 +68,52 @@ Typical times on an M-series Mac: `info` under 1 ms, `tap` and `home` 85 to 90 m
 140 ms, `longpress X Y 800` 0.9 s, a `drag` of 400 ms 0.7 s. AXe captures about 3 frames a second, so a frame shows a
 change 0.1 to 0.6 s after the reply.
 
+## Run the agent loop without the app
+
+`simphone run` runs the agent loop of AgentKit on one simulator, with no app and no second simulator. It is the fast
+check of a decider, a prompt or a model: no app build, no Settings to fill in, one line per step, and an exit status.
+
+```sh
+export HIDPHONE_JEV_KEY=<TypeSafe key>     # OPENROUTER_API_KEY already serves the default chat model
+make sim-run GOAL="Open Settings and show the About page"
+make sim-run GOAL="..." METHOD=model SIM_PHONE=<UDID>
+simphone run "<goal>" --udid <UDID> [--method <id>] [--steps N] [--log DIR]
+```
+
+```text
+simphone: running modelWithJev on DBDD710C-...: chat qwen/qwen3-vl-235b-a22b-instruct, jev jev-1.14.0
+1. Tap "the Settings app icon" (Open the Settings app to access the About page.) -> ok [decide 6.16 s, act 1.77 s]
+...
+5. Done -> The About page in Settings is now displayed, ... [decide 1.84 s, act 0.00 s]
+done: The About page in Settings is now displayed, ...
+```
+
+Each line holds the step, the action, the model's reason in parentheses, the result that the model sees next step, and
+the seconds the model took to decide and the simulator to act. The last line is `done: <summary>`, exit status 0, or
+`stopped: <why>`, exit status 1. `done` is the model's claim: look at the screen to know whether the goal was reached.
+A question of the model (`ask_user`) reads its answer from standard input; at the end of the input the run stops.
+`--log DIR` writes the run log of `RunRecorder` into DIR: `run.json`, `steps.jsonl` and the screenshot of each step.
+Ctrl+C cancels the run and stops the AXe processes.
+
+The models come from the environment. An unset variable keeps the default of the app's Settings.
+
+| Variable | Default |
+| --- | --- |
+| `HIDPHONE_CHAT_URL`, `HIDPHONE_CHAT_MODEL` | `https://openrouter.ai/api/v1`, `qwen/qwen3-vl-235b-a22b-instruct` |
+| `HIDPHONE_CHAT_KEY` | `OPENROUTER_API_KEY` |
+| `HIDPHONE_JEV_URL`, `HIDPHONE_JEV_MODEL` | `https://api.typesafe.ai/v1`, `jev-1.14.0` |
+| `HIDPHONE_JEV_KEY` | none: a method that needs Jev refuses to start without it |
+
+The phone of the run is `SimPhone`, the `Phone` adapter of the rig. Its frames come from a frame server on a free
+loopback port, so a run can go on next to `simphone serve` on another simulator. Its actions run on the same
+`SimulatorBoard` as the TCP board. After an action it waits until no new frame arrived for 0.6 s, at most 3 s; no new
+frame in 3 s gives the result `ok, but the screen did not change`. A text that `ActionPlanner` pastes goes straight
+to the driven simulator's pasteboard.
+
+Use the app instead when the check concerns the app's own code: `BoardPhone`, the board link (`BoardSession` and its
+ids, deadlines and retries), the Agent tab, the Settings and the Keychain. A run of `simphone run` passes through none
+of them.
+
 ## Use it in-process
 
 A program that drives the simulator without the app calls the same executor that the TCP board uses:

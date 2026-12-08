@@ -22,12 +22,15 @@ IOS_APP    := $(BUILD)/ios/Build/Products/Debug-iphoneos/HIDPhone.app
 # The booted simulator that `ios-sim-install` puts the app on (a UDID or a name from `xcrun simctl list devices`).
 IOS_SIM    ?= iPhone 17e
 IOS_SIM_APP := $(BUILD)/ios-sim/Build/Products/Debug-iphonesimulator/HIDPhone.app
-# The simulator that `sim-serve` makes look like the phone hardware (docs/simulator.md): not the one the app runs on.
+# The simulator that `sim-serve` makes look like the phone hardware and `sim-run` drives (docs/simulator.md): not the
+# one the app runs on.
 SIM_PHONE  ?= D5D9FC2A-7CD1-482B-8ADA-F3DC8C1B5E39
+# The control method of `sim-run`, e.g. `model`; empty: the app's default. `simphone` lists the methods.
+METHOD     ?=
 
 C_FILES := $(wildcard firmware/src/*.[ch] firmware/tests/host/*.[ch] firmware/tests/host/stubs/zephyr/*.h firmware/tests/host/stubs/zephyr/sys/*.h)
 
-.PHONY: help check test build build-rel format format-check flash clean ios-generate ios-provision ios-build ios-install ios-test ios-sim-build ios-sim-install sim-serve
+.PHONY: help check test build build-rel format format-check flash clean ios-generate ios-provision ios-build ios-install ios-test ios-sim-build ios-sim-install sim-serve sim-run
 
 help: ## List the targets
 	@awk -F':.*## ' '/^[a-z-]+:.*## /{printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -82,6 +85,9 @@ ios-sim-install: ios-sim-build ## Install the app on the booted simulator IOS_SI
 
 sim-serve: ## Run the simulator rig on SIM_PHONE: frames on :8765, board on :8766 (docs/simulator.md)
 	cd ios/Sim && $(XCODE) swift run simphone serve --udid '$(SIM_PHONE)' --app-sim '$(IOS_SIM)'
+
+sim-run: ## Run the agent loop on SIM_PHONE without the app: make sim-run GOAL="..." [METHOD=model] (docs/simulator.md)
+	cd ios/Sim && $(XCODE) swift run simphone run '$(GOAL)' --udid '$(SIM_PHONE)' $(if $(METHOD),--method '$(METHOD)')
 
 clean: ## Delete the build output
 	rm -rf $(BUILD)
