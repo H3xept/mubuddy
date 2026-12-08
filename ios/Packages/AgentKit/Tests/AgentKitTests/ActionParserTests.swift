@@ -66,6 +66,12 @@ struct ActionParserTests {
         #expect(try ActionParser.parse(#"{"action": "type", "text": "\#(text)"}"#).action == .type(text: text))
     }
 
+    /// A lone Return submits a field, and the plan method types text that ends in one: whitespace is text.
+    @Test(arguments: [(#"{"action": "type", "text": "\n"}"#, "\n"), (#"{"action": "type", "text": " "}"#, " ")])
+    func typesTextThatIsOnlyWhitespace(json: String, text: String) throws {
+        #expect(try ActionParser.parse(json).action == .type(text: text))
+    }
+
     @Test(arguments: [
         ("I will tap the Settings icon.", ActionParseError.noJSONObject),
         ("{action: tap, x: 5}", .invalidJSON),

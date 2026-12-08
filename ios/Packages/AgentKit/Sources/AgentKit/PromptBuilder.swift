@@ -38,17 +38,14 @@ public enum Pointing: Sendable {
 /// Builds the prompt for each step from the goal and the run history.
 public struct PromptBuilder: Sendable {
     public var pointing: Pointing
-    /// How many of the most recent steps the prompt lists.
-    public var historyLimit: Int
 
-    public init(pointing: Pointing = .coordinates, historyLimit: Int = 8) {
+    public init(pointing: Pointing = .coordinates) {
         self.pointing = pointing
-        self.historyLimit = historyLimit
     }
 
     public func build(goal: String, history: [HistoryEntry]) -> Prompt {
         Prompt(
             system: pointing == .coordinates ? PromptText.coordinatesSystem : PromptText.targetSystem,
-            user: PromptText.user(goal: goal, history: history, limit: historyLimit))
+            user: PromptText.user(goal: goal, history: history))
     }
 }

@@ -59,10 +59,15 @@ public struct JevLocator: Locator {
             throw ModelClientError.malformedResponse("no answer to the box or visible question")
         }
         guard visible >= minVisible else { return .notVisible(confidence: visible) }
-        // Fractions of the fitted image are fractions of the screenshot: fitting keeps the aspect ratio.
+        // Fractions of the fitted image are fractions of the screenshot: fitting keeps the aspect ratio. Jev is an
+        // outside model, so a box edge past the image is possible; the tap point stays on the screen.
         let e = box.edges
+        let c = ActionLimits.coordinate
+        func centre(_ low: Double, _ high: Double) -> Int {
+            min(max(Int(((low + high) * 500).rounded()), c.lowerBound), c.upperBound)
+        }
         return .found(
-            x: Int(((e[0] + e[2]) * 500).rounded()), y: Int(((e[1] + e[3]) * 500).rounded()),
+            x: centre(e[0], e[2]), y: centre(e[1], e[3]),
             grounding: Grounding(target: target, confidence: visible, box: e.map { Int(($0 * 1000).rounded()) }))
     }
 }

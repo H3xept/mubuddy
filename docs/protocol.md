@@ -224,7 +224,7 @@ Each step, the model returns one JSON object. Coordinates are integers from 0 to
 | `ask_user` | `question` | none; the run pauses |
 | `give_up` | `reason` | none; the run ends without the goal |
 
-Every object may also carry `reason`, a short string the run log stores; in `give_up` it is required and tells the user why. A model gives up when the goal cannot be done on the phone, or when several different attempts made no progress. The string fields `text`, `combo`, `name`, `summary`, `question`, `target`, and the `reason` of `give_up` must not be empty or blank. The parser ignores unknown fields.
+Every object may also carry `reason`, a short string the run log stores; in `give_up` it is required and tells the user why. A model gives up when the goal cannot be done on the phone, or when several different attempts made no progress. The string fields `combo`, `name`, `summary`, `question`, `target`, and the `reason` of `give_up` must not be empty or blank. `text` must not be empty, but it may be only whitespace: a `type` of `"\n"` presses Return, which submits a field. The parser ignores unknown fields.
 
 ```json
 {"action": "tap", "x": 512, "y": 88, "reason": "Open the Wi-Fi row"}

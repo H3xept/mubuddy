@@ -70,4 +70,39 @@ struct ChatDeciderTests {
             try await ChatDecider(client: client, locator: nil).decide(input)
         }
     }
+
+    /// A reasoning model once sent `content: null`; the next step would probably have worked.
+    @Test func anEmptyReplyIsASkip() async throws {
+        let client = ModelClient(
+            endpoint: Endpoint(baseURL: URL(string: "https://api.example.com/v1")!, model: "m"),
+            transport: FakeTransport(status: 200, body: #"{"choices": [{"message": {"content": null}}]}"#))
+        let decision = try await ChatDecider(client: client, locator: nil).decide(input)
+        guard case let .skip(entry) = decision else { Issue.record("expected a skip, got \(decision)"); return }
+        #expect(entry.result.contains("the assistant message has no text"))
+    }
+
+    @Test func aLocatorAnswerWithoutAPointIsASkip() async throws {
+        let reply = #"{"action": "tap", "target": "the Wi-Fi row"}"#
+        let locator = FakeLocator(error: .malformedResponse("no answer to the box or visible question"))
+        let decision = try await decider(reply: reply, locator: locator).decide(input)
+        guard case let .skip(entry) = decision else { Issue.record("expected a skip, got \(decision)"); return }
+        #expect(entry.action == reply)
+        #expect(entry.result.contains("no answer to the box or visible question"))
+    }
+
+    @Test func aLocatorThatCannotBeReachedEndsTheStepWithAnError() async {
+        let locator = FakeLocator(error: .network("offline"))
+        await #expect(throws: ModelClientError.network("offline")) {
+            try await decider(reply: #"{"action": "tap", "target": "the Wi-Fi row"}"#, locator: locator).decide(input)
+        }
+    }
+
+    @Test func targetModeChecksTheOtherFieldsBeforeItLocates() async throws {
+        let locator = FakeLocator(.found(x: 500, y: 300, grounding: wifi))
+        let reply = #"{"action": "longpress", "target": "the Wi-Fi row", "ms": 9000}"#
+        let decision = try await decider(reply: reply, locator: locator).decide(input)
+        guard case let .skip(entry) = decision else { Issue.record("expected a skip, got \(decision)"); return }
+        #expect(entry.result.hasPrefix("parse error"))
+        #expect(await locator.targets.isEmpty)
+    }
 }

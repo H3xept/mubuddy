@@ -46,7 +46,7 @@ extension HTTPTransport {
     /// timeout limits only the time between two bytes: a server that kept streaming held one request for 227 s.
     /// A transient failure (a timeout, a lost connection, HTTP 429, 502, 503 or 529) is sent again after each of
     /// `retryDelays`, so at most twice by default. A cancelled task gets no retry: its sleep throws.
-    /// Throws `ModelClientError`, or `CancellationError` when the task or the request is cancelled.
+    /// Throws `ModelClientError`, or `CancellationError` when the task is cancelled.
     func send(_ request: URLRequest, retryDelays: [Duration] = [.seconds(1), .seconds(2)]) async throws -> Data {
         var delays = retryDelays[...]
         while true {
@@ -76,17 +76,16 @@ extension HTTPTransport {
         let response: URLResponse
         do {
             (data, response) = try await self.data(for: request)
-        } catch let error as URLError {
+        } catch {
+            // A cancelled task makes URLSession throw `URLError(.cancelled)`. The same error without a cancelled
+            // task is a request that URLSession gave up on itself, and the user needs its text.
+            if Task.isCancelled { throw CancellationError() }
+            guard let error = error as? URLError else { throw Failure(.network(String(describing: error))) }
             switch error.code {
             case .timedOut: throw Failure(.timeout, transient: true)
-            case .cancelled: throw CancellationError()
             case .networkConnectionLost: throw Failure(.network(error.localizedDescription), transient: true)
             default: throw Failure(.network(error.localizedDescription))
             }
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch {
-            throw Failure(.network(String(describing: error)))
         }
         guard let http = response as? HTTPURLResponse else {
             throw Failure(.malformedResponse("not an HTTP response"))

@@ -9,12 +9,11 @@ struct ModelClientTests {
     let okBody = #"{"choices": [{"index": 0, "message": {"role": "assistant", "content": "{\"action\": \"home\"}"}}]}"#
 
     func client(
-        _ transport: FakeTransport, baseURL: String = "https://api.example.com/v1", apiKey: String = "sk-test",
-        requestJSONObject: Bool = false
+        _ transport: FakeTransport, baseURL: String = "https://api.example.com/v1", apiKey: String = "sk-test"
     ) -> ModelClient {
         ModelClient(
-            endpoint: Endpoint(baseURL: URL(string: baseURL)!, model: "gpt-test", apiKey: apiKey),
-            timeout: 42, requestJSONObject: requestJSONObject, transport: transport)
+            endpoint: Endpoint(baseURL: URL(string: baseURL)!, model: "gpt-test", apiKey: apiKey), timeout: 42,
+            transport: transport)
     }
 
     @Test func sendsChatCompletionRequest() async throws {
@@ -32,7 +31,6 @@ struct ModelClientTests {
 
         let body = request.jsonBody
         #expect(body["model"] as? String == "gpt-test")
-        #expect(body["response_format"] == nil)
         let messages = try #require(body["messages"] as? [[String: Any]])
         #expect(messages.count == 2)
         #expect(messages[0]["role"] as? String == "system")
@@ -59,13 +57,6 @@ struct ModelClientTests {
         #expect(await transport.requests.first?.value(forHTTPHeaderField: "Authorization") == nil)
     }
 
-    @Test func requestsJSONObjectWhenEnabled() async throws {
-        let transport = FakeTransport(status: 200, body: okBody)
-        _ = try await client(transport, requestJSONObject: true).complete(prompt: prompt, jpeg: jpeg)
-        let format = await transport.requests[0].jsonBody["response_format"] as? [String: Any]
-        #expect(format?["type"] as? String == "json_object")
-    }
-
     @Test func joinsContentParts() async throws {
         let body = #"{"choices": [{"message": {"content": [{"type": "text", "text": "{\"action\":"}, {"type": "text", "text": " \"home\"}"}]}}]}"#
         let text = try await client(FakeTransport(status: 200, body: body)).complete(prompt: prompt, jpeg: jpeg)
@@ -88,9 +79,12 @@ struct ModelClientTests {
         }
     }
 
-    @Test func mapsNetworkFailure() async {
+    /// URLSession cancels a request itself too, e.g. when its session is invalidated: without a cancelled task that is
+    /// a network error, which tells the user more than a cancellation.
+    @Test(arguments: [URLError.Code.notConnectedToInternet, .cancelled])
+    func mapsNetworkFailure(code: URLError.Code) async {
         let error = await #expect(throws: ModelClientError.self) {
-            try await client(FakeTransport(error: URLError(.notConnectedToInternet))).complete(prompt: prompt, jpeg: jpeg)
+            try await client(FakeTransport(error: URLError(code))).complete(prompt: prompt, jpeg: jpeg)
         }
         guard case .network = error else {
             Issue.record("expected .network, got \(String(describing: error))")
@@ -98,10 +92,14 @@ struct ModelClientTests {
         }
     }
 
-    @Test func passesCancellationThrough() async {
-        await #expect(throws: CancellationError.self) {
-            try await client(FakeTransport(error: URLError(.cancelled))).complete(prompt: prompt, jpeg: jpeg)
+    @Test func aCancelledTaskThrowsCancellation() async {
+        let client = client(FakeTransport(error: URLError(.cancelled)))
+        let (prompt, jpeg) = (prompt, jpeg)
+        let task = Task {
+            cancelCurrentTask()
+            return try await client.complete(prompt: prompt, jpeg: jpeg)
         }
+        await #expect(throws: CancellationError.self) { try await task.value }
     }
 
     @Test(arguments: [

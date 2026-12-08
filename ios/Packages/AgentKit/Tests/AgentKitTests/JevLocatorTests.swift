@@ -59,4 +59,36 @@ struct JevLocatorTests {
             try await locator(transport).locate("the Wi-Fi row", in: try makeScreenshot(width: 590, height: 1280))
         }
     }
+
+    /// Jev is an outside model: a box that reaches past the image must still give a point on the screen.
+    @Test func aBoxPastTheEdgeTapsOnTheScreen() async throws {
+        let body = """
+            {"answers": {
+              "box": {"type": "box", "box": {"left": -0.1, "top": 0.95, "right": 0.05, "bottom": 1.1}, "confidence": null},
+              "visible": {"type": "noul", "noul": 0.9}
+            }}
+            """
+        let location = try await locator(FakeTransport(status: 200, body: body))
+            .locate("the Back button", in: try makeScreenshot(width: 590, height: 1280))
+        #expect(location == .found(
+            x: 0, y: 1000, grounding: Grounding(target: "the Back button", confidence: 0.9, box: [-100, 950, 50, 1100])))
+    }
+}
+
+struct JevClientTests {
+    /// Jev leans toward the first option of a Choice, so the caller's order must reach it.
+    @Test func sendsTheOptionsOfAChoiceInTheirOrder() async throws {
+        let options = ["tap", "type", "scroll down", "scroll up", "home", "wait", "no way", "back", "zoom"]
+        let transport = FakeTransport(status: 200, body: #"{"answers": {"next": {"type": "choice", "choice": "tap"}}}"#)
+        let client = JevClient(endpoint: ModelRole.jev.defaultEndpoint, transport: transport)
+
+        let answers = try await client.ask(
+            state: [:], screen: nil, questions: ["next": .choice(instructions: "What next?", options: options)])
+
+        #expect(answers.choice("next") == "tap")
+        let body = String(decoding: try #require(await transport.requests.first?.httpBody), as: UTF8.self)
+        let positions = options.map { body.range(of: "\"\($0)\":null")?.lowerBound }
+        #expect(!positions.contains(nil))
+        #expect(positions.compactMap { $0 } == positions.compactMap { $0 }.sorted())
+    }
 }
