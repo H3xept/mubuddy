@@ -18,27 +18,37 @@ public enum AgentAction: Equatable, Sendable {
     case giveUp(reason: String)
 
     /// The `action` value in the JSON object.
-    public var name: String {
-        switch self {
-        case .tap: "tap"
-        case .longpress: "longpress"
-        case .drag: "drag"
-        case .swipe: "swipe"
-        case .type: "type"
-        case .key: "key"
-        case .home: "home"
-        case .openApp: "open_app"
-        case .wait: "wait"
-        case .done: "done"
-        case .askUser: "ask_user"
-        case .giveUp: "give_up"
-        }
-    }
+    public var name: String { kind.rawValue }
 
     /// Every `action` value the contract defines, in contract order.
-    public static let names = [
-        "tap", "longpress", "drag", "swipe", "type", "key", "home", "open_app", "wait", "done", "ask_user", "give_up",
-    ]
+    public static let names = Kind.allCases.map(\.rawValue)
+
+    /// An action without its fields. The raw values are the contract's `action` names, and `ActionParser` switches
+    /// over the cases, so a new action cannot get a name without a parser for it.
+    enum Kind: String, CaseIterable {
+        case tap, longpress, drag, swipe, type, key, home
+        case openApp = "open_app"
+        case wait, done
+        case askUser = "ask_user"
+        case giveUp = "give_up"
+    }
+
+    var kind: Kind {
+        switch self {
+        case .tap: .tap
+        case .longpress: .longpress
+        case .drag: .drag
+        case .swipe: .swipe
+        case .type: .type
+        case .key: .key
+        case .home: .home
+        case .openApp: .openApp
+        case .wait: .wait
+        case .done: .done
+        case .askUser: .askUser
+        case .giveUp: .giveUp
+        }
+    }
 }
 
 /// The direction of the finger in a `swipe`: `up` shows what is below.

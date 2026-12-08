@@ -135,22 +135,23 @@ public enum ActionParser {
         guard case let .string(name) = actionValue else {
             throw .wrongType(field: "action", expected: "a string", got: actionValue.kind)
         }
+        guard let kind = AgentAction.Kind(rawValue: name) else { throw .unknownAction(name) }
         let f = Fields(object: object, action: name)
         let action: AgentAction
-        switch name {
-        case "tap":
+        switch kind {
+        case .tap:
             action = .tap(x: try f.coordinate("x"), y: try f.coordinate("y"))
-        case "longpress":
+        case .longpress:
             action = .longpress(
                 x: try f.coordinate("x"), y: try f.coordinate("y"),
                 ms: try f.optionalInt("ms", in: ActionLimits.longpressMs)
                     ?? ActionLimits.longpressDefaultMs)
-        case "drag":
+        case .drag:
             action = .drag(
                 x1: try f.coordinate("x1"), y1: try f.coordinate("y1"),
                 x2: try f.coordinate("x2"), y2: try f.coordinate("y2"),
                 ms: try f.optionalInt("ms", in: ActionLimits.dragMs) ?? ActionLimits.dragDefaultMs)
-        case "swipe":
+        case .swipe:
             let direction = try f.string("direction")
             guard let swipe = SwipeDirection(rawValue: direction) else {
                 throw .outOfRange(
@@ -159,38 +160,29 @@ public enum ActionParser {
                     got: JSONValue.quote(direction))
             }
             action = .swipe(swipe)
-        case "type":
-            let text = try f.string("text")
-            guard ActionLimits.textLength.contains(text.count) else {
-                throw .outOfRange(
-                    field: "text",
-                    allowed: "\(ActionLimits.textLength.lowerBound) to "
-                        + "\(ActionLimits.textLength.upperBound) characters",
-                    got: "\(text.count) characters")
-            }
-            action = .type(text: text)
-        case "key":
+        case .type:
+            action = .type(text: try f.text("text"))
+        case .key:
             action = .key(combo: try f.combo())
-        case "home":
+        case .home:
             action = .home
-        case "open_app":
+        case .openApp:
             action = .openApp(name: try f.singleLine("name"))
-        case "wait":
+        case .wait:
             action = .wait(ms: try f.int("ms", in: ActionLimits.waitMs))
-        case "done":
+        case .done:
             action = .done(summary: try f.nonEmpty("summary"))
-        case "ask_user":
+        case .askUser:
             action = .askUser(question: try f.nonEmpty("question"))
-        case "give_up":
+        case .giveUp:
             // `reason` is the action's own field here, not the optional one.
             return AgentDecision(action: .giveUp(reason: try f.nonEmpty("reason")))
-        default:
-            throw .unknownAction(name)
         }
         return AgentDecision(action: action, reason: try f.optionalString("reason"))
     }
 
-    private struct Fields {
+    /// The checks of one object's fields; an error names `action`. `PlanReply` checks the plan's fields with them.
+    struct Fields {
         let object: [String: JSONValue]
         let action: String
 
@@ -234,6 +226,18 @@ public enum ActionParser {
                 throw .wrongType(field: field, expected: "a string", got: v.kind)
             }
             return s
+        }
+
+        /// Text to type, kept as it is: whitespace counts, because a lone "\n" presses Return to submit a field.
+        func text(_ field: String) throws(ActionParseError) -> String {
+            let text = try string(field)
+            let length = ActionLimits.textLength
+            guard length.contains(text.count) else {
+                throw .outOfRange(
+                    field: field, allowed: "\(length.lowerBound) to \(length.upperBound) characters",
+                    got: "\(text.count) characters")
+            }
+            return text
         }
 
         /// A string with surrounding whitespace removed that is not empty.

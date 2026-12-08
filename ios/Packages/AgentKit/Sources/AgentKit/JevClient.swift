@@ -2,23 +2,26 @@ import Foundation
 
 /// One typed question to Jev. Jev writes no text: it answers each question with a value.
 public enum JevQuestion: Sendable, Equatable {
-    /// One of `options`, with a confidence 0...1.
+    /// One of `options`. Jev gets them in this order and leans toward the first one.
     case choice(instructions: String, options: [String])
     /// A probability 0...1 that the answer is yes.
     case noul(instructions: String)
     /// A box on the image, as fractions of its sides.
     case box(instructions: String)
 
-    fileprivate var wire: [String: Any] {
+    fileprivate var wire: WireJSON {
         switch self {
         case let .choice(instructions, options):
             // An option name says enough, so it has no description (null).
-            let criteria = Dictionary(options.map { ($0, NSNull()) }, uniquingKeysWith: { first, _ in first })
-            return ["type": "choice", "instructions": instructions, "criteria": criteria]
+            var seen = Set<String>()
+            let criteria = options.filter { seen.insert($0).inserted }.map { ($0, WireJSON.null) }
+            return .object([
+                ("type", "choice"), ("instructions", .string(instructions)), ("criteria", .object(criteria)),
+            ])
         case let .noul(instructions):
-            return ["type": "noul", "instructions": instructions]
+            return .object([("type", "noul"), ("instructions", .string(instructions))])
         case let .box(instructions):
-            return ["type": "box", "instructions": instructions]
+            return .object([("type", "box"), ("instructions", .string(instructions))])
         }
     }
 }
@@ -27,11 +30,8 @@ public enum JevQuestion: Sendable, Equatable {
 public struct JevAnswers: Sendable {
     fileprivate let answers: [String: Answer]
 
-    public func choice(_ name: String) -> (option: String, confidence: Double)? {
-        guard let answer = answers[name], let option = answer.choice, let confidence = answer.confidence else {
-            return nil
-        }
-        return (option, confidence)
+    public func choice(_ name: String) -> String? {
+        answers[name]?.choice
     }
 
     public func noul(_ name: String) -> Double? {
@@ -52,6 +52,8 @@ public struct JevClient: Sendable {
     public let endpoint: Endpoint
     /// Request timeout in seconds.
     public var timeout: TimeInterval
+    /// Off for the settings screen's check, so that it takes at most one timeout.
+    var retries = true
     private let transport: any HTTPTransport
 
     public init(endpoint: Endpoint, timeout: TimeInterval = 30, transport: any HTTPTransport = URLSessionTransport()) {
@@ -64,24 +66,30 @@ public struct JevClient: Sendable {
     /// state key "screen" points at. Always sends `TypeSafe-Danger-Zone-Images: true`, which images and Box need.
     /// Jev takes an image of 280 to 1568 px per side and never resizes one.
     ///
-    /// Throws `ModelClientError`, or `CancellationError` when the task or request is cancelled.
+    /// Throws `ModelClientError`, or `CancellationError` when the task is cancelled.
     /// Retries a transient failure, as `HTTPTransport.send` describes.
     public func ask(state: [String: String], screen: Screenshot?, questions: [String: JevQuestion]) async throws
         -> JevAnswers
     {
         var request = endpoint.jsonPost(path: "systemone", timeout: timeout)
         request.setValue("true", forHTTPHeaderField: "TypeSafe-Danger-Zone-Images")
-        var stateObject: [String: Any] = state
-        var body: [String: Any] = ["model": endpoint.model, "questions": questions.mapValues(\.wire)]
+        var state = state
+        var body: [(String, WireJSON)] = [
+            ("model", .string(endpoint.model)),
+            ("questions", .object(questions.sorted { $0.key < $1.key }.map { ($0.key, $0.value.wire) })),
+        ]
         if let screen {
             // The API replaces this placeholder, wherever it appears in a state string, with the asset.
             let ref = UUID().uuidString
-            stateObject["screen"] = ref
-            body["assets"] = [ref: ["type": "image", "format": "jpg", "data_base64": screen.jpeg.base64EncodedString()]]
+            state["screen"] = ref
+            let asset: WireJSON = .object([
+                ("type", "image"), ("format", "jpg"), ("data_base64", .string(screen.jpeg.base64EncodedString())),
+            ])
+            body.append(("assets", .object([(ref, asset)])))
         }
-        body["state"] = stateObject
-        request.httpBody = try JSONSerialization.data(withJSONObject: body, options: .withoutEscapingSlashes)
-        let data = try await transport.send(request)
+        body.append(("state", .object(state.sorted { $0.key < $1.key }.map { ($0.key, .string($0.value)) })))
+        request.httpBody = Data(WireJSON.object(body).text.utf8)
+        let data = try await retries ? transport.send(request) : transport.send(request, retryDelays: [])
         do {
             return JevAnswers(answers: try JSONDecoder().decode(Response.self, from: data).answers)
         } catch {
@@ -91,6 +99,32 @@ public struct JevClient: Sendable {
 }
 
 // MARK: Wire types
+
+/// The JSON of a request body. An object keeps the order of its keys, which `JSONSerialization` does not: the order
+/// of a Choice's options reaches Jev as it was given.
+private enum WireJSON: ExpressibleByStringLiteral {
+    case null
+    case string(String)
+    case object([(String, WireJSON)])
+
+    init(stringLiteral value: String) {
+        self = .string(value)
+    }
+
+    var text: String {
+        switch self {
+        case .null: "null"
+        case let .string(s): Self.quoted(s)
+        case let .object(pairs): "{" + pairs.map { Self.quoted($0) + ":" + $1.text }.joined(separator: ",") + "}"
+        }
+    }
+
+    /// `s` as a JSON string. A string fragment always serializes.
+    private static func quoted(_ s: String) -> String {
+        let data = try! JSONSerialization.data(withJSONObject: s, options: [.fragmentsAllowed, .withoutEscapingSlashes])
+        return String(decoding: data, as: UTF8.self)
+    }
+}
 
 private struct Response: Decodable {
     let answers: [String: Answer]

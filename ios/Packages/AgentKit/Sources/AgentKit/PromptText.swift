@@ -157,10 +157,7 @@ enum PromptText {
         search. The subgoal before it taps the text field; its done_when names the field, not the keyboard.
           app: only for a subgoal that opens an app: the app's name.
         Example, for the goal "Turn on Dark Mode" on the home screen:
-        {"subgoals": [{"goal": "Open the Settings app", "done_when": "The title at the top of the screen is \
-        Settings", "app": "Settings"}, {"goal": "Open the Display & Brightness page", "done_when": "The title \
-        at the top of the screen is Display & Brightness"}, {"goal": "Tap Dark", "done_when": "Dark is \
-        selected under Appearance"}]}
+        \(planExample)
 
         Reply {"question": TEXT} instead of a plan when the goal needs information only the user has or \
         is unclear. The user's answer comes back as a step result, and then you write the plan.
@@ -187,20 +184,32 @@ enum PromptText {
         - \(ownApp)
         """
 
+    /// The example plan of `planSystem`. It parses as a `PlanReply`, so the prompt teaches the shape the parser takes.
+    static let planExample = """
+        {"subgoals": [{"goal": "Open the Settings app", "done_when": "The title at the top of the screen is \
+        Settings", "app": "Settings"}, {"goal": "Open the Display & Brightness page", "done_when": "The title \
+        at the top of the screen is Display & Brightness"}, {"goal": "Tap Dark", "done_when": "Dark is \
+        selected under Appearance"}]}
+        """
+
     /// What the chat model replies when a plan ended: the end of `PlanDecider`'s note.
     static let planEnded = """
         Reply {"done": SUMMARY} when the screen shows the whole goal reached; else write a new plan from the \
         screen now, or give up.
         """
 
+    /// How many of the most recent steps a prompt lists.
+    static let historyLimit = 8
+
     /// Longest history action text, in characters. Longer text (e.g. a raw reply that failed
     /// to parse) is cut and ends in "...".
     static let maxHistoryActionLength = 300
 
-    /// `note`, when given, goes on its own line before the last one, e.g. why the plan must change.
-    static func user(goal: String, history: [HistoryEntry], limit: Int, note: String? = nil) -> String {
+    /// The goal, the last `historyLimit` steps, and the request for one JSON object. `note`, when given, goes on its
+    /// own line before the last one, e.g. why the plan must change.
+    static func user(goal: String, history: [HistoryEntry], note: String? = nil) -> String {
         var lines = ["Goal: \(goal)", ""]
-        let shown = history.suffix(max(limit, 0))
+        let shown = history.suffix(historyLimit)
         if shown.isEmpty {
             lines.append("Steps so far: none. This is the first step.")
         } else {

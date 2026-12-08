@@ -62,9 +62,9 @@ public enum RunEnd: Sendable, Equatable {
 /// The one agent loop: screenshot, decide, act, remember, until the goal is reached or a stop rule ends the run.
 /// It never retries an action; the HTTP clients retry their own transient failures.
 public struct AgentLoop: Sendable {
-    /// How many steps a run may take, skips included. At least 1.
+    /// How many steps a run may take, skips included. A value below 1 counts as 1.
     public var stepLimit: Int
-    /// How many skips in a row, or identical unchanged actions in a row, end the run as stuck.
+    /// How many skips in a row, or identical actions in a row that changed nothing, end the run as stuck.
     static let stuckCount = 3
 
     private let phone: any Phone
@@ -82,7 +82,8 @@ public struct AgentLoop: Sendable {
     ///   action goes to the phone. An action that went to the phone is always emitted as a step, also when the phone
     ///   threw or the task was cancelled while it ran (result `unknown: ...`); then the run ends.
     /// - The run is stuck after 3 skips in a row, or after 3 identical actions in a row that each left the screen
-    ///   unchanged (`wait` does not count).
+    ///   unchanged or failed (`wait` does not count). Identical means the same action without its `reason`, and the
+    ///   same target for a located tap: a locator can place one target a few units apart.
     /// - A cancelled task ends the run as `.cancelled`, and no action follows: the loop checks before each step,
     ///   after each await, and first after any throw. Otherwise an error of the phone ends it as `.phone`, and an
     ///   error of the decider as `.model`.
@@ -96,7 +97,7 @@ public struct AgentLoop: Sendable {
         var skips = 0
         var unchanged = UnchangedStreak()
         do throws(Stop) {
-            for index in 1...stepLimit {
+            for index in 1...max(stepLimit, 1) {
                 try checkCancellation()
                 let screen = try await attempt(StopReason.phone) { try await phone.screenshot() }
                 await onEvent(.deciding(step: index, screen: screen))
@@ -136,7 +137,7 @@ public struct AgentLoop: Sendable {
                         do {
                             let outcome = try await phone.perform(chosen.action)
                             result = outcome.text
-                            unchanged.add(chosen.action, outcome)
+                            unchanged.add(chosen, outcome)
                         } catch {
                             result = ActionResult.unknown(Task.isCancelled ? "the run was stopped" : "\(error)").text
                             end = .stopped(.phone(String(describing: error)))
@@ -154,10 +155,10 @@ public struct AgentLoop: Sendable {
                     throw Stop(.stuck("\(skips) steps in a row gave no action. The last one: \(result)"))
                 }
                 if unchanged.count == Self.stuckCount {
-                    throw Stop(.stuck("the same action left the screen unchanged \(unchanged.count) times"))
+                    throw Stop(.stuck("the same action changed nothing \(unchanged.count) times"))
                 }
             }
-            return .stopped(.stepLimit(stepLimit))
+            return .stopped(.stepLimit(max(stepLimit, 1)))
         } catch {
             return .stopped(error.reason)
         }
@@ -192,15 +193,22 @@ private struct Stop: Error {
     }
 }
 
-/// The identical actions in a row that each left the screen unchanged. A `wait` on a still screen is normal, so it
-/// neither counts nor breaks the row.
+/// The identical actions in a row that each changed nothing: the screen stayed as it was, or the phone refused the
+/// action. An action compares as the history shows it, without its `reason`, so a located tap compares by its
+/// target. A `wait` on a still screen is normal, so it neither counts nor breaks the row.
 private struct UnchangedStreak {
-    private var action: AgentAction?
+    private var action: String?
     private(set) var count = 0
 
-    mutating func add(_ action: AgentAction, _ outcome: ActionResult) {
-        if case .wait = action { return }
-        count = outcome != .unchanged ? 0 : action == self.action ? count + 1 : 1
+    mutating func add(_ decision: AgentDecision, _ outcome: ActionResult) {
+        if case .wait = decision.action { return }
+        var bare = decision
+        bare.reason = nil
+        let action = bare.jsonText
+        switch outcome {
+        case .unchanged, .failed: count = action == self.action ? count + 1 : 1
+        case .ok, .unknown: count = 0
+        }
         self.action = action
     }
 }

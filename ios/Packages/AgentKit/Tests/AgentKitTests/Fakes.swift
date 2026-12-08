@@ -111,18 +111,22 @@ actor FakeDecider: Decider {
     }
 }
 
-/// A locator with one fixed answer that records each target.
+/// A locator with one fixed answer, or one error, that records each target.
 actor FakeLocator: Locator {
-    private let location: Location
+    private let answer: Result<Location, ModelClientError>
     private(set) var targets: [String] = []
 
     init(_ location: Location) {
-        self.location = location
+        answer = .success(location)
     }
 
-    func locate(_ target: String, in screen: Screenshot) -> Location {
+    init(error: ModelClientError) {
+        answer = .failure(error)
+    }
+
+    func locate(_ target: String, in screen: Screenshot) throws -> Location {
         targets.append(target)
-        return location
+        return try answer.get()
     }
 }
 

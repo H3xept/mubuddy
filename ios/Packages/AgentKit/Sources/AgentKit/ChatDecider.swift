@@ -16,13 +16,24 @@ public struct ChatDecider: Decider {
         prompts = PromptBuilder(pointing: locator == nil ? .coordinates : .target)
     }
 
+    /// A reply that does not parse, a target that is not visible, and an answer of the chat model or the locator that
+    /// holds nothing usable (`ModelClientError.malformedResponse`) are skips. Any other error of either throws.
     public func decide(_ input: StepInput) async throws -> StepDecision {
         let prompt = prompts.build(goal: input.goal, history: input.history)
-        let reply = try await client.complete(prompt: prompt, jpeg: input.screen.jpeg)
+        let reply: String
+        do {
+            reply = try await client.complete(prompt: prompt, jpeg: input.screen.jpeg)
+        } catch let ModelClientError.malformedResponse(why) {
+            return .skip(HistoryEntry(action: "no reply", result: "no usable answer from the chat model: \(why)"))
+        }
         do {
             var object = try ActionParser.firstJSONObject(in: reply)
             var grounding: Grounding?
             if let locator, let target = try ActionParser.target(in: object) {
+                // Every other field is checked before the locator spends a request on the target.
+                object["x"] = .number(0)
+                object["y"] = .number(0)
+                _ = try ActionParser.decision(from: object)
                 switch try await locator.locate(target, in: input.screen) {
                 case .notVisible:
                     return .skip(HistoryEntry(action: reply, result: "the target is not on the screen: \(target)"))
@@ -37,6 +48,8 @@ public struct ChatDecider: Decider {
             return .act(decision)
         } catch let error as ActionParseError {
             return .skip(HistoryEntry(action: reply, result: "parse error: \(error.message)"))
+        } catch let ModelClientError.malformedResponse(why) {
+            return .skip(HistoryEntry(action: reply, result: "no usable answer from the locator: \(why)"))
         }
     }
 }

@@ -213,4 +213,52 @@ struct PlanDeciderTests {
 
         #expect(await chat.requests.count == 2)
     }
+
+    @Test func anEmptyPlanReplyIsASkip() async throws {
+        let (decider, _, jev) = decider(plans: [""], answers: [jevBody(done: 0.1)])
+        let decision = try await decider.decide(input)
+        guard case let .skip(entry) = decision else { Issue.record("expected a skip, got \(decision)"); return }
+        #expect(entry.result.contains("the assistant message has no text"))
+        #expect(await jev.requests.isEmpty)
+    }
+
+    @Test func aJevAnswerWithAMissingFieldIsASkipAndThePlanStays() async throws {
+        let (decider, chat, _) = decider(plans: [Self.twoSubgoals], answers: [#"{"answers": {}}"#, jevBody(done: 0.1)])
+
+        let first = try await decider.decide(input)
+        let second = try await decider.decide(input)
+
+        guard case let .skip(entry) = first else { Issue.record("expected a skip, got \(first)"); return }
+        #expect(entry.action == #"subgoal 1 of 2, "Open the General page""#)
+        #expect(entry.result.contains("no answer to the done or operation question"))
+        #expect(second == .act(AgentDecision(action: scrollDown, reason: #"subgoal 1 of 2, "Open the General page""#)))
+        #expect(await chat.requests.count == 1)
+    }
+
+    @Test func aJevServerErrorEndsTheStepWithAnError() async {
+        let chat = FakeTransport(status: 200, body: chatBody(Self.twoSubgoals))
+        let jev = FakeTransport(status: 401, body: "bad key")
+        let decider = PlanDecider(
+            client: ModelClient(endpoint: ModelRole.chat.defaultEndpoint, transport: chat),
+            jev: JevClient(endpoint: ModelRole.jev.defaultEndpoint, transport: jev))
+        await #expect(throws: ModelClientError.http(status: 401, message: "bad key")) {
+            try await decider.decide(input)
+        }
+    }
+
+    /// The prompt teaches the shape that the parser takes.
+    @Test func thePlanPromptsExampleIsAPlan() throws {
+        guard case let .plan(subgoals) = try PlanReply(parsing: PromptText.planExample) else {
+            Issue.record("the example is no plan")
+            return
+        }
+        #expect(!subgoals.isEmpty)
+    }
+
+    /// A text of only Return submits the field that the subgoal before it tapped.
+    @Test func aPlanKeepsATextOfOnlyAReturn() throws {
+        let reply = #"{"subgoals": [{"goal": "Submit the search", "done_when": "Results are shown", "text": "\n"}]}"#
+        #expect(try PlanReply(parsing: reply)
+            == .plan([Subgoal(goal: "Submit the search", doneWhen: "Results are shown", text: "\n", app: nil)]))
+    }
 }

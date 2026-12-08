@@ -13,10 +13,13 @@ import Foundation
 /// replies that the goal is reached, or writes a new plan, or gives up. It, not Jev, judges the goal: for "add a
 /// reminder called Buy bread" Jev saw the goal done on a list that held "Buy milk", and not done after it was. A
 /// run has at most `1 + maxReplans` plans: the decider gives up when the chat model writes one more.
+///
+/// An answer of either model that holds nothing usable (`ModelClientError.malformedResponse`) is a skip.
+/// The decider holds a `JevLocator` rather than any `Locator`, because it adds its own questions to the request that
+/// locates the element.
 public actor PlanDecider: Decider {
     public let client: ModelClient
     private let locator: JevLocator
-    private let prompts = PromptBuilder()
     /// The subgoals of the current plan; empty before the first plan and after a reply that was no plan.
     private(set) var plan: [Subgoal] = []
     private var index = 0
@@ -39,6 +42,18 @@ public actor PlanDecider: Decider {
     }
 
     public func decide(_ input: StepInput) async throws -> StepDecision {
+        do {
+            return try await step(input)
+        } catch let ModelClientError.malformedResponse(why) {
+            // `writePlan` empties the plan before it asks the chat model: an empty plan means the chat model answered.
+            if plan.isEmpty {
+                return .skip(HistoryEntry(action: "no reply", result: "no usable answer from the chat model: \(why)"))
+            }
+            return .skip(HistoryEntry(action: label, result: "no usable answer from Jev: \(why)"))
+        }
+    }
+
+    private func step(_ input: StepInput) async throws -> StepDecision {
         var ended: String?
         if !plan.isEmpty {
             switch try await follow(input) {
@@ -80,7 +95,7 @@ public actor PlanDecider: Decider {
         let note = ended.map { "The plan ended at \($0). \(PromptText.planEnded)" }
         let prompt = Prompt(
             system: PromptText.planSystem,
-            user: PromptText.user(goal: input.goal, history: input.history, limit: prompts.historyLimit, note: note))
+            user: PromptText.user(goal: input.goal, history: input.history, note: note))
         let reply = try await client.complete(prompt: prompt, jpeg: input.screen.jpeg)
         let action: AgentAction
         do {
@@ -113,7 +128,7 @@ public actor PlanDecider: Decider {
             let answers = try await locator.ask(
                 subgoal.goal, in: input.screen, with: PlanOperation.questions(operations), state: state)
             guard let done = answers.noul("done"), let choice = answers.choice("operation"),
-                let chosen = operations.first(where: { $0.option == choice.option })
+                let chosen = operations.first(where: { $0.option == choice })
             else { throw ModelClientError.malformedResponse("no answer to the done or operation question") }
 
             if done >= Self.minDone {
@@ -222,8 +237,8 @@ enum PlanReply: Equatable {
         let message: String
     }
 
-    /// Takes the first JSON object of `reply` as `ActionParser` does, so a code fence or prose around it works.
-    /// An empty `text` or `app` counts as absent, as models fill every field of the example.
+    /// Takes the first JSON object of `reply` as `ActionParser` does, so a code fence or prose around it works, and
+    /// checks each field with `ActionParser`'s rules: `text` as the text of `type`, `app` as the name of `open_app`.
     init(parsing reply: String) throws(Error) {
         let object: [String: JSONValue]
         do {
@@ -232,15 +247,15 @@ enum PlanReply: Equatable {
             throw Error(message: #"no JSON object; reply {"subgoals": [...]}, {"done": "..."}, {"question": "..."} "#
                 + #"or {"give_up": "..."}"#)
         }
-        if let summary = try Self.string("done", in: object) {
+        if let summary = try Self.field("done", in: object) {
             self = .done(summary)
             return
         }
-        if let question = try Self.string("question", in: object) {
+        if let question = try Self.field("question", in: object) {
             self = .question(question)
             return
         }
-        if let reason = try Self.string("give_up", in: object) {
+        if let reason = try Self.field("give_up", in: object) {
             self = .giveUp(reason)
             return
         }
@@ -249,32 +264,32 @@ enum PlanReply: Equatable {
         }
         var subgoals: [Subgoal] = []
         for (number, item) in zip(1..., items) {
-            guard case let .object(fields) = item, let goal = try Self.string("goal", in: fields),
-                let doneWhen = try Self.string("done_when", in: fields)
+            let context = "subgoal \(number): "
+            guard case let .object(fields) = item, let goal = try Self.field("goal", in: fields, context: context),
+                let doneWhen = try Self.field("done_when", in: fields, context: context)
             else { throw Error(message: #"subgoal \#(number) needs "goal" and "done_when""#) }
-            let text = try Self.string("text", in: fields, trimming: false)
-            if let text, !ActionLimits.textLength.contains(text.count) {
-                throw Error(message: "the text of subgoal \(number) is longer than \(ActionLimits.textLength.upperBound)")
-            }
-            let app = try Self.string("app", in: fields)
-            if let app, app.contains(where: \.isNewline) {
-                throw Error(message: "the app of subgoal \(number) must be one line")
-            }
+            let text = try Self.field("text", in: fields, context: context, ActionParser.Fields.text)
+            let app = try Self.field("app", in: fields, context: context, ActionParser.Fields.singleLine)
             subgoals.append(Subgoal(goal: goal, doneWhen: doneWhen, text: text, app: app))
         }
         self = .plan(subgoals)
     }
 
-    /// The string at `key`; nil when it is absent, null or blank.
-    private static func string(_ key: String, in object: [String: JSONValue], trimming: Bool = true) throws(Error)
-        -> String?
-    {
+    /// The field `key` of `object` as `check` returns it; by default a non-empty string without surrounding
+    /// whitespace. Nil when the field is absent, null or empty: models fill every field of the example. A field that
+    /// fails its check is an error whose message starts with `context`.
+    private static func field(
+        _ key: String, in object: [String: JSONValue], context: String = "",
+        _ check: (ActionParser.Fields) -> (String) throws(ActionParseError) -> String = ActionParser.Fields.nonEmpty
+    ) throws(Error) -> String? {
         switch object[key] {
-        case nil, .null?: return nil
-        case let .string(s)?:
-            let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.isEmpty ? nil : trimming ? trimmed : s
-        case let value?: throw Error(message: "\"\(key)\" must be a string, got \(value.kind)")
+        case nil, .null?, .string("")?: return nil
+        default: break
+        }
+        do {
+            return try check(ActionParser.Fields(object: object, action: "plan"))(key)
+        } catch {
+            throw Error(message: context + error.message)
         }
     }
 }

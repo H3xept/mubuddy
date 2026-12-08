@@ -30,6 +30,35 @@ public struct Endpoint: Equatable, Sendable, Codable {
         }
         return request
     }
+
+    /// False for a server on a loopback address (`localhost`, 127.0.0.0/8, `::1`), at a `.local` name, or at a
+    /// private IPv4 address (10/8, 172.16/12, 192.168/16): a server on the user's own network usually takes no key.
+    /// True for every other host, e.g. the OpenRouter default, which refuses a request without one.
+    public var needsKey: Bool {
+        guard let host = baseURL.host()?.lowercased() else { return true }
+        if host == "localhost" || host == "::1" || host.hasSuffix(".local") { return false }
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false).compactMap { UInt8($0) }
+        guard parts.count == 4 else { return true }
+        switch (parts[0], parts[1]) {
+        case (127, _), (10, _), (172, 16...31), (192, 168): return false
+        default: return true
+        }
+    }
+}
+
+// The key never shows in a description, a debug description, or a dump: a log line must not leak it.
+extension Endpoint: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    private var shownKey: String { apiKey.isEmpty ? "none" : "<redacted>" }
+
+    public var description: String {
+        "Endpoint(baseURL: \(baseURL.absoluteString), model: \(model), apiKey: \(shownKey))"
+    }
+
+    public var debugDescription: String { description }
+
+    public var customMirror: Mirror {
+        Mirror(self, children: ["baseURL": baseURL, "model": model, "apiKey": shownKey])
+    }
 }
 
 /// A job that a model does for the agent. Each role has one endpoint in `ModelSettings`.
@@ -63,9 +92,6 @@ public enum ModelRole: String, CaseIterable, Codable, Sendable, Identifiable {
         case .jev: Endpoint(baseURL: URL(string: "https://api.typesafe.ai/v1")!, model: "jev-1.14.0")
         }
     }
-
-    /// False for a role that a local server can fill without a key.
-    public var needsKey: Bool { self == .jev }
 }
 
 /// The endpoint of each role. A role that was never set has its default endpoint.
@@ -81,11 +107,11 @@ public struct ModelSettings: Equatable, Sendable {
         set { endpoints[role] = newValue }
     }
 
-    /// The roles that `method` needs and that cannot work yet: no model name, or no key where the role needs one.
+    /// The roles that `method` needs and that cannot work yet: no model name, or no key where the endpoint needs one.
     public func missing(for method: ControlMethod) -> [ModelRole] {
         method.needs.filter { role in
             let endpoint = self[role]
-            return endpoint.model.isEmpty || (role.needsKey && endpoint.apiKey.isEmpty)
+            return endpoint.model.isEmpty || (endpoint.needsKey && endpoint.apiKey.isEmpty)
         }
     }
 }

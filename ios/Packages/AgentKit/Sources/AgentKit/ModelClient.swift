@@ -6,28 +6,25 @@ public struct ModelClient: Sendable {
     public let endpoint: Endpoint
     /// Request timeout in seconds.
     public var timeout: TimeInterval
-    /// Adds `"response_format": {"type": "json_object"}` to the body. Off by default,
-    /// because not every OpenAI-compatible server accepts it.
-    public var requestJSONObject: Bool
+    /// Off for the settings screen's check, so that it takes at most one timeout.
+    var retries = true
     private let transport: any HTTPTransport
 
-    public init(
-        endpoint: Endpoint, timeout: TimeInterval = 60, requestJSONObject: Bool = false,
-        transport: any HTTPTransport = URLSessionTransport()
-    ) {
+    public init(endpoint: Endpoint, timeout: TimeInterval = 60, transport: any HTTPTransport = URLSessionTransport()) {
         self.endpoint = endpoint
         self.timeout = timeout
-        self.requestJSONObject = requestJSONObject
         self.transport = transport
     }
 
     /// Posts `prompt.system` as the system message and `prompt.user` plus the JPEG as a
     /// `data:image/jpeg;base64,...` image in the user message. Returns the assistant text.
     ///
-    /// Throws `ModelClientError`, or `CancellationError` when the task or request is cancelled.
+    /// Throws `ModelClientError`, or `CancellationError` when the task is cancelled.
     /// Retries a transient failure, as `HTTPTransport.send` describes.
     public func complete(prompt: Prompt, jpeg: Data) async throws -> String {
-        try Self.assistantText(in: await transport.send(makeRequest(prompt: prompt, jpeg: jpeg)))
+        let request = try makeRequest(prompt: prompt, jpeg: jpeg)
+        let data = try await retries ? transport.send(request) : transport.send(request, retryDelays: [])
+        return try Self.assistantText(in: data)
     }
 
     func makeRequest(prompt: Prompt, jpeg: Data) throws -> URLRequest {
@@ -42,8 +39,7 @@ public struct ModelClient: Sendable {
                         .text(prompt.user),
                         .image(url: "data:image/jpeg;base64," + jpeg.base64EncodedString()),
                     ])),
-            ],
-            responseFormat: requestJSONObject ? .init(type: "json_object") : nil)
+            ])
         let encoder = JSONEncoder()
         encoder.outputFormatting = .withoutEscapingSlashes
         request.httpBody = try encoder.encode(body)
@@ -112,18 +108,8 @@ private struct ChatRequest: Encodable {
         }
     }
 
-    struct ResponseFormat: Encodable {
-        let type: String
-    }
-
     let model: String
     let messages: [Message]
-    let responseFormat: ResponseFormat?
-
-    private enum CodingKeys: String, CodingKey {
-        case model, messages
-        case responseFormat = "response_format"
-    }
 }
 
 private struct ChatResponse: Decodable {

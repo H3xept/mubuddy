@@ -58,11 +58,11 @@ Each step takes a screenshot, emits `.deciding`, asks the decider, acts, appends
 | Any other action | `Phone.perform`. The step result is `ActionResult.text`. When the phone throws, or the task is cancelled while it acts, the step is still emitted, with the result `unknown: ...`. |
 | `.skip` from the decider | Its entry goes into the history, so the next step sees why. |
 | 3 skips in a row | `.stuck` |
-| 3 identical actions in a row that each left the screen unchanged | `.stuck`. A `wait` neither counts nor breaks the row. |
-| `stepLimit` steps | `.stepLimit` |
+| 3 actions in a row that are the same but for their `reason`, each of which left the screen unchanged or failed | `.stuck`. A `wait` neither counts nor breaks the row. A located tap compares by its target, not its point. |
+| `stepLimit` steps, at least 1 | `.stepLimit` |
 | The task is cancelled | `.cancelled`. The loop checks before each step, after each await, and first after any throw, because URLSession throws `URLError(.cancelled)`. |
 | The phone throws | `.phone(text)`, after the step of the action |
-| The decider throws | `.model(text)`: the server cannot be reached, or it refuses the key. A bad reply is a `.skip`, not an error. |
+| The decider throws | `.model(text)`: the server cannot be reached, or it refuses the key. A bad reply is a `.skip`, not an error: one that does not parse, and an answer that holds nothing usable (an empty text, a Jev answer without a field), whose result reads `no usable answer from ...`. |
 
 The loop never retries an action. `HTTPTransport.send` gives each attempt the client's timeout in total (60 s chat,
 30 s Jev) and then throws `.timeout`: `URLRequest.timeoutInterval` alone limits only the time between two bytes, and a
@@ -79,20 +79,24 @@ share every paragraph except the one on pointing, the fields of `tap` and `longp
   `"x": [336, 599]` and pixel values, so the prompt shows a complete `tap` and `drag`, and the parse error for a bad
   coordinate (`badCoordinate`) shows the right shape for its action.
 - With a locator, method `modelWithJev`: the model gives `"target": "the Wi-Fi row"`. A reply with `x` or `y` is a
-  parse error, so a model that sends coordinates cannot get past Jev. The decider locates the target, writes the point
-  into the reply's JSON object, and then parses it with the same `ActionParser` as the other mode. A target that is not
-  visible is a skip with the result `the target is not on the screen: <target>`. `drag` keeps its coordinates. To
-  scroll, both prompts teach `swipe`, which needs no point at all.
+  parse error, so a model that sends coordinates cannot get past Jev. The decider checks the other fields first, so a
+  bad reply spends no Jev request, then locates the target, writes the point into the reply's JSON object, and parses
+  it with the same `ActionParser` as the other mode. A target that is not visible is a skip with the result `the
+  target is not on the screen: <target>`. `drag` keeps its coordinates. To scroll, both prompts teach `swipe`, which
+  needs no point at all.
 
 `JevLocator` sends one request with a Box question and a Noul `visible` question, on the screenshot fitted to 1024 px
-at JPEG quality 0.6. Below `visible` 0.7 it answers `.notVisible`; otherwise the tap point is the centre of the box.
-These values are the verdict of `docs/spike-agent-loop.md`. The decision keeps the answer as its `Grounding` (the
-target, the `visible` score, the box), and the history shows the target, not the point.
+at JPEG quality 0.6. Below `visible` 0.7 it answers `.notVisible`; otherwise the tap point is the centre of the box,
+clamped to 0 to 1000, because Jev's box can reach past the image. These values are the verdict of
+`docs/spike-agent-loop.md`. The decision keeps the answer as its `Grounding` (the target, the `visible` score, the
+box), and the history shows the target, not the point.
 
 ## Plan
 
 `PlanDecider(client:jev:)`, method `jevWithPlan`, is experimental. The chat model takes 4 to 10 s a step and Jev
-0.4 s but writes no text, so the chat model writes a plan and Jev follows it, one request a step.
+0.4 s but writes no text, so the chat model writes a plan and Jev follows it, one request a step. `PlanDecider` holds
+a `JevLocator` itself, because it adds its own questions to the same Jev request; another `Locator` cannot serve the
+plan method.
 
 - The plan: the chat model gets the first screenshot and the `planSystem` prompt, and replies
   `{"subgoals": [{"goal", "done_when", "text"?, "app"?}]}`, one subgoal per page, `done_when` naming what the page
@@ -121,9 +125,10 @@ that opens on another page than its first one: 3 waits, then a new plan); Jev ca
 - `ActionPlanner.steps(for:)`: returns `PlanStep`s. Coordinates map with `round(v * 32767 / 1000)`. Text with only printable ASCII, tab, and newline goes out as `type` chunks of at most 200 bytes, `\n` as `key return`, and each leading space of a chunk as `key space`. Any other text becomes `.paste(text)` followed by `.command("key cmd+v")`. `swipe` is the drag of `ActionPlanner.drag(for:)`: 500 of 1000 across the centre of the screen in 400 ms, about a page of a list on the rig. `open_app` uses the same typing rules for the name. `ActionRunner` in `ios/App` runs the steps on the board.
 - `AgentDecision`: the action, the model's `reason`, the `grounding`, a `title` for the UI (`Tap "the Wi-Fi row"`, `Swipe up`, `Drag down`, `Wait 1.5 s`; one line, a target or a text never cut, a line break as `⏎`, so the UI limits the lines), and `jsonText`, the compact contract JSON that the history shows.
 - `ModelClient.complete(prompt:jpeg:)`: `POST {baseURL}/chat/completions` with the system message, then a user message with the text and a `data:image/jpeg;base64,...` image. Returns the assistant text.
-- `JevClient.ask(state:screen:questions:)`: `POST {baseURL}/systemone` with `TypeSafe-Danger-Zone-Images: true`. The screenshot goes in as an image asset that the state key `screen` points at. Jev takes images of 280 to 1568 px per side and never resizes one.
+- `JevClient.ask(state:screen:questions:)`: `POST {baseURL}/systemone` with `TypeSafe-Danger-Zone-Images: true`. The screenshot goes in as an image asset that the state key `screen` points at. Jev takes images of 280 to 1568 px per side and never resizes one. A Choice's options go out in the caller's order, because Jev leans toward the first one.
 - `ModelClientError`: the one error type of both clients (`http`, `timeout`, `network`, `malformedResponse`). Its texts say "model server".
-- `ModelRole.check(_:)`: the settings screen's Test button. It sends a 320 x 320 grey JPEG with "Reply with the word ok." (chat) or one Noul question (Jev), which proves the server, the key, the model name and image input.
+- `Endpoint.needsKey`: false for a server on the user's own network (`localhost`, `127.0.0.0/8`, `::1`, a `.local` name, 10/8, 172.16/12, 192.168/16), which usually takes no key. `ModelSettings.missing(for:)` reports an endpoint without a model name, or without a key when it needs one. The key never shows in a description or a dump.
+- `ModelRole.check(_:)`: the settings screen's Test button. It sends a 320 x 320 red JPEG and asks its colour, in one word (chat) or as a Choice of four colours (Jev), and passes only when the answer is red. That proves the server, the key, the model name and image input: a server that drops the image cannot know the colour. It sends one request with no retry, so it takes at most the client's timeout (60 s chat, 30 s Jev).
 - `Screenshot.fitted(maxSide:quality:)`: shrinks the long side with ImageIO and re-encodes the JPEG. A screenshot that already fits comes back unchanged.
 - `RunRecorder`: `run.json` holds the `info` it was given (never a key) and, at the end, `end` and `text`. Each line of `steps.jsonl` holds the step, its `title`, the decision's fields (`x`, `y` and `target` for a located tap), the grounding's `confidence` and `box`, the result, and the seconds of the decision and of the action. `NNN.jpg` is the screenshot of step NNN.
 

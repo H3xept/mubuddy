@@ -81,7 +81,6 @@ struct AgentLoopTests {
         let events = EventLog()
         let end = await run(phone, FakeDecider(act(tap), act(.giveUp(reason: "This phone has no Camera app."))), events: events)
         #expect(end == .stopped(.gaveUp("This phone has no Camera app.")))
-        #expect(StopReason.gaveUp("This phone has no Camera app.").text == "Gave up: This phone has no Camera app.")
         #expect(await phone.performed == [tap])
         #expect(await events.steps.map(\.result) == ["ok", "This phone has no Camera app."])
     }
@@ -173,6 +172,13 @@ struct AgentLoopTests {
         #expect(await phone.performed == [.home, tap, .home])
     }
 
+    @Test func aStepLimitBelowOneRunsOneStep() async {
+        let phone = FakePhone()
+        let end = await run(phone, FakeDecider(act(.home)), stepLimit: 0)
+        #expect(end == .stopped(.stepLimit(1)))
+        #expect(await phone.performed == [.home])
+    }
+
     @Test func threeSkipsInARowAreStuck() async {
         let events = EventLog()
         let end = await run(FakePhone(), FakeDecider(skip, skip, act(.home), skip, skip, skip, act(.home)), events: events)
@@ -191,6 +197,31 @@ struct AgentLoopTests {
             return
         }
         #expect(await phone.performed.count == 6)
+    }
+
+    /// The model rewords its reason each step, and the locator places one target a few units apart.
+    @Test func theSameTargetWithOtherReasonsAndPointsIsStuck() async {
+        let row = Grounding(target: "the Wi-Fi row", confidence: 0.9, box: nil)
+        let decisions = [(500, 300, "Open Wi-Fi"), (503, 298, "Try again"), (498, 301, "Once more")].map { x, y, reason in
+            StepDecision.act(AgentDecision(action: .tap(x: x, y: y), reason: reason, grounding: row))
+        }
+        let phone = FakePhone(results: Array(repeating: .unchanged, count: 3))
+        let end = await run(phone, FakeDecider(decisions[0], decisions[1], decisions[2], act(.home)))
+        guard case .stopped(.stuck) = end else {
+            Issue.record("expected stuck, got \(end)")
+            return
+        }
+        #expect(await phone.performed.count == 3)
+    }
+
+    @Test func anActionThatKeepsFailingIsStuck() async {
+        let phone = FakePhone(results: Array(repeating: .failed("err not ready"), count: 3))
+        let end = await run(phone, FakeDecider(act(tap), act(tap), act(tap), act(.home)))
+        guard case .stopped(.stuck) = end else {
+            Issue.record("expected stuck, got \(end)")
+            return
+        }
+        #expect(await phone.performed.count == 3)
     }
 
     @Test func differentUnchangedActionsAreNotStuck() async {

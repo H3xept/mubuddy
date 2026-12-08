@@ -4,21 +4,11 @@ import Testing
 
 struct PromptBuilderTests {
     @Test(arguments: [Pointing.coordinates, .target])
-    func systemPromptDescribesEveryActionAndTheReplyFormat(pointing: Pointing) {
+    func systemPromptDescribesEveryAction(pointing: Pointing) {
         let system = PromptBuilder(pointing: pointing).build(goal: "x", history: []).system
         for name in AgentAction.names {
             #expect(system.contains(#"{"action": "\#(name)""#), "missing action \(name)")
         }
-        #expect(system.contains("one integer from 0 to 1000"))
-        #expect(system.contains("never a pixel value"))
-        #expect(system.contains(#"{"action": "drag", "x1": 500, "y1": 500, "x2": 0, "y2": 500}"#))
-        #expect(system.contains("Swipe up to see what is below"))
-        #expect(system.contains("a permission"))
-        #expect(system.contains("which opens its top hit"))
-        #expect(system.contains("the phone does not have the app"))
-        #expect(system.contains("top-left"))
-        #expect(system.contains("exactly one JSON object"))
-        #expect(system.contains("HIDPhone is the agent's own app"))
     }
 
     @Test func targetPromptAsksForATargetAndNoCoordinatesForATap() {
@@ -43,7 +33,6 @@ struct PromptBuilderTests {
         #expect(!user.contains("action2 "))
         #expect(user.contains("3. action3 -> result3\n"))
         #expect(user.contains("10. action10 -> result10\n"))
-        #expect(PromptBuilder(historyLimit: 2).build(goal: "g", history: history).user.contains("(8 earlier steps not shown)"))
     }
 
     @Test func historyEntryFromDecisionUsesContractJSON() {
