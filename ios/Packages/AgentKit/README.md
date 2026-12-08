@@ -1,70 +1,98 @@
 # AgentKit
 
-The pure core of the Phase 3 agent: it builds the prompt, calls the model, parses the reply into an action (`docs/protocol.md` section 3), and expands the action into board command lines (section 1). It has no UI, BLE, frame fetching, or Keychain code. Foundation only.
+The pure core of the agent loop: the user types a goal, a model chooses one action per step from a screenshot, the
+phone carries it out, and the loop repeats until the goal is reached or a stop rule ends the run. The package has no
+UI, Bluetooth, frame fetching, or Keychain code. It imports Foundation, ImageIO, CoreGraphics, and
+UniformTypeIdentifiers, and it builds for iOS and macOS.
 
-## Use in the agent loop
+## Shape
+
+```
+AgentLoop      screenshot -> Decider -> Phone -> history; owns the step limit, the stop rules and the events
+Decider        one step in, one decision out.  ChatDecider (methods model, modelWithJev)
+Locator        a sentence + a screenshot in, a point or "not visible" out.  JevLocator
+Phone          screenshot() and perform(action).  The app's adapter drives the board; tests use a fake
+ControlMethod  the methods, their names, the model roles each needs, and makeDecider
+ModelClient    OpenAI-compatible chat/completions with one image     } both send through HTTPTransport.send:
+JevClient      TypeSafe's question-answering API (Choice, Noul, Box) } one error type, one retry rule
+RunRecorder    one directory per run: run.json, steps.jsonl, NNN.jpg
+```
+
+A new control method is one new `Decider` and one new `ControlMethod` case. The loop, the phone and the settings
+screen do not change.
+
+## Use
 
 ```swift
 import AgentKit
 
-let client = ModelClient(config: ModelClientConfig(
-    baseURL: URL(string: "https://api.openai.com/v1")!,
-    model: "gpt-4.1",
-    apiKey: keyFromKeychain,           // empty string: no Authorization header
-    timeout: 60,
-    requestJSONObject: false))         // true adds response_format json_object
-let prompts = PromptBuilder()          // lists the last 8 steps
-var history: [HistoryEntry] = []
-let runner = ActionRunner(session: board.session)   // ios/App; `board` is the app's BoardModel
+let decider = settings.method.makeDecider(settings.models)     // one per run: an adapter may keep state
+let loop = AgentLoop(phone: phone, decider: decider)           // stepLimit: 30
+let recorder = try RunRecorder(directory: runDirectory, info: ["goal": goal, "method": settings.method.rawValue])
 
-for _ in 0..<stepLimit {
-    let jpeg = try await frames.fresh()                       // Phase 3 frame fetch
-    let prompt = prompts.build(goal: goal, history: history)
-    let reply = try await client.complete(prompt: prompt, jpeg: jpeg)   // ModelClientError
-
-    let decision: AgentDecision
-    do {
-        decision = try ActionParser.parse(reply)
-    } catch {
-        // Show the model what was wrong and ask again.
-        history.append(HistoryEntry(action: reply, result: "parse error: \(error)"))
-        continue
-    }
-    log.record(decision.jsonText, reason: decision.reason)
-
-    let result: String
-    switch await runner.run(ActionPlanner.steps(for: decision.action)) {
-    case .ok:
-        result = "ok"
-    case .failed(let reason):                   // the board refused a command or did not run it
-        result = "failed: \(reason)"
-    case .unknown(let reason):                  // a command may have run; the next frame shows what happened
-        result = "unknown: \(reason)"
-    case .finished(let summary):
-        return .finished(summary)
-    case .needsUser(let question):
-        return .needsUser(question)
-    }
-    history.append(HistoryEntry(decision: decision, result: result))
-    try await frames.waitForSettle()
-}
+let end = await loop.run(
+    goal: goal,
+    ask: { question in await ui.answer(to: question) },        // nil ends the run
+    onEvent: { event in
+        switch event {
+        case let .deciding(step, screen): await ui.show(step, screen)
+        case let .step(record): try? recorder.record(record); await ui.show(record)
+        }
+    })
+try recorder.finish(end)
 ```
 
-`ActionRunner` (`ios/App/ActionRunner.swift`) runs the steps of one action in order and stops at the first step that is
-not `ok`. A `.command` goes through `BoardSession.send`, which returns the reply detail or throws `BoardError`; the
-runner adds no id, because BoardKit does. A `.pause` sleeps, and a `.paste` writes `UIPasteboard.general`. The runner
-maps every `BoardError` to `failed` or `unknown` by the table "Errors" in the BoardKit README, and the text of each
-outcome is `BoardError.description`, written for the model.
+Stop is task cancellation: cancel the task that runs `loop.run`. The run ends with `.stopped(.cancelled)` and sends no
+further action, also when the cancellation arrives while the model is deciding.
 
-`ActionPlanner` maps screenshot coordinates straight to board units. That fits portrait and landscape: the frame is
-always upright, and board units span the screen as it is shown (`docs/protocol.md`, "Coordinates").
+## The loop
+
+Each step takes a screenshot, emits `.deciding`, asks the decider, acts, appends a `HistoryEntry`, and emits `.step`.
+
+| What happens | Outcome |
+| --- | --- |
+| `done` | The run ends with `.done(summary)`. |
+| `ask_user` | `ask` gets the question. The answer becomes the step result `the user answered: ...`; nil ends the run with `.unanswered`, or with `.cancelled` when the task is cancelled. |
+| Any other action | `Phone.perform`. The step result is `ActionResult.text`. |
+| `.skip` from the decider | Its entry goes into the history, so the next step sees why. |
+| 3 skips in a row | `.stuck` |
+| 3 identical actions in a row that each left the screen unchanged | `.stuck`. A `wait` neither counts nor breaks the row. |
+| `stepLimit` steps | `.stepLimit` |
+| The task is cancelled | `.cancelled`. The loop checks before each step, after each await, and first after any throw, because URLSession throws `URLError(.cancelled)`. |
+| The phone throws | `.phone(text)` |
+| The decider throws | `.model(text)`: the server cannot be reached, or it refuses the key. A bad reply is a `.skip`, not an error. |
+
+The loop never retries an action. `HTTPTransport.send` retries a request after a lost connection or HTTP 429, 502, 503
+or 529, at most twice, after 1 s and 2 s, and never after cancellation.
+
+## Pointing
+
+`ChatDecider(client:locator:)` has two modes, and each has its own system prompt in `PromptText.swift`. The two prompts
+share every paragraph except the one on pointing, the fields of `tap` and `longpress`, and the example.
+
+- `locator: nil`, method `model`: the model gives `tap` and `longpress` as `x`, `y` from 0 to 1000.
+- With a locator, method `modelWithJev`: the model gives `"target": "the Wi-Fi row"`. A reply with `x` or `y` is a
+  parse error, so a model that sends coordinates cannot get past Jev. The decider locates the target, writes the point
+  into the reply's JSON object, and then parses it with the same `ActionParser` as the other mode. A target that is not
+  visible is a skip with the result `the target is not on the screen: <target>`. `drag` keeps its coordinates, because
+  a scroll needs no precision.
+
+`JevLocator` sends one request with a Box question and a Noul `visible` question, on the screenshot fitted to 1024 px
+at JPEG quality 0.6. Below `visible` 0.7 it answers `.notVisible`; otherwise the tap point is the centre of the box.
+These values are the verdict of `docs/spike-agent-loop.md`. The decision keeps the answer as its `Grounding` (the
+target, the `visible` score, the box), and the history shows the target, not the point.
 
 ## Parts
 
 - `ActionParser.parse(_:)`: takes the first balanced top-level `{...}` that is valid JSON, so bare JSON, a ```json fence, and prose around the object all work. Throws `ActionParseError`; its `message` is written for the model. Applies the `ms` defaults (longpress 800, drag 400).
-- `ActionPlanner.steps(for:)`: returns `PlanStep`s. Coordinates map with `round(v * 32767 / 1000)`. Text with only printable ASCII, tab, and newline goes out as `type` chunks of at most 200 bytes, `\n` as `key return`, and each leading space of a chunk as `key space`. Any other text becomes `.paste(text)` followed by `.command("key cmd+v")`. `open_app` uses the same typing rules for the name.
-- `ModelClient.complete(prompt:jpeg:)`: `POST {baseURL}/chat/completions` with the system message, then a user message with the text and a `data:image/jpeg;base64,...` image. Returns the assistant text. Throws `ModelClientError` (`http`, `timeout`, `network`, `malformedResponse`) or `CancellationError`. Inject an `HTTPTransport` to replace `URLSession`.
-- `PromptBuilder`: all wording lives in `Sources/AgentKit/PromptText.swift`. The system prompt is fixed; the user text holds the goal and the recent steps.
+- `ActionPlanner.steps(for:)`: returns `PlanStep`s. Coordinates map with `round(v * 32767 / 1000)`. Text with only printable ASCII, tab, and newline goes out as `type` chunks of at most 200 bytes, `\n` as `key return`, and each leading space of a chunk as `key space`. Any other text becomes `.paste(text)` followed by `.command("key cmd+v")`. `open_app` uses the same typing rules for the name. `ActionRunner` in `ios/App` runs the steps on the board.
+- `AgentDecision`: the action, the model's `reason`, the `grounding`, a `title` for the UI (`Tap "the Wi-Fi row"`, `Swipe up`, `Wait 1.5 s`), and `jsonText`, the compact contract JSON that the history shows.
+- `ModelClient.complete(prompt:jpeg:)`: `POST {baseURL}/chat/completions` with the system message, then a user message with the text and a `data:image/jpeg;base64,...` image. Returns the assistant text.
+- `JevClient.ask(state:screen:questions:)`: `POST {baseURL}/systemone` with `TypeSafe-Danger-Zone-Images: true`. The screenshot goes in as an image asset that the state key `screen` points at. Jev takes images of 280 to 1568 px per side and never resizes one.
+- `ModelClientError`: the one error type of both clients (`http`, `timeout`, `network`, `malformedResponse`). Its texts say "model server".
+- `ModelRole.check(_:)`: the settings screen's Test button. It sends a 320 x 320 grey JPEG with "Reply with the word ok." (chat) or one Noul question (Jev), which proves the server, the key, the model name and image input.
+- `Screenshot.fitted(maxSide:quality:)`: shrinks the long side with ImageIO and re-encodes the JPEG. A screenshot that already fits comes back unchanged.
+- `RunRecorder`: `run.json` holds the `info` it was given (never a key) and, at the end, `end` and `text`. Each line of `steps.jsonl` holds the step, its `title`, the decision's fields (`x`, `y` and `target` for a located tap), the grounding's `confidence` and `box`, the result, and the seconds of the decision and of the action. `NNN.jpg` is the screenshot of step NNN.
 
 ## Test
 
@@ -73,3 +101,4 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
 ```
 
 `DEVELOPER_DIR` is needed when the Command Line Tools are the active developer directory, because they lack the `Testing` module for SwiftPM.
+The tests use fakes for the phone, the decider, the locator and the HTTP transport; none of them reaches a server.

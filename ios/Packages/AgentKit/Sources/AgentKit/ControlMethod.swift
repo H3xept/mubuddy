@@ -33,3 +33,17 @@ public enum ControlMethod: String, CaseIterable, Codable, Sendable, Identifiable
         }
     }
 }
+
+extension ControlMethod {
+    /// The `Decider` of this method over the endpoints in `models`. Make one per run.
+    public func makeDecider(_ models: ModelSettings, transport: any HTTPTransport = URLSessionTransport()) -> any Decider {
+        let chat = ModelClient(endpoint: models[.chat], transport: transport)
+        switch self {
+        case .model:
+            return ChatDecider(client: chat, locator: nil)
+        case .modelWithJev:
+            return ChatDecider(
+                client: chat, locator: JevLocator(client: JevClient(endpoint: models[.jev], transport: transport)))
+        }
+    }
+}

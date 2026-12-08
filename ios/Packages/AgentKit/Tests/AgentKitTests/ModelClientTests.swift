@@ -3,32 +3,6 @@ import Testing
 
 @testable import AgentKit
 
-/// Records each request and answers with a canned result.
-actor FakeTransport: HTTPTransport {
-    private let respond: @Sendable (URLRequest) throws -> (Data, URLResponse)
-    private(set) var requests: [URLRequest] = []
-
-    init(respond: @escaping @Sendable (URLRequest) throws -> (Data, URLResponse)) {
-        self.respond = respond
-    }
-
-    init(status: Int, body: String) {
-        self.init { request in
-            let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
-            return (Data(body.utf8), response)
-        }
-    }
-
-    init(error: any Error & Sendable) {
-        self.init { _ in throw error }
-    }
-
-    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
-        requests.append(request)
-        return try respond(request)
-    }
-}
-
 struct ModelClientTests {
     let prompt = Prompt(system: "SYSTEM TEXT", user: "USER TEXT")
     let jpeg = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0xFB, 0xFF, 0xD9])
@@ -41,12 +15,6 @@ struct ModelClientTests {
         ModelClient(
             endpoint: Endpoint(baseURL: URL(string: baseURL)!, model: "gpt-test", apiKey: apiKey),
             timeout: 42, requestJSONObject: requestJSONObject, transport: transport)
-    }
-
-    func sentBody(_ transport: FakeTransport) async throws -> [String: Any] {
-        let request = try #require(await transport.requests.first)
-        let body = try #require(request.httpBody)
-        return try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
     }
 
     @Test func sendsChatCompletionRequest() async throws {
@@ -62,7 +30,7 @@ struct ModelClientTests {
         #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
         #expect(request.timeoutInterval == 42)
 
-        let body = try await sentBody(transport)
+        let body = request.jsonBody
         #expect(body["model"] as? String == "gpt-test")
         #expect(body["response_format"] == nil)
         let messages = try #require(body["messages"] as? [[String: Any]])
@@ -94,7 +62,7 @@ struct ModelClientTests {
     @Test func requestsJSONObjectWhenEnabled() async throws {
         let transport = FakeTransport(status: 200, body: okBody)
         _ = try await client(transport, requestJSONObject: true).complete(prompt: prompt, jpeg: jpeg)
-        let format = try await sentBody(transport)["response_format"] as? [String: Any]
+        let format = await transport.requests[0].jsonBody["response_format"] as? [String: Any]
         #expect(format?["type"] as? String == "json_object")
     }
 
@@ -107,8 +75,11 @@ struct ModelClientTests {
     @Test(arguments: [
         (401, #"{"error": {"message": "Incorrect API key provided", "type": "invalid_request_error"}}"#,
          ModelClientError.http(status: 401, message: "Incorrect API key provided")),
-        (429, #"{"error": "rate limited"}"#, .http(status: 429, message: "rate limited")),
-        (502, "  Bad Gateway\n", .http(status: 502, message: "Bad Gateway")),
+        (403, #"{"error": "forbidden"}"#, .http(status: 403, message: "forbidden")),
+        (401, #"{"detail": "Invalid API key"}"#, .http(status: 401, message: "Invalid API key")),
+        (400, #"{"detail": {"error_type": "api_usage_error", "message": "Unknown model: jev-x"}}"#,
+         .http(status: 400, message: "Unknown model: jev-x")),
+        (404, "  Not Found\n", .http(status: 404, message: "Not Found")),
         (500, "", .http(status: 500, message: "empty body")),
     ])
     func mapsHTTPErrors(status: Int, body: String, expected: ModelClientError) async {

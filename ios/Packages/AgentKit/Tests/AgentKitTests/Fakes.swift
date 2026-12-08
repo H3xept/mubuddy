@@ -1,0 +1,136 @@
+import CoreGraphics
+import Foundation
+
+@testable import AgentKit
+
+/// Records each request and answers from a script: one reply per request, the last one repeated.
+actor FakeTransport: HTTPTransport {
+    enum Reply: Sendable {
+        case http(Int, String)
+        case failure(any Error & Sendable)
+    }
+
+    private var replies: [Reply]
+    private let onRequest: @Sendable () -> Void
+    private(set) var requests: [URLRequest] = []
+
+    /// `onRequest` runs inside the caller's task, e.g. to cancel it.
+    init(_ replies: [Reply], onRequest: @escaping @Sendable () -> Void = {}) {
+        self.replies = replies
+        self.onRequest = onRequest
+    }
+
+    init(status: Int, body: String) {
+        self.init([.http(status, body)])
+    }
+
+    init(error: any Error & Sendable) {
+        self.init([.failure(error)])
+    }
+
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        requests.append(request)
+        onRequest()
+        let reply = replies.count > 1 ? replies.removeFirst() : replies[0]
+        switch reply {
+        case let .http(status, body):
+            let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+            return (Data(body.utf8), response)
+        case let .failure(error):
+            throw error
+        }
+    }
+}
+
+extension URLRequest {
+    /// The body as a JSON object.
+    var jsonBody: [String: Any] {
+        try! JSONSerialization.jsonObject(with: httpBody!) as! [String: Any]
+    }
+}
+
+/// A chat completion whose assistant text is `content`.
+func chatBody(_ content: String) -> String {
+    let message = String(decoding: try! JSONSerialization.data(withJSONObject: ["content": content]), as: UTF8.self)
+    return #"{"choices": [{"message": \#(message)}]}"#
+}
+
+/// A phone that records each action. `perform` answers from `results`, then `.ok`.
+actor FakePhone: Phone {
+    private var results: [ActionResult]
+    private let screenshotError: PhoneError?
+    private let performError: PhoneError?
+    private(set) var screenshots = 0
+    private(set) var performed: [AgentAction] = []
+
+    init(results: [ActionResult] = [], screenshotError: PhoneError? = nil, performError: PhoneError? = nil) {
+        self.results = results
+        self.screenshotError = screenshotError
+        self.performError = performError
+    }
+
+    func screenshot() throws -> Screenshot {
+        screenshots += 1
+        if let screenshotError { throw screenshotError }
+        return Screenshot(jpeg: Data([UInt8(screenshots)]), width: 590, height: 1280)
+    }
+
+    func perform(_ action: AgentAction) throws -> ActionResult {
+        performed.append(action)
+        if let performError { throw performError }
+        return results.isEmpty ? .ok : results.removeFirst()
+    }
+}
+
+/// A decider that answers each step from a script, the last entry repeated, and records what it got.
+actor FakeDecider: Decider {
+    typealias Step = @Sendable (StepInput) async throws -> StepDecision
+    private var steps: [Step]
+    private(set) var inputs: [StepInput] = []
+
+    init(_ steps: [Step]) {
+        self.steps = steps
+    }
+
+    init(_ decisions: StepDecision...) {
+        self.init(decisions.map { decision in { _ in decision } })
+    }
+
+    func decide(_ input: StepInput) async throws -> StepDecision {
+        inputs.append(input)
+        let step = steps.count > 1 ? steps.removeFirst() : steps[0]
+        return try await step(input)
+    }
+}
+
+/// A locator with one fixed answer that records each target.
+actor FakeLocator: Locator {
+    private let location: Location
+    private(set) var targets: [String] = []
+
+    init(_ location: Location) {
+        self.location = location
+    }
+
+    func locate(_ target: String, in screen: Screenshot) -> Location {
+        targets.append(target)
+        return location
+    }
+}
+
+/// Cancels the task that runs the caller.
+func cancelCurrentTask() {
+    withUnsafeCurrentTask { $0?.cancel() }
+}
+
+/// A JPEG of `width` x `height` px with a gradient, so it is not trivially small.
+func makeScreenshot(width: Int, height: Int) throws -> Screenshot {
+    let context = CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    for x in stride(from: 0, to: width, by: 10) {
+        context.setFillColor(red: Double(x) / Double(width), green: 0.3, blue: 0.6, alpha: 1)
+        context.fill(CGRect(x: x, y: 0, width: 10, height: height))
+    }
+    return try Screenshot(encoding: context.makeImage()!, quality: 0.9)
+}

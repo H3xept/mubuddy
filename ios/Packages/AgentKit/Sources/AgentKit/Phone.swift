@@ -1,4 +1,7 @@
+import CoreGraphics
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 
 /// One frame of the phone's screen, as a model sees it.
 public struct Screenshot: Equatable, Sendable {
@@ -11,6 +14,32 @@ public struct Screenshot: Equatable, Sendable {
         self.jpeg = jpeg
         self.width = width
         self.height = height
+    }
+
+    /// A copy whose long side is at most `maxSide` px, re-encoded as JPEG at `quality` (0...1). Never enlarges.
+    /// A screenshot that already fits comes back as it is: re-encoding it would only lose detail.
+    /// Throws `PhoneError` when `jpeg` is not an image.
+    public func fitted(maxSide: Int, quality: Double) throws -> Screenshot {
+        guard max(width, height) > maxSide else { return self }
+        let options = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxSide,
+        ] as CFDictionary
+        guard let source = CGImageSourceCreateWithData(jpeg as CFData, nil),
+            let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options)
+        else { throw PhoneError("the screenshot is not an image") }
+        return try Screenshot(encoding: image, quality: quality)
+    }
+
+    /// Encodes `image` as JPEG at `quality` (0...1).
+    init(encoding image: CGImage, quality: Double) throws {
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil)
+        else { throw PhoneError("cannot encode the screenshot as JPEG") }
+        CGImageDestinationAddImage(
+            destination, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { throw PhoneError("cannot encode the screenshot as JPEG") }
+        self.init(jpeg: data as Data, width: image.width, height: image.height)
     }
 }
 
