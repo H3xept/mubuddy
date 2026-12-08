@@ -5,6 +5,8 @@ public enum ControlMethod: String, CaseIterable, Codable, Sendable, Identifiable
     case model
     /// The chat model chooses the action and describes the element; Jev finds the element on the screenshot.
     case modelWithJev
+    /// The chat model writes a plan once; Jev chooses each action and finds the element. Experimental.
+    case jevWithPlan
 
     public static let `default` = ControlMethod.modelWithJev
 
@@ -14,6 +16,7 @@ public enum ControlMethod: String, CaseIterable, Codable, Sendable, Identifiable
         switch self {
         case .model: "Model alone"
         case .modelWithJev: "Model + Jev"
+        case .jevWithPlan: "Jev with a plan"
         }
     }
 
@@ -22,6 +25,7 @@ public enum ControlMethod: String, CaseIterable, Codable, Sendable, Identifiable
         switch self {
         case .model: "The chat model chooses each action and where to tap."
         case .modelWithJev: "The chat model chooses each action. Jev finds where to tap."
+        case .jevWithPlan: "Experimental. The chat model writes a plan once; Jev carries it out, fast."
         }
     }
 
@@ -29,7 +33,7 @@ public enum ControlMethod: String, CaseIterable, Codable, Sendable, Identifiable
     public var needs: [ModelRole] {
         switch self {
         case .model: [.chat]
-        case .modelWithJev: [.chat, .jev]
+        case .modelWithJev, .jevWithPlan: [.chat, .jev]
         }
     }
 }
@@ -44,6 +48,8 @@ extension ControlMethod {
         case .modelWithJev:
             return ChatDecider(
                 client: chat, locator: JevLocator(client: JevClient(endpoint: models[.jev], transport: transport)))
+        case .jevWithPlan:
+            return PlanDecider(client: chat, jev: JevClient(endpoint: models[.jev], transport: transport))
         }
     }
 }

@@ -9,7 +9,7 @@ UniformTypeIdentifiers, and it builds for iOS and macOS.
 
 ```
 AgentLoop      screenshot -> Decider -> Phone -> history; owns the step limit, the stop rules and the events
-Decider        one step in, one decision out.  ChatDecider (methods model, modelWithJev)
+Decider        one step in, one decision out.  ChatDecider (methods model, modelWithJev), PlanDecider (jevWithPlan)
 Locator        a sentence + a screenshot in, a point or "not visible" out.  JevLocator
 Phone          screenshot() and perform(action).  The app's adapter drives the board; tests use a fake
 ControlMethod  the methods, their names, the model roles each needs, and makeDecider
@@ -81,6 +81,29 @@ share every paragraph except the one on pointing, the fields of `tap` and `longp
 at JPEG quality 0.6. Below `visible` 0.7 it answers `.notVisible`; otherwise the tap point is the centre of the box.
 These values are the verdict of `docs/spike-agent-loop.md`. The decision keeps the answer as its `Grounding` (the
 target, the `visible` score, the box), and the history shows the target, not the point.
+
+## Plan
+
+`PlanDecider(client:jev:)`, method `jevWithPlan`, is experimental. The chat model takes 4 to 10 s a step and Jev
+0.4 s but writes no text, so the chat model writes a plan once and Jev follows it, one request a step.
+
+- The plan: the chat model gets the first screenshot and the `planSystem` prompt, and replies
+  `{"subgoals": [{"goal", "done_when", "text"?, "app"?}]}`, one subgoal per page, `done_when` naming what the page
+  shows (its title), `text` everything the subgoal types (Jev cannot write), `app` the app a subgoal opens. Or it
+  replies `{"question": ...}`, which becomes `ask_user`. A reply that does not parse (`ActionParser.firstJSONObject`)
+  is a skip with `plan error: ...`.
+- A step: one Jev request with the user's goal, the subgoal and its `done_when`. It asks `reached` (is the user's goal
+  done), `done` (is the subgoal done), `operation` (a Choice: tap, type the text, open the app, scroll down, scroll up,
+  home, wait, no way from here), and `JevLocator`'s Box and `visible` for the element to tap. `reached` at 0.7 ends the
+  run with `done`. `done` at 0.7 moves to the next subgoal in the same `decide` call. A tap is the box centre with its
+  `Grounding`; a subgoal with an `app` opens it on its first step whatever Jev chose. The reason names the subgoal.
+- A stall: `no way`, a tap target below `visible` 0.7, 4 actions on one subgoal, or the last subgoal done while the
+  goal is not. The chat model then writes a new plan from the current screenshot, with the history and the reason in
+  its prompt. After 2 new plans a stall is a skip, so the loop's stuck rule ends the run.
+
+Limits seen in the live check on Settings screenshots: a plan written mid-run can be wrong (qwen wrote "scroll down to
+find About" on the Settings root) and costs 4 actions before a new plan; a model may write a partial plan, which the
+`reached` check catches only as a stall; Jev cannot press keys, so `text` ends with `\n` to submit.
 
 ## Parts
 
