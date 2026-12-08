@@ -35,6 +35,10 @@ public actor PlanDecider: Decider {
     static let maxStepsPerSubgoal = 4
     /// New plans per run after the first one.
     static let maxReplans = 2
+    /// The `check` of a subgoal that opened its app. It does not exclude a search: Jev took Google's result page in
+    /// Safari for one.
+    static let appLoaded = "The screen shows a page of an app with its content: it is not blank, and it is not the "
+        + "home screen with its app icons"
 
     public init(client: ModelClient, jev: JevClient) {
         self.client = client
@@ -123,7 +127,12 @@ public actor PlanDecider: Decider {
         while true {
             let subgoal = plan[index]
             let operations = PlanOperation.offered(for: subgoal, typed: typed)
-            var state = ["check": subgoal.doneWhen]
+            // An app that was opened resumes on the page the user left, which `done_when` cannot know: Jev waited 3
+            // times for the app's first page. Nor can Jev name the app in front from a page without its name. So
+            // after the open, the subgoal is done once an app's page has loaded, whichever it is; the next subgoal
+            // or the chat model finds out when it is the wrong one.
+            let opened = subgoal.app != nil && steps > 0
+            var state = ["check": opened ? Self.appLoaded : subgoal.doneWhen]
             state["text"] = subgoal.text
             let answers = try await locator.ask(
                 subgoal.goal, in: input.screen, with: PlanOperation.questions(operations), state: state)
@@ -141,9 +150,9 @@ public actor PlanDecider: Decider {
             guard steps < Self.maxStepsPerSubgoal else { return .ended("\(steps) actions did not get it done") }
 
             // A subgoal with an app is the decider's own, whatever Jev chose: it opens the app by name, which works
-            // from any screen, then waits for `done_when`. Jev judges by what it sees: it answered "nothing leads
-            // there" about half the time when the app's icon was not on the screen, and "go to the home screen" to
-            // the blank screen of an app that was still starting, which closed the app.
+            // from any screen, then waits until the app is in front. Jev judges by what it sees: it answered "nothing
+            // leads there" about half the time when the app's icon was not on the screen, and "go to the home screen"
+            // to the blank screen of an app that was still starting, which closed the app.
             if let app = subgoal.app {
                 steps += 1
                 let action: AgentAction = steps == 1 ? .openApp(name: app) : .wait(ms: 1000)

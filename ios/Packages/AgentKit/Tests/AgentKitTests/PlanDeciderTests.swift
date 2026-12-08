@@ -61,6 +61,23 @@ struct PlanDeciderTests {
         #expect(states.map { $0?["check"] } == ["The General page is on the screen", "The About page is on the screen"])
     }
 
+    /// An app resumes on the page the user left, so `done_when` holds only before the open.
+    @Test func anOpenedAppIsDoneOnceAnyPageOfItHasLoaded() async throws {
+        let clock = #"{"goal": "Open the Clock app", "done_when": "The title is World Clock", "app": "Clock"}"#
+        let (decider, _, jev) = decider(
+            plans: [#"{"subgoals": [\#(clock), \#(Self.general)]}"#],
+            answers: [jevBody(done: 0.1), jevBody(done: 0.9), jevBody(done: 0.2)])
+
+        let opened = try await decider.decide(input)
+        let next = try await decider.decide(input)
+
+        #expect(opened == .act(AgentDecision(
+            action: .openApp(name: "Clock"), reason: #"subgoal 1 of 2, "Open the Clock app""#)))
+        #expect(next == .act(AgentDecision(action: scrollDown, reason: #"subgoal 2 of 2, "Open the General page""#)))
+        let checks = await jev.requests.map { ($0.jsonBody["state"] as? [String: String])?["check"] }
+        #expect(checks == ["The title is World Clock", PlanDecider.appLoaded, "The General page is on the screen"])
+    }
+
     /// The text of the user message of the newest plan request.
     func newestPlanRequest(_ chat: FakeTransport) async throws -> String {
         let messages = try #require(await chat.requests.last?.jsonBody["messages"] as? [[String: Any]])

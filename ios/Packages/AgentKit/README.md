@@ -1,9 +1,9 @@
 # AgentKit
 
-The pure core of the agent loop: the user types a goal, a model chooses one action per step from a screenshot, the
-phone carries it out, and the loop repeats until the goal is reached or a stop rule ends the run. The package has no
-UI, Bluetooth, frame fetching, or Keychain code. It imports Foundation, ImageIO, CoreGraphics, and
-UniformTypeIdentifiers, and it builds for iOS and macOS.
+The core of the agent loop: the user types a goal, a model chooses one action per step from a screenshot, the phone
+carries it out, and the loop repeats until the goal is reached or a stop rule ends the run. The package has no UI,
+Bluetooth, or Keychain code. It imports Foundation, ImageIO, CoreGraphics, UniformTypeIdentifiers, and FrameKit (for
+`FramePhone`, which reads the screen from the frame API), and it builds for iOS and macOS.
 
 ## Shape
 
@@ -11,7 +11,9 @@ UniformTypeIdentifiers, and it builds for iOS and macOS.
 AgentLoop      screenshot -> Decider -> Phone -> history; owns the step limit, the stop rules and the events
 Decider        one step in, one decision out.  ChatDecider (methods model, modelWithJev), PlanDecider (jevWithPlan)
 Locator        a sentence + a screenshot in, a point or "not visible" out.  JevLocator
-Phone          screenshot() and perform(action).  The app's adapter drives the board; tests use a fake
+Phone          screenshot() and perform(action).  FramePhone is the one adapter; the loop's tests use a fake
+FramePhone     frames from a frame server; runs the steps of ActionPlanner through an executor (the app's
+               ActionRunner, the rig's SimulatorBoard); settles 1 s quiet, at most 3 s
 ControlMethod  the methods, their names, the model roles each needs, and makeDecider
 ModelClient    OpenAI-compatible chat/completions with one image     } both send through HTTPTransport.send:
 JevClient      TypeSafe's question-answering API (Choice, Noul, Box) } one error type, one retry rule
@@ -107,7 +109,9 @@ plan method.
   Choice: tap, type the text, scroll down, scroll up, home, wait, no way from here; the scrolls are `swipe up` and
   `swipe down`), and `JevLocator`'s Box and `visible` for the element to tap. `done` at 0.7 moves to the next subgoal
   in the same `decide` call. A tap is the box centre with its `Grounding`. A subgoal with an `app` ignores Jev's
-  choice: it opens the app on its first step, then waits 1 s a step until `done`. The reason names the subgoal.
+  choice: it opens the app on its first step, then waits 1 s a step. After the open its check is not `done_when` but
+  "a page of an app has loaded": an app resumes on the page the user left, and Jev cannot name the app in front
+  from a page without its name. The reason names the subgoal.
 - The end of a plan: its last subgoal is done, or it stalls (`no way`, a tap target below `visible` 0.7, 4 actions on
   one subgoal). The chat model then gets the current screenshot, the history and how the plan ended, and replies
   `{"done": summary}`, a new plan, or `{"give_up": reason}`. The chat model judges the goal, not Jev: for "add a
@@ -115,9 +119,9 @@ plan method.
   has at most 3 plans; a fourth one makes the decider return `give_up`.
 
 Limits seen in the live checks: a plan written mid-run can be wrong (qwen wrote "scroll down to find About" on the
-Settings root) and costs 4 actions before a new plan; a `done_when` that Jev does not see true costs the same (an app
-that opens on another page than its first one: 3 waits, then a new plan); Jev cannot press keys, so `text` ends with
-`\n` to submit.
+Settings root) and costs 4 actions before a new plan; a `done_when` that Jev does not see true costs the same; a plan
+written on the home screen guesses the app's layout, so its subgoals after the open often end in a new plan; Jev
+cannot press keys, so `text` ends with `\n` to submit.
 
 ## Parts
 
