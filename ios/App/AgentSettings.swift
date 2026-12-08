@@ -18,11 +18,18 @@ final class AgentSettings {
                 let endpoint = models[role]
                 UserDefaults.standard.set(try? JSONEncoder().encode(endpoint), forKey: Self.endpointKey(role))
                 if endpoint.apiKey != oldValue[role].apiKey {
-                    KeyStore.set(endpoint.apiKey, for: role)
+                    if KeyStore.set(endpoint.apiKey, for: role) {
+                        unsavedKeys.remove(role)
+                    } else {
+                        unsavedKeys.insert(role)
+                    }
                 }
             }
         }
     }
+
+    /// The roles whose last key change the Keychain refused. Such a key works until the app quits.
+    private(set) var unsavedKeys: Set<ModelRole> = []
 
     private static let methodKey = "agentMethod"
 
@@ -56,19 +63,21 @@ private enum KeyStore {
         return String(decoding: data, as: UTF8.self)
     }
 
-    /// Stores `key`, or deletes the item for an empty key.
-    static func set(_ key: String, for role: ModelRole) {
+    /// Stores `key`, or deletes the item for an empty key. False when the Keychain refuses. The key stays on this
+    /// iPhone: a backup restored to another phone has none. An update also moves an older item to this class.
+    static func set(_ key: String, for role: ModelRole) -> Bool {
         let item = query(role) as CFDictionary
         guard !key.isEmpty else {
-            SecItemDelete(item)
-            return
+            let status = SecItemDelete(item)
+            return status == errSecSuccess || status == errSecItemNotFound
         }
-        if SecItemUpdate(item, [kSecValueData: Data(key.utf8)] as CFDictionary) == errSecItemNotFound {
-            SecItemAdd(query(role).merging([
-                kSecValueData: Data(key.utf8),
-                kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlock,
-            ]) { $1 } as CFDictionary, nil)
-        }
+        let attributes: [CFString: Any] = [
+            kSecValueData: Data(key.utf8),
+            kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ]
+        let status = SecItemUpdate(item, attributes as CFDictionary)
+        guard status == errSecItemNotFound else { return status == errSecSuccess }
+        return SecItemAdd(query(role).merging(attributes) { $1 } as CFDictionary, nil) == errSecSuccess
     }
 
     private static func query(_ role: ModelRole) -> [CFString: Any] {

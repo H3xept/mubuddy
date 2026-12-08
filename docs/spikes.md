@@ -354,7 +354,9 @@ board touches are both open.
 
 - The background run: 10 minutes with the Settings app in front, a `ping` and a `GET /status` on each `status`
   notification, then a paste from the background. Leo skipped it. So the "Assumption, not tested yet" sentence in
-  `docs/protocol.md` stays as it is.
+  `docs/protocol.md` stays as it is. The agent run on the phone depends on it: the app holds a background task from Run
+  to the run's end, which iOS ends after about 30 s on the simulator, and only these notifications could keep the app
+  running past that.
 - Stop during a 5 s `longpress`. Leo skipped it.
 
 ### Restore identifier
