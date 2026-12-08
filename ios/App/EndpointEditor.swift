@@ -40,7 +40,7 @@ struct EndpointEditor: View {
                     .accessibilityIdentifier("settings.endpoint.model")
             }
             Section {
-                SecureField(role.needsKey ? "Required" : "Optional", text: $agent.models[role].apiKey)
+                SecureField(agent.models[role].needsKey ? "Required" : "Optional", text: $agent.models[role].apiKey)
                     .keyboardType(.asciiCapable)
                     .accessibilityIdentifier("settings.endpoint.key")
                 if agent.unsavedKeys.contains(role) {
