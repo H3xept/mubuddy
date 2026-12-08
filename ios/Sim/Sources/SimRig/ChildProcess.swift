@@ -49,7 +49,7 @@ final class ChildProcess: Sendable {
         posix_spawnattr_setpgroup(&attributes, 0)
         var defaults = sigset_t()
         sigemptyset(&defaults)
-        for signal in [SIGINT, SIGTERM, SIGPIPE] { sigaddset(&defaults, signal) }
+        for signal in [SIGINT, SIGTERM, SIGHUP, SIGPIPE] { sigaddset(&defaults, signal) }
         posix_spawnattr_setsigdefault(&attributes, &defaults)
 
         let argv = ([executable.path] + arguments).map { strdup($0) } + [nil]
@@ -90,7 +90,7 @@ final class ChildProcess: Sendable {
         exited.signal()
         guard unexpected else { return }
         log("\(name) exited with status \(status); stopping")
-        Self.stopAll()
+        AXe.stopAll()
         exit(1)
     }
 }

@@ -51,7 +51,7 @@ For a change under `ios/`:
 
 1. `make ios-test`: the tests of the Swift packages and of the simulator rig. They take seconds and run on the Mac.
 2. `make ios-sim-build`: the simulator build of the app, which also compiles the simulator-only code. Then `make ios-build`: the device build of the app and the extension. Each must print no compiler warning; the `appintentsmetadataprocessor` line is not one. When the owner is away, `make ios-build` can wait in its CodeSign step (rule 11); then run `make ios-compile`, which compiles for the device without signing, and state it in your report.
-3. For a change to the agent loop, a prompt, or a control method: `make sim-run GOAL="..." METHOD=... LOG=<dir>` on a booted simulator, with a goal that the change affects. Look at the last screenshot in `<dir>`: a run that ends with `done` is not proof that the goal is reached.
+3. For a change to the agent loop, a prompt, or a control method: `make sim-run SIM_PHONE=<UDID> GOAL="..." METHOD=... LOG=<dir>` on a booted simulator (`xcrun simctl list devices booted`), with a goal that the change affects. Look at the last screenshot in `<dir>`: a run that ends with `done` is not proof that the goal is reached.
 4. `make ios-install`, then the check on the phone. The owner starts the broadcast, because the system picker needs a tap. While "Serve on LAN" is on in the app's Settings tab, the Mac reaches the frame API at the address that tab shows.
 
 A change under `ios/` is done when steps 1 and 2 pass, step 3 shows the behaviour for a change to the agent loop, and, for a change to the extension or to a screen, step 4 shows the behaviour. State in your report each step that did not run.

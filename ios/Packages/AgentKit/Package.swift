@@ -7,9 +7,12 @@ let package = Package(
     products: [
         .library(name: "AgentKit", targets: ["AgentKit"]),
     ],
+    dependencies: [
+        .package(path: "../FrameKit"),
+    ],
     targets: [
-        .target(name: "AgentKit"),
-        .testTarget(name: "AgentKitTests", dependencies: ["AgentKit"]),
+        .target(name: "AgentKit", dependencies: ["FrameKit"]),
+        .testTarget(name: "AgentKitTests", dependencies: ["AgentKit", "FrameKit"]),
     ],
     swiftLanguageModes: [.v6]
 )

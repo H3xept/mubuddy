@@ -23,12 +23,16 @@ IOS_APP    := $(BUILD)/ios/Build/Products/Debug-iphoneos/HIDPhone.app
 IOS_SIM    ?= iPhone 17e
 IOS_SIM_APP := $(BUILD)/ios-sim/Build/Products/Debug-iphonesimulator/HIDPhone.app
 # The simulator that `sim-serve` makes look like the phone hardware and `sim-run` drives (docs/simulator.md): not the
-# one the app runs on.
-SIM_PHONE  ?= D5D9FC2A-7CD1-482B-8ADA-F3DC8C1B5E39
+# one the app runs on. A UDID from `xcrun simctl list devices booted`; no default, as a UDID exists on one Mac only.
+SIM_PHONE  ?=
+# The goal of `sim-run`. The recipe reads it from the environment, so any text reaches simphone as it is, `'` included.
+export GOAL
 # The control method of `sim-run`, e.g. `model`; empty: the app's default. `simphone` lists the methods.
 METHOD     ?=
 # The directory `sim-run` writes its run log into (run.json, steps.jsonl, one screenshot per step); empty: no log.
 LOG        ?=
+# The first line of `sim-serve` and `sim-run`: they stop with a hint when SIM_PHONE is not set.
+NEED_SIM_PHONE = @test -n '$(SIM_PHONE)' || { echo 'Set SIM_PHONE=<UDID>, a booted simulator: xcrun simctl list devices booted' >&2; exit 2; }
 
 C_FILES := $(wildcard firmware/src/*.[ch] firmware/tests/host/*.[ch] firmware/tests/host/stubs/zephyr/*.h firmware/tests/host/stubs/zephyr/sys/*.h)
 
@@ -90,10 +94,12 @@ ios-sim-install: ios-sim-build ## Install the app on the booted simulator IOS_SI
 	$(XCODE) xcrun simctl launch --terminate-running-process '$(IOS_SIM)' com.leonardocascianelli.hidphone
 
 sim-serve: ## Run the simulator rig on SIM_PHONE: frames on :8765, board on :8766 (docs/simulator.md)
+	$(NEED_SIM_PHONE)
 	cd ios/Sim && $(XCODE) swift run simphone serve --udid '$(SIM_PHONE)' --app-sim '$(IOS_SIM)'
 
-sim-run: ## Run the agent loop on SIM_PHONE without the app: make sim-run GOAL="..." [METHOD=model] [LOG=dir] (docs/simulator.md)
-	cd ios/Sim && $(XCODE) swift run simphone run '$(GOAL)' --udid '$(SIM_PHONE)' $(if $(METHOD),--method '$(METHOD)') $(if $(LOG),--log '$(abspath $(LOG))')
+sim-run: ## Run the agent loop on SIM_PHONE without the app: make sim-run SIM_PHONE=<UDID> GOAL="..." [METHOD=model] [LOG=dir]
+	$(NEED_SIM_PHONE)
+	cd ios/Sim && $(XCODE) swift run simphone run "$$GOAL" --udid '$(SIM_PHONE)' $(if $(METHOD),--method '$(METHOD)') $(if $(LOG),--log '$(abspath $(LOG))')
 
 clean: ## Delete the build output
 	rm -rf $(BUILD)

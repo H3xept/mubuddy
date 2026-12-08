@@ -17,12 +17,14 @@ public actor SimulatorBoard {
     /// - Parameters:
     ///   - udid: the booted simulator to drive.
     ///   - pasteboardSource: the simulator that the app runs on. `key cmd+v` first copies its pasteboard to `udid`
-    ///     when it changed since the last copy, as the phone's own pasteboard holds what the app put there.
+    ///     when the app wrote it since the start, as the phone's own pasteboard holds what the app put there. A copy
+    ///     made inside `udid` stays until the app writes again.
     public init(axe: URL, udid: String, pasteboardSource: String? = nil) async throws {
         self.axe = try await AXeServe(axe: axe, udid: udid)
         screen = try await self.axe.screen()
         self.udid = udid
         self.pasteboardSource = pasteboardSource
+        if let pasteboardSource { lastPasteboard = try await simctl(["pbpaste", pasteboardSource]) }
     }
 
     /// Runs `command`; throws the board's reason when it fails, e.g. `typed 3 of 5: bad argument`.
@@ -35,10 +37,16 @@ public actor SimulatorBoard {
                 try await axe.run(["touch"] + point(p) + ["--down", "--up", "--delay", format(Double(ms) / 1000)])
             case .longpress(let p, let ms):
                 // AXe holds one touch for at most 10 s, the board for up to 60 s. A lone `--down` or `--up` costs
-                // about 0.8 s more than a held touch, so only longer holds take this path.
+                // about 0.8 s more than a held touch, so only longer holds take this path. A failed `--up` is tried
+                // once more, as a touch left down is a press without a release.
                 try await axe.run(["touch"] + point(p) + ["--down"])
                 try? await Task.sleep(for: .milliseconds(ms))
-                try await axe.run(["touch"] + point(p) + ["--up"])
+                let up = ["touch"] + point(p) + ["--up"]
+                do {
+                    try await axe.run(up)
+                } catch {
+                    try await axe.run(up)
+                }
             case .drag(let from, let to, let ms):
                 let glide = ms > 0 ? ms : BoardCommand.glideMilliseconds(from: from, to: to)
                 let (start, end) = (screen.point(from), screen.point(to))

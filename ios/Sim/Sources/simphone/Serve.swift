@@ -14,7 +14,7 @@ func serve(udid: String, appSim: String?) async -> Int32 {
         let screen = simulator.screen
         log("""
             serving \(udid) (\(Int(screen.width)) x \(Int(screen.height)) pt): frames on http://127.0.0.1:\(FrameServer.defaultPort) \
-            (token "\(FrameServer.simulatorToken)"), board on 127.0.0.1:\(BoardServer.defaultPort)
+            (token "\(SimulatorRig.token)"), board on 127.0.0.1:\(SimulatorRig.boardPort)
             """)
     } catch {
         log("\(error)")

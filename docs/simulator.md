@@ -11,18 +11,21 @@ The code is the Swift package `ios/Sim`: the library `SimRig` and the executable
 
 An app in the background is suspended in the simulator, and the agent's first action leaves the app. So the app runs on
 one simulator and stays in front, and `simphone` drives a second one. The app cannot tell the difference: it reads frames
-from `127.0.0.1:8765` with the real `FrameClient` and sends board lines through the real `BoardSession`, `ActionRunner`
-and `ActionPlanner`. A simulator build of the app differs in two places only: the board transport is TCP instead of
-Bluetooth, and the frame token is the fixed string `simulator`. Simulators share the Mac's loopback interface.
+from `127.0.0.1:8765` with the real `FrameClient` and sends board lines through the real `FramePhone`, `ActionRunner`
+and `BoardSession`. A simulator build of the app differs in two places only: the board transport is TCP instead of
+Bluetooth, and the frame token is the fixed string `simulator`. Both values, and the board's port, are in FrameKit's
+`SimulatorRig`, which the app and the rig share. Simulators share the Mac's loopback interface.
 
 ## The two simulators
 
 | Simulator | Role | Default |
 | --- | --- | --- |
 | A, the app host | Runs HIDPhone in front (`make ios-sim-install`) | `IOS_SIM ?= iPhone 17e` |
-| B, the driven phone | The screen the agent sees and acts on (`make sim-serve`) | `SIM_PHONE ?= D5D9FC2A-7CD1-482B-8ADA-F3DC8C1B5E39` (iPhone 17) |
+| B, the driven phone | The screen the agent sees and acts on (`make sim-serve`) | None: set `SIM_PHONE=<UDID>` |
 
-Boot both before you start: `xcrun simctl boot <UDID>`, and `open -a Simulator` to see them.
+Boot both before you start: `xcrun simctl boot <UDID>`, and `open -a Simulator` to see them. `xcrun simctl list
+devices booted` lists the booted ones with their UDIDs. `make sim-serve` and `make sim-run` stop with this hint when
+`SIM_PHONE` is not set.
 
 ## Install AXe
 
@@ -38,8 +41,7 @@ AXe needs Xcode's developer directory, not the Command Line Tools; the Makefile 
 ## Start it
 
 ```sh
-make sim-serve                     # simulator SIM_PHONE, pasteboard source IOS_SIM
-make sim-serve SIM_PHONE=<UDID>    # another simulator
+make sim-serve SIM_PHONE=<UDID>    # pasteboard source IOS_SIM
 ```
 
 `simphone serve --udid <UDID> [--app-sim <UDID or name>]` prints one line when it is ready:
@@ -48,7 +50,9 @@ make sim-serve SIM_PHONE=<UDID>    # another simulator
 simphone: serving D5D9FC2A-... (402 x 874 pt): frames on http://127.0.0.1:8765 (token "simulator"), board on 127.0.0.1:8766
 ```
 
-Ctrl+C stops it, and with it every `axe` process it started. Then start the app on simulator A; it connects by itself.
+Ctrl+C, a `kill`, or closing the terminal stops it, and with it every `axe` process it started. A second Ctrl+C stops
+the `axe` processes at once and exits with status 130, for an `axe` that hangs. Then start the app on simulator A; it
+connects by itself.
 
 | Port | What | Details |
 | --- | --- | --- |
@@ -59,7 +63,15 @@ The board answers the verbs that the app can send: `tap`, `longpress`, `drag`, `
 `reset` and `result`, with the firmware's reply and error texts. `info` answers `fw=sim ptr=abs ready=1 buttons=0 bonds=1
 pair=0 up=<ms>`. Positions are the firmware's units 0..32767, mapped to the simulator's screen points. Any other verb,
 `press` or `scroll` for example, gets `err unknown command`. `key cmd+v` first copies the pasteboard of the `--app-sim`
-simulator to the driven one when it changed, as the phone's own pasteboard holds what the app put there.
+simulator to the driven one when the app wrote it since the rig started, as the phone's own pasteboard holds what the
+app put there; a copy made inside the driven simulator stays until then.
+
+The emulated board differs from section 1 of `docs/protocol.md` in three ways:
+
+- It has no queue of 4 commands and never answers `busy`: each line waits until the one before it ran.
+- It answers `bad argument` to the media keys (`key volup`, `key eject`, ...), where the firmware answers `ok`: AXe
+  sends only keys of the keyboard page.
+- A `longpress` over 10 s is a separate touch down and up. When the up fails, the rig tries it once more.
 
 Each command line and its reply are logged with the time it took. A command that ran longer than the app waits for its
 reply is logged with `SLOW`.
@@ -75,8 +87,8 @@ check of a decider, a prompt or a model: no app build, no Settings to fill in, o
 
 ```sh
 export HIDPHONE_JEV_KEY=<TypeSafe key>     # OPENROUTER_API_KEY already serves the default chat model
-make sim-run GOAL="Open Settings and show the About page"
-make sim-run GOAL="..." METHOD=model SIM_PHONE=<UDID> LOG=/tmp/run1
+make sim-run SIM_PHONE=<UDID> GOAL="Open Settings and show the About page"
+make sim-run SIM_PHONE=<UDID> GOAL="Open Leo's notes" METHOD=model LOG=/tmp/run1
 simphone run "<goal>" --udid <UDID> [--method <id>] [--steps N] [--log DIR]
 ```
 
@@ -93,7 +105,7 @@ the seconds the model took to decide and the simulator to act. The last line is 
 `stopped: <why>`, exit status 1. `done` is the model's claim: look at the screen to know whether the goal was reached.
 A question of the model (`ask_user`) reads its answer from standard input; at the end of the input the run stops.
 `--log DIR` writes the run log of `RunRecorder` into DIR: `run.json`, `steps.jsonl` and the screenshot of each step.
-Ctrl+C cancels the run and stops the AXe processes.
+Ctrl+C cancels the run and stops the AXe processes; a second Ctrl+C stops them at once.
 
 The models come from the environment. An unset variable keeps the default of the app's Settings.
 
@@ -104,13 +116,14 @@ The models come from the environment. An unset variable keeps the default of the
 | `HIDPHONE_JEV_URL`, `HIDPHONE_JEV_MODEL` | `https://api.typesafe.ai/v1`, `jev-1.14.0` |
 | `HIDPHONE_JEV_KEY` | none: a method that needs Jev refuses to start without it |
 
-The phone of the run is `SimPhone`, the `Phone` adapter of the rig. Its frames come from a frame server on a free
-loopback port, so a run can go on next to `simphone serve` on another simulator. Its actions run on the same
-`SimulatorBoard` as the TCP board. After an action it waits until no new frame arrived for 0.6 s, at most 3 s; no new
-frame in 3 s gives the result `ok, but the screen did not change`. A text that `ActionPlanner` pastes goes straight
-to the driven simulator's pasteboard.
+The phone of the run is AgentKit's `FramePhone`, the one the app uses, with the rig's executor in place of the
+app's `ActionRunner` (`SimPhone`). Its frames come from a frame server on a free loopback port, so a run can go on
+next to `simphone serve` on another simulator. Its steps run on the same `SimulatorBoard` as the TCP board. After an
+action it waits until no new frame arrived for 1 s, at most 3 s; no new frame in 3 s gives the result `ok, but the
+screen did not change`. A `wait` waits for the screen only when it changed during the wait. A text that
+`ActionPlanner` pastes goes straight to the driven simulator's pasteboard.
 
-Use the app instead when the check concerns the app's own code: `BoardPhone`, the board link (`BoardSession` and its
+Use the app instead when the check concerns the app's own code: `ActionRunner`, the board link (`BoardSession` and its
 ids, deadlines and retries), the Agent tab, the Settings and the Keychain. A run of `simphone run` passes through none
 of them.
 
@@ -139,6 +152,9 @@ AXe.stopAll()                                                     // before the 
 - **Paste with a hardware key.** `key cmd+v` reached the simulator, but the Reminders title field did not paste with it
   in our test on iOS 27.2, also when AXe sent the keys alone. A goal that types emoji or other non-ASCII text through
   the clipboard may not complete on the rig.
+- **Settle times on the phone.** `FramePhone` waits for a quiet time of 1 s, at most 3 s, after an action. Both values
+  come from AXe's capture on the simulator (a first frame 0.1 to 0.6 s after the reply, bursts 0.8 s apart), not from
+  ReplayKit on a phone.
 - **The firmware's own gestures.** The board's touch paths and timing are AXe's, not the firmware's: a `drag` is AXe's
   swipe, and `reset` has nothing to release.
 - **Spotlight from inside an app.** On the simulator `key cmd+space` opens Spotlight only from the home screen, also

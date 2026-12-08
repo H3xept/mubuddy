@@ -1,15 +1,14 @@
 import Foundation
+import FrameKit
 import Network
 import os
 
-/// The emulated board on TCP `127.0.0.1:8766`: docs/protocol.md section 1 over a byte stream, for the simulator
-/// build of the app. One client at a time, as the board takes one phone: a second connection is closed at once, and
-/// the app's transport tries again every second. Every line goes through one queue and runs alone, in arrival order,
-/// as on the board. A reply goes back on the connection that sent the line; when that connection has closed, the reply
-/// is lost and `result` recovers it.
+/// The emulated board on TCP `127.0.0.1:8766` (`SimulatorRig.boardPort`): docs/protocol.md section 1 over a byte
+/// stream, for the simulator build of the app. One client at a time, as the board takes one phone: a second
+/// connection is closed at once, and the app's transport tries again every second. Every line goes through one queue
+/// and runs alone, in arrival order, as on the board. A reply goes back on the connection that sent the line; when
+/// that connection has closed, the reply is lost and `result` recovers it.
 public final class BoardServer: Sendable {
-    public static let defaultPort: UInt16 = 8766
-
     private let board: SimulatorBoard
     private let queue = DispatchQueue(label: "simphone.board")
     private let lines: AsyncStream<(LineReader.Event, NWConnection)>
@@ -22,7 +21,7 @@ public final class BoardServer: Sendable {
     }
 
     /// Opens the listener on 127.0.0.1 and returns once it accepts connections.
-    public func start(port: UInt16 = BoardServer.defaultPort) async throws {
+    public func start(port: UInt16 = SimulatorRig.boardPort) async throws {
         let parameters = NWParameters.tcp
         parameters.allowLocalEndpointReuse = true
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
