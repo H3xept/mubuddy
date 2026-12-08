@@ -286,11 +286,25 @@ static int64_t drag_hold_ms(uint32_t ms)
 
 static void a_drag_takes_the_time_it_was_given(void)
 {
-	/* The stroke takes MS. The rest before the lift adds a fixed 120 ms. */
+	/* The stroke takes MS. The press hold and the rest before the lift add a fixed 150 ms. */
 	for (uint32_t ms = 400; ms <= ACT_DRAG_MAX_MS; ms += 800) {
 		int64_t hold = drag_hold_ms(ms);
 
 		CHECK(hold >= ms && hold <= ms + 200);
+	}
+}
+
+static void a_drag_sends_its_press_alone(void)
+{
+	/* The phone gets each report in a connection event of up to 15 ms. */
+	reset();
+	CHECK_INT(act_drag(1000, 1000, 30000, 30000, 400), 0);
+	const struct report *press = first_of(BUTTONS, HID_BUTTON_LEFT);
+
+	CHECK(press != NULL && press + 1 < &reports[report_count]);
+	if (press) {
+		CHECK(press[1].kind == MOVE);
+		CHECK(press[1].at_ms - press->at_ms > 15);
 	}
 }
 
@@ -382,6 +396,7 @@ int main(void)
 	a_phone_that_is_not_ready_gets_nothing();
 	a_tap_moves_then_presses_then_releases();
 	a_drag_takes_the_time_it_was_given();
+	a_drag_sends_its_press_alone();
 	a_move_by_stays_on_the_screen();
 	no_failure_leaves_the_button_down();
 	long_gestures_keep_the_watchdog_fed();

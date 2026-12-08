@@ -88,6 +88,8 @@ async function poll() {
       if (cmd.text === 'hide') { text.blur(); text.style.display = 'none'; }
     } catch (e) {
       status.textContent = 'bench unreachable, retrying…';
+      // A restarted bench counts from 1 again: poll from 0 so its first answer counts as new.
+      v = 0;
       lost = true;
       await new Promise((r) => setTimeout(r, 1000));
     }

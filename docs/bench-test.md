@@ -86,6 +86,10 @@ writes every page event of every run to a JSON Lines file in `build/bench/`
 (`--log` selects another file). The summary gives the failed runs and how far
 along the path the press landed in the passing runs.
 
+200 runs take about 14 minutes. Before the run, turn on Portrait Orientation
+Lock in Control Center. A turn to landscape and back moves the page away from
+the calibration, and the next runs press at the wrong place and fail.
+
 ### Watchdog checks
 
 ```sh

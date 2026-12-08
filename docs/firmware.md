@@ -109,7 +109,20 @@ bootloader jumps to the new firmware without a reset. The Adafruit
 bootloader feeds all eight reload registers in its event loop
 (`wait_for_events()` in `lib/sdk11/components/libraries/bootloader_dfu/bootloader.c`,
 since commit `94e23a9` of November 2018). It therefore stays in UF2 mode for
-as long as the drive waits for a file.
+as long as the drive waits for a file. On the bench, the drive stayed for
+23 s after `bootloader` with the watchdog running, and the next flash worked.
+
+### The hang drill
+
+The Kconfig option `APP_HANG_DRILL` builds a firmware that hangs on purpose.
+After a command that leaves a button pressed, the worker calls
+`k_sleep(K_FOREVER)` and stops feeding the watchdog. Build it into
+`build/drill` with `-DCONFIG_APP_HANG_DRILL=y`, flash it, and run
+`uv run tools/bench/bench.py --watchdog` (see `docs/bench-test.md`). The script
+sends `move` and then `press`, so the worker hangs with the button down. On 0.3.1, the
+USB port went away 7.9 s after the press. The page saw one press and one
+lift, and the iPhone was ready again 10.1 s after the press. Flash the normal
+firmware back after the drill.
 
 ## The host link
 
@@ -178,4 +191,7 @@ and waits for the new firmware to answer `info`.
 
 - The board advertises at any time, also when the pairing window is closed.
 - The USB vendor and product IDs are Zephyr's sample values, and the Device Information PnP IDs are Nordic's sample values.
-- A drag fails rarely: 2 of about 50 bench-timed drags on 0.2.0 and 0.3.0. In the 0.3.0 failure, the page saw 2 presses and 1 lift, and the first press landed 6.8 px along the path. The cause is not established. iOS may register the press late, after the first glide step.
+- A drag fails rarely. The bench mode `--drags` measured 98 of 100 drags with one press and one lift on 0.3.0. The cause is not established. The press is not late: in 99 runs it landed within 0.3 px of its target. The failed runs had these page events:
+  - Run 1: a press of pointer type `mouse` at (83, 214), the first glide position, then 5 ms later the touch press at the target (79, 209). The touch then moved with its y stuck near 229 px and lifted 246 px from its target. The firmware sends the press and the first glide report 0 ms apart, so both travel in one connection event (11.25 to 15 ms).
+  - Run 5: one touch drew the whole path. At 298 ms a second touch pressed at (241, 347) and lifted 82 ms later. The first touch lifted at its target.
+  - Run 10 (one press and one lift, a wrong lift): at 178 ms the pointer jumped from (173, 311) to (315, 385), then drifted back, and lifted 149 px from its target.

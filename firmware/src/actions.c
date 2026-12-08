@@ -11,6 +11,7 @@
 /* Timing from upstream ESP32 iPhone Agent, measured on iPhones and iPads. */
 #define SETTLE_MS     60 /* move -> press: iOS ignores X/Y in a report that changes a button */
 #define CLICK_HOLD_MS 60
+#define PRESS_MS      30   /* press -> first drag step: more than one connection interval (15 ms) */
 #define STEP_MS       8    /* one report per step while gliding */
 #define GLIDE_STEP    245  /* of 32767 per step: a list scrolls as far as it is dragged */
 #define FLICK_STEP    2000 /* a fast stroke for system gestures (Home) */
@@ -224,6 +225,10 @@ int act_drag(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, uint32_t ms)
 	TRY(ready());
 	TRY(point(x1, y1));
 	TRY(hid_mouse_buttons(HID_BUTTON_LEFT));
+	/* The press travels alone: in a connection event with the first step, iOS once saw a
+	 * second press at that step.
+	 */
+	wait_ms(PRESS_MS);
 	if (ms) {
 		/* A stroke longer than MAX_REPORTS steps keeps its duration: the steps spread out.
 		 */
