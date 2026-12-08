@@ -110,7 +110,9 @@ actor AXeServe {
         try Self.check(ready)
     }
 
+    /// A line that no command waits for is not a reply: it is dropped and logged.
     private func deliver(_ line: String) {
+        guard !waiting.isEmpty else { return log("axe serve: dropped a line that no command waits for: \(line)") }
         waiting.removeFirst().resume(returning: line)
     }
 

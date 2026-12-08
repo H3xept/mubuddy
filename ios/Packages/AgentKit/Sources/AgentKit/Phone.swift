@@ -75,7 +75,8 @@ public struct PhoneError: Error, Equatable, Sendable, CustomStringConvertible {
 }
 
 /// The phone as the agent loop uses it: it can be looked at and acted on.
-/// The app's adapter reads frames from the frame server and sends commands through the board.
+/// `FramePhone` reads frames from a frame server and runs the steps of an action through an executor, the app's or
+/// the simulator rig's.
 public protocol Phone: Sendable {
     /// The newest frame of the screen. Throws `PhoneError` when there is none.
     func screenshot() async throws -> Screenshot

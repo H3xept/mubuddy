@@ -1,5 +1,7 @@
 import AgentKit
 import Foundation
+import FrameKit
+import os
 import SimRig
 
 let usage = """
@@ -7,7 +9,8 @@ let usage = """
            simphone run "<goal>" --udid <UDID> [--method <id>] [--steps N] [--log DIR]
 
       serve: makes the booted simulator <UDID> look like the phone hardware: its screen on the frame API
-        (http://127.0.0.1:8765, token "simulator") and an emulated board on TCP 127.0.0.1:8766.
+        (http://127.0.0.1:\(FrameServer.defaultPort), token "\(SimulatorRig.token)") and an emulated board on TCP \
+    127.0.0.1:\(SimulatorRig.boardPort).
         --app-sim: the simulator the app runs on; `key cmd+v` first copies its pasteboard.
       run: the agent loop of AgentKit on simulator <UDID>, without the app. One line per step, then
         `done: <summary>` (exit status 0) or `stopped: <why>` (exit status 1). A question reads its answer from stdin.
@@ -17,7 +20,8 @@ let usage = """
         --log: writes the run log into DIR: run.json, steps.jsonl and the screenshot of each step.
         The models come from the environment; an unset variable keeps the app's default:
           \(ModelRole.allCases.map { EndpointVariables($0).usage }.joined(separator: "\n      "))
-      Finds AXe through $AXE, else $PATH. Ctrl+C stops it, with every AXe process it started.
+      Finds AXe through $AXE, else $PATH. Ctrl+C stops it, with every AXe process it started; a second Ctrl+C
+        stops the AXe processes at once and exits with status 130.
     """
 
 /// The value of each `--name value` pair; nil when a word is not such a pair or a name is not in `allowed`.
@@ -59,14 +63,20 @@ default:
     exitWithUsage()
 }
 
-// Ctrl+C and SIGTERM cancel the work; it ends, and then the AXe children stop before simphone exits.
+// Ctrl+C, SIGTERM and SIGHUP (the terminal closed) cancel the work; it ends, and then the AXe children stop before
+// simphone exits. A hung `axe` can keep the work from ending, so a second signal stops the children at once and exits.
 // A write to a closed pipe is an error, not a signal.
-for signal in [SIGINT, SIGTERM, SIGPIPE] {
+for signal in [SIGINT, SIGTERM, SIGHUP, SIGPIPE] {
     Darwin.signal(signal, SIG_IGN)
 }
-let stopSources = [SIGINT, SIGTERM].map { [work] signal in
+let signalled = OSAllocatedUnfairLock(initialState: false)
+let stopSources = [SIGINT, SIGTERM, SIGHUP].map { [work] signal in
     let source = DispatchSource.makeSignalSource(signal: signal, queue: .main)
-    source.setEventHandler { work.cancel() }
+    source.setEventHandler {
+        guard signalled.withLock({ seen in defer { seen = true }; return seen }) else { return work.cancel() }
+        AXe.stopAll()
+        exit(130)
+    }
     source.resume()
     return source
 }

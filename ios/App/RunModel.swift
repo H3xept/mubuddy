@@ -62,7 +62,7 @@ final class RunModel {
         // A run without its log is still a run: the log is for later study, not for the user now.
         let recorder = try? RunRecorder(directory: Self.newRunDirectory(), info: info)
         let loop = AgentLoop(
-            phone: BoardPhone(frames: frames, runner: ActionRunner(session: board)), decider: method.makeDecider(models))
+            phone: FramePhone.board(frames: frames, session: board), decider: method.makeDecider(models))
 
         steps = []
         phase = .looking(step: 1)

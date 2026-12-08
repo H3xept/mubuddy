@@ -69,16 +69,13 @@ public final class FrameFeed: Sendable {
 }
 
 extension FrameServer {
-    /// The token of the rig's frame API; the simulator build of the app uses the same fixed string.
-    public static let simulatorToken = "simulator"
-
     /// The real frame server on 127.0.0.1, fed with the screen of simulator `udid`, as the broadcast extension feeds
     /// it on the phone. `port` 0 picks a free port: read it from `port`. A `POST /config` restarts the capture with
     /// the new settings; when that fails the rig stops, as it cannot serve frames.
     public static func simulator(axe: URL, udid: String, screen: Screen, port: UInt16) async throws -> FrameServer {
         let store = FrameStore()
         let feed = FrameFeed(axe: axe, udid: udid, screen: screen, store: store)
-        let server = FrameServer(store: store, options: .init(port: port, auth: .token(simulatorToken), lanAddress: { nil })) { config in
+        let server = FrameServer(store: store, options: .init(port: port, auth: .token(SimulatorRig.token), lanAddress: { nil })) { config in
             do {
                 try feed.start(config)
             } catch {

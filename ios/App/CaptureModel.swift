@@ -96,7 +96,7 @@ final class CaptureModel {
     /// The token the extension also reads from the keychain. The simulator rig's frame server takes a fixed one.
     private static func token() throws -> String {
         #if targetEnvironment(simulator)
-        "simulator"
+        SimulatorRig.token
         #else
         try SharedToken.loadOrCreate()
         #endif

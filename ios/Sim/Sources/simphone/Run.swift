@@ -51,7 +51,7 @@ func run(goal: String, udid: String, method: ControlMethod, stepLimit: Int?, log
         return 2
     }
 
-    let phone: SimPhone
+    let phone: FramePhone
     let recorder: RunRecorder?
     do {
         phone = try await SimPhone.start(axe: AXe.locate(), udid: udid)
