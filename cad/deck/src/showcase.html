@@ -1,0 +1,558 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TESSERA · the HIDPhone card</title>
+<style>
+:root {
+  --ink: #0E0F12;
+  --paper: #F4F2EC;
+  --signal: #F26A1B;
+  --blue: #5AA9E6;
+  --grey: #8A8C91;
+  --sans: "Helvetica Neue", "Inter", system-ui, sans-serif;
+  --mono: "SF Mono", "JetBrains Mono", Menlo, monospace;
+}
+@page { size: 1920px 1080px; margin: 0; }
+* { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+html, body { margin: 0; padding: 0; background: var(--ink); }
+
+/* ---------- slide frame ---------- */
+.slide {
+  position: relative;
+  width: 1920px;
+  height: 1080px;
+  overflow: hidden;
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--sans);
+  break-after: page;
+  page-break-after: always;
+}
+.slide:last-of-type { break-after: auto; page-break-after: auto; }
+.slide.light { background: var(--paper); color: var(--ink); }
+
+.foot {
+  position: absolute; left: 80px; right: 80px; bottom: 34px; z-index: 5;
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: baseline;
+  font: 400 15px/1 var(--mono); letter-spacing: .06em; color: var(--grey);
+}
+.foot b { font-weight: 400; color: var(--paper); }
+.light .foot b { color: var(--ink); }
+.foot .sec { text-align: center; }
+.foot .num { text-align: right; }
+.foot .num::before { content: ""; display: inline-block; width: 28px; height: 1px; background: currentColor; vertical-align: middle; margin-right: 12px; }
+
+.lbl { font: 400 18px/1.4 var(--mono); letter-spacing: .04em; color: var(--grey); text-transform: lowercase; }
+.lbl .o, .o { color: var(--signal); }
+.lbl .b { color: var(--blue); }
+h1, h2, p { margin: 0; }
+h2 { font-weight: 500; font-size: 104px; line-height: .95; letter-spacing: -.035em; }
+.img { position: absolute; display: block; object-fit: cover; }
+/* dark-stage images are baked flat by cad/deck/bake.py (blend with ink, faded edges) */
+
+/* ---------- 01 cover ---------- */
+.s-cover .img { left: 470px; top: 196px; width: 1360px; height: 850px; object-position: 50% 50%; }
+.s-cover h1 {
+  position: absolute; left: 72px; top: 76px;
+  font-weight: 700; font-size: 236px; line-height: .8; letter-spacing: -.045em;
+}
+.s-cover .desc { position: absolute; left: 82px; top: 300px; font: 400 30px/1.3 var(--mono); letter-spacing: .02em; }
+.s-cover .desc .o { margin-right: 14px; }
+.s-cover .meta { position: absolute; right: 80px; top: 84px; text-align: right; }
+.s-cover .note { position: absolute; left: 82px; bottom: 96px; max-width: 360px; }
+
+/* ---------- 02 premise ---------- */
+.s-premise .lead { position: absolute; left: 160px; top: 150px; font-size: 22px; }
+.s-premise .verb .lbl { padding-right: 20px; }
+.s-premise .verbs { position: absolute; left: 150px; top: 205px; }
+.s-premise .verb {
+  display: grid; grid-template-columns: 980px 640px; align-items: baseline;
+  border-top: 1px solid rgba(138,140,145,.35);
+}
+.s-premise .verb:last-child { border-bottom: 1px solid rgba(138,140,145,.35); }
+.s-premise .verb span:first-child { font-weight: 500; font-size: 168px; line-height: 1.02; letter-spacing: -.045em; }
+.s-premise .verb .lbl { font-size: 19px; }
+.s-premise .verb.last span:first-child { color: var(--signal); }
+
+/* ---------- 03 object ---------- */
+.s-object .k { position: absolute; left: 80px; top: 80px; }
+.s-object .dims { position: absolute; left: 80px; top: 150px; }
+.s-object .dim { display: flex; align-items: baseline; gap: 22px; height: 200px; }
+.s-object .dim .n { font-weight: 500; font-size: 170px; letter-spacing: -.05em; line-height: 1; font-variant-numeric: tabular-nums; }
+.s-object .dim .lbl { line-height: 1.3; }
+.s-object .cap { position: absolute; left: 82px; top: 790px; width: 560px; font-size: 26px; line-height: 1.35; color: var(--paper); }
+.s-object .cap .lbl { display: block; margin-top: 14px; font-size: 16px; }
+.s-object svg { position: absolute; left: 830px; top: 62px; width: 1010px; height: 929px; }
+.drw text { font-family: var(--mono); fill: var(--grey); }
+.drw .t { font-size: 1.75px; letter-spacing: .04px; }
+.drw .d { font-size: 2.5px; fill: var(--paper); }
+.drw .ln { fill: none; stroke: var(--paper); stroke-width: 1.4; vector-effect: non-scaling-stroke; }
+.drw .th { fill: none; stroke: var(--grey); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.drw .hid { fill: none; stroke: var(--grey); stroke-width: 1; stroke-dasharray: 6 5; vector-effect: non-scaling-stroke; }
+.drw .bl { fill: rgba(90,169,230,.16); stroke: var(--blue); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+.drw .sg { fill: var(--signal); }
+.drw .sgl { fill: none; stroke: var(--signal); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.drw .ko { paint-order: stroke; stroke: var(--ink); stroke-width: .8px; stroke-linejoin: round; }
+
+/* ---------- 04 phone (full bleed) ---------- */
+.s-phone .img { inset: 0; width: 1920px; height: 1080px; object-position: 50% 50%; }
+.s-phone .txt { position: absolute; left: 80px; bottom: 112px; width: 640px; }
+.s-phone .txt p:first-child { font-weight: 500; font-size: 64px; line-height: 1; letter-spacing: -.03em; margin-bottom: 26px; }
+
+/* ---------- 05 inside ---------- */
+.s-inside .img { left: 640px; top: 40px; width: 1240px; height: 930px; object-fit: contain; }
+.s-inside h2 { position: absolute; left: 80px; top: 80px; }
+.s-inside .parts { position: absolute; left: 80px; top: 0; width: 470px; }
+.s-inside .part { position: absolute; left: 0; width: 470px; border-top: 1px solid rgba(138,140,145,.45); padding-top: 10px; }
+.s-inside .part .nm { font-size: 30px; font-weight: 500; letter-spacing: -.01em; line-height: 1.1; }
+.s-inside .part .nm i { font: normal 400 16px/1 var(--mono); color: var(--signal); display: inline-block; width: 40px; vertical-align: 5px; }
+.s-inside .part .lbl { font-size: 16px; margin-top: 6px; padding-left: 40px; }
+.s-inside svg { position: absolute; inset: 0; width: 1920px; height: 1080px; pointer-events: none; }
+.s-inside .lead { fill: none; stroke: var(--paper); stroke-width: 1; opacity: .75; }
+.s-inside .dot { fill: var(--signal); }
+.s-inside .chip rect { fill: var(--ink); stroke: rgba(244,242,236,.75); stroke-width: 1; }
+.s-inside .chip text { font: 400 16px var(--mono); fill: var(--paper); text-anchor: middle; dominant-baseline: central; }
+
+/* ---------- 06 hackable ---------- */
+.s-hack .img { left: 0; top: 0; width: 900px; height: 1080px; object-position: 80% 50%; }
+.s-hack h2 { position: absolute; left: 1000px; top: 96px; }
+.s-hack ol { position: absolute; left: 1000px; top: 330px; width: 820px; margin: 0; padding: 0; list-style: none; }
+.s-hack li { display: grid; grid-template-columns: 64px 1fr; padding: 18px 0 20px; border-top: 1px solid rgba(138,140,145,.35); }
+.s-hack li .lbl { padding-top: 6px; }
+.s-hack li h3 { margin: 0 0 6px; font-size: 32px; font-weight: 500; letter-spacing: -.015em; }
+.s-hack li p { font-size: 21px; line-height: 1.38; color: #C9C8C3; }
+.s-hack code { font: 400 .88em var(--mono); color: var(--paper); }
+
+/* ---------- 07 the ear ---------- */
+.s-ear .img { left: 800px; top: 0; width: 1120px; height: 1080px; object-position: 42% 50%; }
+.s-ear h2 { position: absolute; left: 80px; top: 96px; }
+.s-ear .facts { position: absolute; left: 82px; top: 370px; width: 640px; }
+.s-ear .facts div { border-top: 1px solid rgba(138,140,145,.35); padding: 14px 0 16px; font-size: 23px; line-height: 1.3; color: #C9C8C3; }
+.s-ear .facts .lbl { display: block; font-size: 15px; margin-bottom: 4px; }
+
+/* ---------- 08 assembly ---------- */
+.s-build .img { left: 720px; top: 0; width: 1200px; height: 1080px; object-position: 22% 50%; }
+.s-build h2 { position: absolute; left: 80px; top: 96px; }
+.s-build .sub { position: absolute; left: 82px; top: 330px; width: 560px; }
+.s-build ol { position: absolute; left: 80px; top: 430px; margin: 0; padding: 0; list-style: none; counter-reset: st; }
+.s-build li { counter-increment: st; display: flex; align-items: baseline; gap: 26px; font-size: 34px; line-height: 1; letter-spacing: -.01em; height: 76px; }
+.s-build li::before { content: counter(st, decimal-leading-zero); font: 400 18px/1 var(--mono); color: var(--grey); width: 32px; }
+.s-build li:last-child::before { color: var(--signal); }
+
+/* ---------- 09 remix ---------- */
+.s-remix .img { left: 700px; top: 0; width: 1220px; height: 1030px; }
+.s-remix h2 { position: absolute; left: 80px; top: 96px; font-size: 112px; }
+.s-remix .code { position: absolute; left: 80px; top: 470px; width: 600px; font: 400 21px/1.6 var(--mono); color: var(--paper); }
+.s-remix .code .c { color: var(--grey); }
+.s-remix .code div + div { margin-top: 22px; }
+.s-remix .tail { position: absolute; left: 80px; top: 880px; width: 560px; font-size: 26px; line-height: 1.3; }
+.s-remix .tag { position: absolute; font: 400 15px/1 var(--mono); color: var(--grey); letter-spacing: .05em; }
+
+/* ---------- 10 wiring (light) ---------- */
+.s-board .img { left: 80px; top: 80px; width: 1180px; height: 880px; object-position: 50% 50%; }
+.s-board .k { position: absolute; left: 1340px; top: 96px; }
+.s-board h2 { position: absolute; left: 1336px; top: 150px; font-size: 92px; }
+.s-board .facts { position: absolute; left: 1340px; top: 520px; width: 500px; }
+.s-board .facts div { border-top: 1px solid rgba(14,15,18,.25); padding: 14px 0 16px; font-size: 23px; line-height: 1.3; }
+.s-board .facts .lbl { display: block; font-size: 15px; margin-bottom: 4px; color: #6E7075; }
+
+/* ---------- 11 numbers ---------- */
+.s-num .k { position: absolute; left: 80px; top: 80px; }
+.s-num .cols { position: absolute; left: 80px; top: 160px; width: 1760px; display: grid; grid-template-columns: 1fr 1fr 1fr; column-gap: 60px; }
+.s-num .col { border-top: 1px solid rgba(138,140,145,.45); padding-top: 22px; }
+.s-num .big { font-weight: 500; font-size: 212px; letter-spacing: -.055em; line-height: 1; white-space: nowrap; }
+.s-num .big small { font-size: 64px; letter-spacing: -.02em; margin-left: 8px; }
+.s-num .tagx { display: inline-block; font: 400 16px/1 var(--mono); color: var(--signal); border: 1px solid var(--signal); padding: 6px 8px 5px; margin: 18px 0 16px; letter-spacing: .06em; }
+.s-num .tagx.g { color: var(--grey); border-color: var(--grey); }
+.s-num .col p { font-size: 24px; line-height: 1.32; }
+.s-num .col .lbl { margin-top: 12px; font-size: 15px; }
+.s-num .bar { position: absolute; left: 80px; top: 758px; width: 1760px; }
+.s-num .bar .lbl.top { margin-bottom: 14px; }
+.s-num .segs { display: flex; height: 34px; }
+.s-num .segs i { display: block; height: 100%; border-right: 2px solid var(--ink); background: #3A3C42; }
+.s-num .segs i.hi { background: var(--signal); }
+.s-num .segs i.mid { background: var(--blue); }
+.s-num .keys { display: flex; margin-top: 12px; font: 400 15px/1.4 var(--mono); color: var(--grey); }
+.s-num .keys span { display: block; padding-right: 8px; white-space: nowrap; }
+.s-num .keys span em { display: block; font-style: normal; color: var(--paper); }
+
+/* ---------- 12 repository ---------- */
+.s-repo .k { position: absolute; left: 80px; top: 80px; }
+.s-repo h2 { position: absolute; left: 80px; top: 140px; font-size: 112px; }
+.s-repo .tree { position: absolute; left: 80px; top: 400px; width: 1300px; font-family: var(--mono); }
+.s-repo .tree div { display: grid; grid-template-columns: 270px 1fr; border-top: 1px solid rgba(138,140,145,.35); padding: 14px 0 15px; font-size: 21px; line-height: 1.45; }
+.s-repo .tree div:last-child { border-bottom: 1px solid rgba(138,140,145,.35); }
+.s-repo .tree b { font-weight: 400; color: var(--blue); font-size: 26px; }
+.s-repo .tree span { color: #C9C8C3; }
+.s-repo .img { left: 1440px; top: 0; width: 480px; height: 1080px; object-position: 34% 40%; }
+.s-repo .foot { right: 560px; }
+
+/* ---------- 13 close ---------- */
+.s-close .img { left: 700px; top: -400px; width: 1800px; height: 1500px; object-position: 40% 50%; }
+.s-close h2 { position: absolute; left: 72px; top: 150px; font-size: 220px; line-height: .9; letter-spacing: -.05em; font-weight: 600; }
+.s-close h2 span { display: block; }
+.s-close h2 .o { color: var(--signal); }
+.s-close .lines { position: absolute; left: 82px; top: 690px; width: 640px; }
+.s-close .lines div { border-top: 1px solid rgba(138,140,145,.45); padding: 14px 0 15px; font: 400 21px/1.3 var(--mono); }
+.s-close .lines div:last-child { border-bottom: 1px solid rgba(138,140,145,.45); }
+.s-close .lines .lbl { display: inline-block; width: 170px; font-size: 17px; }
+
+/* ---------- screen: one slide at a time, scaled to the viewport ---------- */
+@media screen {
+  body { padding: 0; }
+  html:not(.js) .slide { margin: 0 auto 24px; }
+  html.js, html.js body { height: 100%; overflow: hidden; background: #000; }
+  html.js .slide {
+    position: absolute; left: 50%; top: 50%; margin: 0;
+    transform: translate(-50%, -50%) scale(var(--s, 1));
+    display: none;
+  }
+  html.js .slide.on { display: block; }
+}
+</style>
+</head>
+<body>
+
+<!-- 01 cover -->
+<section class="slide s-cover" id="s1">
+  <img class="img" src="img/cover.jpg" alt="TESSERA, closed, clear shell: the module, the microphone capsule under the lid's grille and the cell show through">
+  <h1>TESSERA</h1>
+  <p class="desc"><span class="o">/</span>the hidphone card</p>
+  <p class="lbl meta">printed shell, no carrier board<br>85.6 × 56.6 × 9.0 mm</p>
+  <p class="lbl note">a bluetooth mouse and keyboard for an iphone, in a card on its back. tessera: a small tile or token.</p>
+  <div class="foot"><span><b>tessera</b> · the hidphone card</span><span class="sec">cover</span><span class="num">01 / 13</span></div>
+</section>
+
+<!-- 02 premise -->
+<section class="slide s-premise" id="s2">
+  <p class="lbl lead">four bought parts and no carrier board. each part has its pocket:</p>
+  <div class="verbs">
+    <div class="verb"><span>tilt in,</span><span class="lbl">the module: usb-c in the edge, a latch behind</span></div>
+    <div class="verb"><span>drop in,</span><span class="lbl">the switch: its knob in a slot of the wall</span></div>
+    <div class="verb"><span>lay in</span><span class="lbl">the microphone on its seat, the cell in its bay</span></div>
+    <div class="verb last"><span>snap shut.</span><span class="lbl">the lid: a toe, four tabs, no screws</span></div>
+  </div>
+  <div class="foot"><span><b>tessera</b> · the hidphone card</span><span class="sec">premise</span><span class="num">02 / 13</span></div>
+</section>
+
+<!-- 03 the object: drawn from cad/out/params.json -->
+<section class="slide s-object" id="s3">
+  <p class="lbl k">the object</p>
+  <div class="dims">
+    <div class="dim"><span class="n">85.6</span><span class="lbl">length<br>mm</span></div>
+    <div class="dim"><span class="n">56.6</span><span class="lbl">width<br>mm</span></div>
+    <div class="dim"><span class="n">9.0</span><span class="lbl">thickness<br>mm</span></div>
+  </div>
+  <p class="cap">A bank card, 2.6 mm wider: the whole magnet ring sits inside the outline, with a 1.0 mm rim on three sides.<span class="lbl">drawing: lid face, from cad/out/params.json</span></p>
+  <svg class="drw" viewBox="-3 -11 106 97.5" role="img" aria-label="Dimensioned top and side view of the card">
+    <!-- top view, lid face; y flipped so the usb-c edge (y = 0) is at the bottom -->
+    <rect class="ln" x="0" y="0" width="85.6" height="56.6" rx="3.2"/>
+    <circle class="hid" cx="57.3" cy="28.3" r="27.3"/>
+    <circle class="hid" cx="57.3" cy="28.3" r="22.7"/>
+    <rect class="th" x="49.5" y="2.05" width="34.2" height="52.5" rx="1.5"/>
+    <rect class="bl" x="5.4" y="22.4" width="17.78" height="33"/>
+    <rect class="th" x="7.9" y="21.2" width="12.2" height="1"/>
+    <circle class="th" cx="20.13" cy="47.14" r="1.5"/>
+    <!-- microphone board: outline, capsule, the 19 holes of the lid's grille -->
+    <rect class="th" x="1.9" y="6" width="20.8" height="13.8" rx="1.2"/>
+    <circle class="th" cx="15.8" cy="12.9" r="4.85"/>
+    <g style="fill: var(--signal)">
+      <circle cx="15.8" cy="12.9" r=".6"/>
+      <circle cx="17.8" cy="12.9" r=".6"/><circle cx="16.8" cy="11.17" r=".6"/><circle cx="14.8" cy="11.17" r=".6"/>
+      <circle cx="13.8" cy="12.9" r=".6"/><circle cx="14.8" cy="14.63" r=".6"/><circle cx="16.8" cy="14.63" r=".6"/>
+      <circle cx="19.8" cy="12.9" r=".6"/><circle cx="19.26" cy="10.9" r=".6"/><circle cx="17.8" cy="9.44" r=".6"/>
+      <circle cx="15.8" cy="8.9" r=".6"/><circle cx="13.8" cy="9.44" r=".6"/><circle cx="12.34" cy="10.9" r=".6"/>
+      <circle cx="11.8" cy="12.9" r=".6"/><circle cx="12.34" cy="14.9" r=".6"/><circle cx="13.8" cy="16.36" r=".6"/>
+      <circle cx="15.8" cy="16.9" r=".6"/><circle cx="17.8" cy="16.36" r=".6"/><circle cx="19.26" cy="14.9" r=".6"/>
+    </g>
+    <!-- switch: thumb bay in the edge, flange, body, pins, knob -->
+    <rect x="22" y="-.5" width="16" height="1" style="fill: var(--ink)"/>
+    <path class="ln" d="M22 0V2.5a1.5 1.5 0 0 0 1.5 1.5h13a1.5 1.5 0 0 0 1.5-1.5V0"/>
+    <rect class="ln" x="24.7" y="5.2" width="10.6" height="5"/>
+    <line class="ln" x1="20.2" y1="5.2" x2="39.8" y2="5.2"/>
+    <path class="th" d="M27 10.2v3M30 10.2v3M33 10.2v3"/>
+    <rect x="26.9" y=".2" width="3" height="5" style="fill: var(--paper)"/>
+    <!-- snap tabs -->
+    <g style="fill: var(--paper)">
+      <rect x="24.5" y="54.2" width="6" height=".8"/><rect x="36" y="54.2" width="6" height=".8"/>
+      <rect x="7" y="1.6" width="6" height=".8"/><rect x="43.2" y="1.6" width="4.4" height=".8"/>
+    </g>
+    <line class="ln" x1="9.82" y1="56.6" x2="18.76" y2="56.6" style="stroke: var(--blue); stroke-width: 4"/>
+    <!-- labels -->
+    <text class="t" x="7.4" y="30">module</text>
+    <text class="t" x="24.6" y="22.3">latch</text>
+    <line class="th" x1="24.2" y1="21.7" x2="20.3" y2="21.7"/>
+    <text class="t ko" x="41" y="8.3">switch</text>
+    <text class="t ko" x="25.6" y="17.4">microphone board</text>
+    <line class="th" x1="25.2" y1="16.8" x2="22.9" y2="16.8"/>
+    <text class="t ko" x="25.6" y="20.9" style="fill: var(--signal)">grille, over the capsule</text>
+    <line class="th" x1="25.2" y1="20.2" x2="20.1" y2="15.6" style="stroke: var(--signal)"/>
+    <text class="t" x="24.6" y="47.7">led</text>
+    <line class="th" x1="24.2" y1="47.1" x2="21.8" y2="47.1"/>
+    <text class="t" x="27.2" y="52.5">snap tab ×4</text>
+    <text class="t" x="52" y="25.6">cell 303450</text>
+    <text class="t" x="52" y="32.6">ring ø 54 / 46, phone face</text>
+    <text class="t" x="10.6" y="60.9" style="fill: var(--blue)">usb-c</text>
+    <!-- dimension 85.6 -->
+    <line class="th" x1="0" y1="-1" x2="0" y2="-6.4"/>
+    <line class="th" x1="85.6" y1="-1" x2="85.6" y2="-6.4"/>
+    <line class="ln" x1="0" y1="-4.6" x2="85.6" y2="-4.6"/>
+    <line class="ln" x1="-.8" y1="-3.8" x2=".8" y2="-5.4"/>
+    <line class="ln" x1="84.8" y1="-3.8" x2="86.4" y2="-5.4"/>
+    <text class="d" x="42.8" y="-6.2" text-anchor="middle">85.6</text>
+    <!-- dimension 56.6 -->
+    <line class="th" x1="86.6" y1="0" x2="93" y2="0"/>
+    <line class="th" x1="86.6" y1="56.6" x2="93" y2="56.6"/>
+    <line class="ln" x1="91.2" y1="0" x2="91.2" y2="56.6"/>
+    <line class="ln" x1="90.4" y1=".8" x2="92" y2="-.8"/>
+    <line class="ln" x1="90.4" y1="57.4" x2="92" y2="55.8"/>
+    <text class="d" x="93.2" y="29.3" text-anchor="start">56.6</text>
+    <!-- side view -->
+    <text class="t" x="0" y="64.8">side</text>
+    <rect class="ln" x="0" y="66.6" width="85.6" height="9" rx=".6"/>
+    <line class="th" x1=".95" y1="68.1" x2="84.65" y2="68.1"/>
+    <line class="hid" x1="30" y1="74.4" x2="84.6" y2="74.4"/>
+    <text class="t" x="0" y="78.8">lid 1.5</text>
+    <text class="t" x="85.6" y="78.8" text-anchor="end">ring 1.0 in a 1.2 groove, phone face</text>
+    <line class="th" x1="86.6" y1="66.6" x2="93" y2="66.6"/>
+    <line class="th" x1="86.6" y1="75.6" x2="93" y2="75.6"/>
+    <line class="ln" x1="91.2" y1="66.6" x2="91.2" y2="75.6"/>
+    <line class="ln" x1="90.4" y1="67.4" x2="92" y2="65.8"/>
+    <line class="ln" x1="90.4" y1="76.4" x2="92" y2="74.8"/>
+    <text class="d" x="93.2" y="72" text-anchor="start">9.0</text>
+    <!-- scale bar -->
+    <rect x="0" y="81.6" width="5" height=".9" style="fill: var(--paper)"/>
+    <rect x="5" y="81.6" width="5" height=".9" style="fill: none; stroke: var(--paper); stroke-width: 1" vector-effect="non-scaling-stroke"/>
+    <rect x="10" y="81.6" width="10" height=".9" style="fill: var(--paper)"/>
+    <text class="t" x="0" y="85.6">0</text>
+    <text class="t" x="10" y="85.6" text-anchor="middle">10</text>
+    <text class="t" x="20" y="85.6" text-anchor="middle">20 mm</text>
+  </svg>
+  <div class="foot"><span><b>tessera</b> · the hidphone card</span><span class="sec">the object</span><span class="num">03 / 13</span></div>
+</section>
+
+<!-- 04 on the phone: full bleed -->
+<section class="slide s-phone" id="s4">
+  <img class="img" src="img/phone.jpg" alt="The card held on the back of an iPhone, below the cameras">
+  <div class="txt">
+    <p>On the back of the phone it drives.</p>
+    <p class="lbl">a magnet ring, ø 54 / 46 mm, 1.0 mm thick, in a 1.2 mm groove of the phone face. the card ends 1.8 mm short of the camera plateau of an iphone 16, and 0.2 mm short of it on a 16 pro.</p>
+  </div>
+  <div class="foot"><span><b>tessera</b> · the hidphone card</span><span class="sec">on the phone</span><span class="num">04 / 13</span></div>
+</section>
+
+<!-- 05 inside -->
+<section class="slide s-inside" id="s5">
+  <img class="img" src="img/inside.jpg" alt="Exploded view: lid, microphone board, switch, module, cell, tray, magnet ring">
+  <h2>Look<br>inside.</h2>
+  <div class="parts">
+    <div class="part" style="top: 340px"><div class="nm"><i>01</i>lid</div><div class="lbl">printed, a sound grille, four snap tabs</div></div>
+    <div class="part" style="top: 432px"><div class="nm"><i>02</i>microphone</div><div class="lbl">gy-max4466, electret capsule ø 9.7 mm</div></div>
+    <div class="part" style="top: 524px"><div class="nm"><i>03</i>switch</div><div class="lbl">ss12f15g5, in the cell's positive lead</div></div>
+    <div class="part" style="top: 616px"><div class="nm"><i>04</i>cell</div><div class="lbl">lipo pouch 303450, 3.0 × 34 × 52 mm</div></div>
+    <div class="part" style="top: 708px"><div class="nm"><i>05</i>module</div><div class="lbl">pro micro nrf52840 (supermini), usb-c</div></div>
+    <div class="part" style="top: 800px"><div class="nm"><i>06</i>tray</div><div class="lbl">printed, a pocket for every part</div></div>
+    <div class="part" style="top: 892px"><div class="nm"><i>07</i>ring</div><div class="lbl">magnet, ø 54 / 46 × 1.0 mm</div></div>
+  </div>
+  <!-- callouts: image box 640,40 1240×930. The dots come from cad/render/out/exploded_dark.json
+       (the top centre of each body as a fraction of the picture), moved onto a clear spot of the part. -->
+  <svg viewBox="0 0 1920 1080" aria-hidden="true">
+    <g class="lead">
+      <line x1="1470" y1="190" x2="1690" y2="130"/>
+      <line x1="1028" y1="397" x2="860" y2="380"/>
+      <line x1="1126" y1="413" x2="1146" y2="356"/>
+      <line x1="1439" y1="515" x2="1740" y2="470"/>
+      <line x1="1000" y1="560" x2="846" y2="590"/>
+      <line x1="1590" y1="690" x2="1750" y2="660"/>
+      <line x1="1526" y1="811" x2="1700" y2="850"/>
+    </g>
+    <g class="dot">
+      <circle cx="1470" cy="190" r="5"/>
+      <circle cx="1028" cy="397" r="5"/>
+      <circle cx="1126" cy="413" r="5"/>
+      <circle cx="1439" cy="515" r="5"/>
+      <circle cx="1000" cy="560" r="5"/>
+      <circle cx="1590" cy="690" r="5"/>
+      <circle cx="1526" cy="811" r="5"/>
+    </g>
+    <g class="chip"><rect x="1668" y="116" width="44" height="28"/><text x="1690" y="130">01</text></g>
+    <g class="chip"><rect x="838" y="366" width="44" height="28"/><text x="860" y="380">02</text></g>
+    <g class="chip"><rect x="1124" y="342" width="44" height="28"/><text x="1146" y="356">03</text></g>
+    <g class="chip"><rect x="1718" y="456" width="44" height="28"/><text x="1740" y="470">04</text></g>
+    <g class="chip"><rect x="824" y="576" width="44" height="28"/><text x="846" y="590">05</text></g>
+    <g class="chip"><rect x="1728" y="646" width="44" height="28"/><text x="1750" y="660">06</text></g>
+    <g class="chip"><rect x="1678" y="836" width="44" height="28"/><text x="1700" y="850">07</text></g>
+  </svg>
+  <div class="foot"><span><b>tessera</b> · the hidphone card</span><span class="sec">inside</span><span class="num">05 / 13</span></div>
+</section>
+
+<!-- 06 hackable -->
+<section class="slide s-hack" id="s6">
+  <img class="img" src="img/hack.jpg" alt="Close-up with the lid off: the module, its USB-C socket in the card's edge, and the switch's pins behind it">
+  <h2>Made to be<br>opened.</h2>
+  <ol>
+    <li><span class="lbl">01</span><div><h3>No carrier board</h3><p>A Pro Micro nRF52840 with nothing under it. Ten solder joints join it to the cell, the switch and the microphone board.</p></div></li>
+    <li><span class="lbl">02</span><div><h3>A lid without screws</h3><p>A toe at the far end and four snap tabs hold the lid. A notch in the edge beside the module takes a fingernail.</p></div></li>
+    <li><span class="lbl">03</span><div><h3>Drag-and-drop firmware</h3><p>USB-C through the card's edge. The <code>bootloader</code> command restarts the board as a UF2 drive.</p></div></li>
+    <li><span class="lbl">04</span><div><h3>Off is off</h3><p>A slide switch in the cell's positive lead, in a thumb bay of the long edge. Its knob stays inside the outline.</p></div></li>
+    <li><span class="lbl">05</span><div><h3>Text commands</h3><p><code>tap X Y</code>, <code>type TEXT</code>, <code>key cmd+space</code>: lines over USB serial or over the Bluetooth link the phone already holds.</p></div></li>
+  </ol>
+  <div class="foot"><span><b>tessera</b> · the hidphone card</span><span class="sec">hackable</span><span class="num">06 / 13</span></div>
+</section>
+
+<!-- 07 the ear -->
+<section class="slide s-ear" id="s7">
+  <img class="img" src="img/ear.jpg" alt="The long edge of the closed card: the switch knob in its bay, and the grille of the lid over the microphone capsule">
+  <h2>An ear<br>in the lid.</h2>
+  <div class="facts">
+    <div><span class="lbl">board</span>A GY-MAX4466 board: an electret capsule, a MAX4466 amplifier and a gain trimmer.</div>
+    <div><span class="lbl">capsule</span>The ø 9.7 mm capsule stands under a grille of the lid: 19 holes of ø 1.2 mm in a skin of 0.4 mm. A collar around it holds the board down. No glue.</div>
+    <div><span class="lbl">gain</span>The trimmer hangs under the board, over a closed floor of 0.6 mm. Lift the board to turn it.</div>
+    <div><span class="lbl">input</span>OUT to P0.02 (AIN0), VCC to the 3.3 V pad, GND to GND.</div>
+    <div><span class="lbl o">open</span>Firmware 0.3.0 does not read this input. The board is drawn from its data, not from a part in hand.</div>
+  </div>
+  <div class="foot"><span><b>tessera</b> · the hidphone card</span><span class="sec">the ear</span><span class="num">07 / 13</span></div>
+</section>
+
+<!-- 08 assembly -->
+<section class="slide s-build" id="s8">
+  <img class="img" src="img/build.jpg" alt="The card with the lid off: microphone board, switch, module and cell in the tray, with their wires">
+  <h2>Seven steps<br>to close it.</h2>
+  <p class="lbl sub">no board to order. two printed parts, four bought parts and a ring:</p>
+  <ol>
+    <li>stick the ring in its groove</li>
+    <li>solder ten joints on the bench</li>
+    <li>drop in the switch</li>
+    <li>tilt in the module</li>
+    <li>lay in the microphone and the cell</li>
+    <li>snap the lid</li>
+    <li>pair the phone</li>
+  </ol>
+  <div class="foot"><span><b>tessera</b> · the hidphone card</span><span class="sec">assembly</span><span class="num">08 / 13</span></div>
+</section>
+
+<!-- 09 remix -->
+<section class="slide s-remix" id="s9">
+  <img class="img" src="img/remix.jpg" alt="The card in an opaque off-white shell, lid face, and the phone face in an orange shell with the magnet ring in its groove">
+  <h2>The shell<br>is a script.</h2>
+  <div class="code">
+    <div><span class="c"># every dimension is a parameter</span><br>cad/shell.py --set ring_t=0.8</div>
+    <div><span class="c"># a bought part measures different</span><br>cad/shell.py --set mic_cap_off=13.5</div>
+    <div><span class="c"># each build checks itself</span><br>cad/out/checks.md: 45 of 45 pass</div>
+  </div>
+  <p class="tail">Drawn for FDM, a 0.4 mm nozzle and no supports. Pick any colour you can print.</p>
+  <span class="tag" style="right: 80px; top: 84px">lid face</span>
+  <span class="tag" style="left: 900px; top: 930px">phone face: the ring in its groove</span>
+  <div class="foot"><span><b>tessera</b> · the hidphone card</span><span class="sec">remix</span><span class="num">09 / 13</span></div>
+</section>
+
+<!-- 10 the wiring (light) -->
+<section class="slide light s-board" id="s10">
+  <img class="img" src="../../render/out/top.png" alt="Top view with the lid off: microphone board, switch, module and cell in the tray, with the wires between them">
+  <p class="lbl k">lid off, from above</p>
+  <h2>Ten<br>joints.<br>No carrier.</h2>
+  <div class="facts">
+    <div><span class="lbl">power</span>cell + to the switch, the switch to B+; cell − to B−</div>
+    <div><span class="lbl">sound</span>microphone OUT to P0.02 (AIN0), VCC to 3.3 V, GND to GND</div>
+    <div><span class="lbl">charge</span>through the module's USB-C, with the switch on</div>
+  </div>
+  <div class="foot"><span><b>tessera</b> · the hidphone card</span><span class="sec">the wiring</span><span class="num">10 / 13</span></div>
+</section>
+
+<!-- 11 numbers -->
+<section class="slide s-num" id="s11">
+  <p class="lbl k">the numbers</p>
+  <div class="cols">
+    <div class="col">
+      <div class="big">45</div>
+      <span class="tagx">computed at every build</span>
+      <p>checks, and all pass: no part and no wire shares volume with the shell, every clearance holds, the snap strain stays under 2.5 %.</p>
+      <p class="lbl">design values from the model. no part is printed or measured yet.</p>
+    </div>
+    <div class="col">
+      <div class="big">1.8<small>mm</small></div>
+      <span class="tagx g">iphone 16, design value</span>
+      <p>between the card's end and the camera plateau. 0.2 mm on an iPhone 16 Pro, the tightest phone checked.</p>
+      <p class="lbl">the card ends 28.3 mm above the ring centre. the plateau starts at 30.1 mm, at 28.5 mm on the 16 pro.</p>
+    </div>
+    <div class="col">
+      <div class="big">24<small>g</small></div>
+      <span class="tagx g">from the mesh, solid petg</span>
+      <p>of plastic in the two printed parts: 18.9 cm³ at 1.27 g/cm³.</p>
+      <p class="lbl">tray 12.1 cm³, lid 6.9 cm³. the bought parts are not weighed.</p>
+    </div>
+  </div>
+  <div class="bar">
+    <p class="lbl top">where the 9.0 mm goes, at the microphone · biggest line: the capsule, <span class="o">50 %</span></p>
+    <div class="segs">
+      <i style="width: 8.89%"></i><i style="width: 16.67%"></i><i class="mid" style="width: 17.78%"></i><i class="hi" style="width: 50%"></i><i style="width: 6.66%; border: 0"></i>
+    </div>
+    <div class="keys">
+      <span style="width: 8.89%">floor, air<em>0.6 + 0.2</em></span><span style="width: 16.67%">amplifier, trimmer<em>1.5</em></span><span style="width: 17.78%">board<em>1.6</em></span><span style="width: 50%">capsule<em>4.5</em></span><span style="width: 6.66%; padding: 0; text-align: right">air, grille<em>0.2 + 0.4</em></span>
+    </div>
+    <p class="lbl" style="margin-top: 4px; font-size: 14px">from the phone face to the lid face, in mm. the amplifier and the trimmer hang under the board in a pocket of the floor. the switch on its side fills the same 9.0 mm with 1.3 mm of floor and 1.5 mm of lid; the cell beside them uses 5.8 mm.</p>
+  </div>
+  <div class="foot"><span><b>tessera</b> · the hidphone card</span><span class="sec">numbers</span><span class="num">11 / 13</span></div>
+</section>
+
+<!-- 12 repository -->
+<section class="slide s-repo" id="s12">
+  <img class="img" src="../../render/out/exploded.png" alt="Exploded view on a light background">
+  <p class="lbl k">the repository</p>
+  <h2>Everything<br>is in the repo.</h2>
+  <div class="tree">
+    <div><b>cad/shell.py</b><span>the parametric CadQuery shell: tray, lid, stand-ins of the bought parts, the checks</span></div>
+    <div><b>cad/out/</b><span>STEP and STL of the tray and the lid, the print plate, checks.md, params.json</span></div>
+    <div><b>cad/render/</b><span>scene.py, the Blender scene behind these images</span></div>
+    <div><b>cad/deck/</b><span>this deck: source, build script, PDF</span></div>
+    <div><b>firmware/</b><span>the Zephyr application on the board: Bluetooth mouse and keyboard, text commands</span></div>
+    <div><b>docs/</b><span>the command protocol, the firmware design, the bench test on a real iPhone</span></div>
+  </div>
+  <div class="foot"><span><b>tessera</b> · the hidphone card</span><span class="sec">repository</span><span class="num">12 / 13</span></div>
+</section>
+
+<!-- 13 close -->
+<section class="slide s-close" id="s13">
+  <img class="img" src="img/close.jpg" alt="TESSERA, clear shell, close crop on the module corner">
+  <h2><span>Print one.</span><span class="o">Fork it.</span></h2>
+  <div class="lines">
+    <div><span class="lbl">kind</span>printed shell for the hidphone board</div>
+    <div><span class="lbl">status</span>design complete, nothing printed</div>
+    <div><span class="lbl">open</span>the microphone has no firmware yet</div>
+  </div>
+  <div class="foot"><span><b>tessera</b> · the hidphone card</span><span class="sec">build</span><span class="num">13 / 13</span></div>
+</section>
+
+<script>
+(function () {
+  var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+  var root = document.documentElement;
+  var i = 0;
+  root.classList.add('js');
+  function fit() {
+    root.style.setProperty('--s', Math.min(innerWidth / 1920, innerHeight / 1080));
+  }
+  function show(n) {
+    i = Math.max(0, Math.min(slides.length - 1, n));
+    slides.forEach(function (s, k) { s.classList.toggle('on', k === i); });
+    if (location.hash !== '#' + (i + 1)) history.replaceState(null, '', '#' + (i + 1));
+  }
+  addEventListener('resize', fit);
+  addEventListener('keydown', function (e) {
+    var k = e.key;
+    if (k === 'ArrowRight' || k === 'ArrowDown' || k === 'PageDown' || (k === ' ' && !e.shiftKey)) show(i + 1);
+    else if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'PageUp' || (k === ' ' && e.shiftKey)) show(i - 1);
+    else if (k === 'Home') show(0);
+    else if (k === 'End') show(slides.length - 1);
+    else return;
+    e.preventDefault();
+  });
+  addEventListener('click', function (e) { show(e.clientX > innerWidth / 3 ? i + 1 : i - 1); });
+  fit();
+  show((parseInt(location.hash.slice(1), 10) || 1) - 1);
+})();
+</script>
+</body>
+</html>

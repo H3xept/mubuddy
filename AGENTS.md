@@ -19,6 +19,7 @@ An iOS app captures the phone's screen and serves it as JPEG frames over HTTP.
 | `ios/Packages/BoardKit/` | The app's Bluetooth link to the board: the client side of the board command protocol and its coordinates, with tests. |
 | `ios/Probes/BoardProbe/` | A separate app, with its own Xcode project and bundle ID, that measures BoardKit on the phone. |
 | `ios/project.yml` | The source of the Xcode project. `make ios-generate` writes `ios/HIDPhone.xcodeproj`, which git ignores. |
+| `cad/` | TESSERA, the printed card that holds the board on the phone: the CadQuery model, the Blender scene and the deck. |
 
 ## Read before you change
 
@@ -28,6 +29,7 @@ An iOS app captures the phone's screen and serves it as JPEG frames over HTTP.
 - A flash or a run on the iPhone: `docs/bench-test.md`.
 - A frame API route, field, or status code: `docs/protocol.md` section 2 is the contract. Change the document, `ios/Packages/FrameKit`, and its tests together.
 - Signing, provisioning, or a way to watch the phone from the Mac: `docs/spikes.md`. It also records each case where the phone did something the plan did not expect.
+- A dimension of the card, a pocket, or the wiring between the bought parts: `cad/README.md`. `uv run cad/shell.py` rebuilds `cad/out/` and exits with status 1 when a check in `cad/out/checks.md` fails.
 
 ## Verify loop
 
