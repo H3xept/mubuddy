@@ -10,12 +10,12 @@
 
 Card frame, millimetres. Hold the card with the lid face toward you; the lid face is the face
 away from the phone. x runs 0..85.6 along the long side, y runs 0..56.6, the origin is the
-lower left corner. z = 0 is the phone face, z = 8 is the lid face. On the phone the card
+lower left corner. z = 0 is the phone face, z = 9 is the lid face. On the phone the card
 stands upright and the edge x = 85.6 points to the cameras.
 
 Four parts drop into pockets of the tray: the Pro Micro nRF52840 module, the 303450 cell,
 the SS12F15G5 slide switch and the GY-MAX4466 microphone board. The lid closes over them with
-four snap tabs and a toe at the far end; the microphone capsule stands in a hole of the lid.
+four snap tabs and a toe at the far end; a grille of small holes lies over the microphone capsule.
 `cad/README.md` describes the design; `cad/out/checks.md` is written by this script.
 """
 from __future__ import annotations
@@ -37,15 +37,15 @@ class P:
     # ---- card ---------------------------------------------------------------------
     X: float = 85.6
     Y: float = 56.6             # 54.0 + 2.6: the ring groove needs a rim on both long sides
-    Z: float = 8.0              # the microphone board is 7.6 high, the switch 5.8 wide on its side
+    Z: float = 9.0              # floor 0.6, air 0.2, microphone board 7.6, air 0.2, grille skin 0.4
     corner_r: float = 3.2
     wall: float = 1.6
-    lid_t: float = 1.0
+    lid_t: float = 1.5
     lip: float = 0.8            # outer part of the wall that surrounds the lid
     lid_gap: float = 0.15       # lid outline to lip
     fit: float = 0.2            # printed pocket to part, per side (FDM, 0.4 nozzle)
-    floor_lo: float = 1.0       # floor top under the module and the switch
-    floor_hi: float = 1.8       # floor top over the ring groove
+    floor_lo: float = 1.5       # floor top under the module and the switch
+    floor_hi: float = 2.3       # floor top over the ring groove
     step_x: float = 22.6        # floor step between the two
     # ---- magnet ring (MagSafe accessory side, OD 54 / ID 46) -------------------------
     ring_od: float = 54.1
@@ -83,7 +83,7 @@ class P:
     cell_tape: float = 0.2
     cell_bay_w: float = 34.8
     rib_t: float = 0.9
-    rib_top: float = 4.4
+    rib_top: float = 4.9
     # ---- switch SS12F15G5 (Hanxia drawing HX SS12F15G5), on its side at the edge y = Y ---
     sw_name: str = "SS12F15G5"
     sw_xc: float = 30.0         # centre of the slide travel
@@ -103,8 +103,8 @@ class P:
     sw_bay_d: float = 4.0       # thumb bay, from the card edge
     sw_bay_w: float = 16.0
     sw_wall: float = 1.2        # between the bay and the flange
-    sw_floor: float = 0.8       # floor under the body
-    sw_shelf: float = 1.0       # floor of the bay
+    sw_floor: float = 1.3       # floor under the body
+    sw_shelf: float = 1.5       # floor of the bay
     # ---- microphone board GY-MAX4466 (Adafruit 1063 layout) ----------------------------
     mic_l: float = 20.8
     mic_w: float = 13.8
@@ -117,15 +117,19 @@ class P:
     mic_smd_b: float = 16.3     # from the header end
     mic_x0: float = 1.9         # header end
     mic_y0: float = 36.8
-    mic_zb: float = 1.8         # underside of the board
-    mic_hole_d: float = 10.6    # lid hole around the capsule
+    mic_zb: float = 2.3         # underside of the board
+    mic_floor: float = 0.6      # floor left under the parts of the board
+    mic_bore_d: float = 10.6    # lid recess around the capsule
     mic_collar: float = 0.8     # wall of the collar under the lid
+    mic_skin: float = 0.4       # lid left over the capsule, with the sound holes
+    mic_port_d: float = 1.2     # sound hole
+    mic_port_pitch: float = 2.0  # radius of the first ring of holes; the second ring has twice that
     # ---- lid ------------------------------------------------------------------------
     tab_root: float = 0.8
     tab_tip: float = 0.55
-    tab_tip_z: float = 2.4
+    tab_tip_z: float = 2.9
     tab_engage: float = 0.25
-    tab_bead_z: float = 3.05
+    tab_bead_z: float = 3.55
     strain_limit: float = 0.025
     led_d: float = 3.0
     led_skin: float = 0.4
@@ -174,8 +178,8 @@ class P:
         return self.mic_y0 + self.mic_w / 2
 
     @property
-    def mic_window(self):
-        """Hole through the floor under the parts of the board: x0, x1, y0, y1."""
+    def mic_pocket(self):
+        """Pocket in the floor under the parts of the board: x0, x1, y0, y1."""
         return (self.mic_x0 + self.mic_smd_a - 0.5, self.mic_x0 + self.mic_smd_b + 1.0, self.mic_y0 + 0.6, self.mic_y1 - 0.6)
 
     @property
@@ -317,7 +321,7 @@ def build_tray(p: P):
     ax0 = p.mod_x0
     t = t.union(box(ax0, ax0 + 2.4, ay0, ay0 + 2.6, lo - 0.2, zt + 1.1))
 
-    # microphone board: a seat at the board's underside, open under its parts
+    # microphone board: a seat at the board's underside, a pocket in the floor under its parts
     f3 = 0.3
     mx0, mx1, my0, my1, mb = p.mic_x0, p.mic_x1, p.mic_y0, p.mic_y1, p.mic_zb
     t = t.union(box(w - 0.2, mx1 + f3, my0 - f3, my1 + f3, lo - 0.2, mb))
@@ -344,8 +348,8 @@ def build_tray(p: P):
     g = p.usb_gap
     t = t.cut(stadium_y(p.usb_x, (p.usb_z0 + p.usb_z1) / 2, p.usb_w + 2 * g, p.usb_h + 2 * g, -1, w + 0.2))
     t = t.cut(box(p.mod_x0 - g, p.mod_x1 + g, 0.5, w + 0.2, lo, zt + 0.9))          # module front edge in the wall
-    x0, x1, y0, y1 = p.mic_window
-    t = t.cut(box(x0, x1, y0, y1, -1, mb + 0.01))                                    # under the parts, to the phone face
+    x0, x1, y0, y1 = p.mic_pocket
+    t = t.cut(box(x0, x1, y0, y1, p.mic_floor, mb + 0.01))                           # under the parts, a thin floor stays
     t = t.cut(box(mx0 + f3, x0 + 0.01, p.mic_cy - 4.5, p.mic_cy + 4.5, lo, mb + 0.01))   # under the header joints
     x0, x1, y0, y1 = p.sw_recess
     t = t.cut(box(x0, x1, y0, y1, p.sw_floor, hi + 0.01))                            # low floor under the switch body
@@ -380,13 +384,22 @@ def bay(p: P, z0, z1):
     return rbox(p.sw_xc - p.sw_bay_w / 2, p.sw_xc + p.sw_bay_w / 2, p.sw_yf + p.sw_wall, p.Y + 4, z0, z1, 1.5)
 
 
+def grille(p: P):
+    """Centres of the sound holes in the lid: one, a ring of 6 and a ring of 12."""
+    pts = [(p.mic_cx, p.mic_cy)]
+    for k, n in ((1, 6), (2, 12)):
+        a = 2 * math.pi / n
+        pts += [(p.mic_cx + k * p.mic_port_pitch * math.cos(a * i), p.mic_cy + k * p.mic_port_pitch * math.sin(a * i)) for i in range(n)]
+    return pts
+
+
 def build_lid(p: P):
     X, Y, Z = p.X, p.Y, p.Z
     e = p.lip + p.lid_gap
     z0 = p.lid_z0
     lid = rbox(e, X - e, e, Y - e, z0, Z, p.corner_r - e).faces(">Z").chamfer(0.2)
     # collar around the capsule: it stops the microphone board 0.15 below
-    r = p.mic_hole_d / 2
+    r = p.mic_bore_d / 2
     lid = lid.union(cyl(p.mic_cx, p.mic_cy, r + p.mic_collar, p.mic_zt + 0.15, z0 + 0.2))
     # tooth that closes the knob slot of the tray above the knob
     k = p.sw_slot - 0.15
@@ -401,7 +414,9 @@ def build_lid(p: P):
     xe = X - e
     lid = lid.union(prism([(xe - 0.1, 12.4, z0), (xe + 0.4, 12.4, z0), (xe + 0.4, 12.4, z0 + 0.15),
                            (xe - 0.1, 12.4, z0 + 0.65)], (0, Y - 24.8, 0)))
-    lid = lid.cut(cyl(p.mic_cx, p.mic_cy, r, p.mic_zt, Z + 1))
+    lid = lid.cut(cyl(p.mic_cx, p.mic_cy, r, p.mic_zt, Z - p.mic_skin))
+    for x, y in grille(p):
+        lid = lid.cut(cyl(x, y, p.mic_port_d / 2, z0, Z + 1))
     lid = lid.cut(bay(p, z0 - 1, Z + 1))
     lx, ly = led_xy(p)
     lid = lid.cut(cyl(lx, ly, p.led_d / 2, z0 - 1, Z - p.led_skin))
@@ -509,24 +524,24 @@ def build_parts(p: P):
     tx, ty = cxc - 6.0, p.Y - w - 1.6                    # cell tab end
     ya = p.mod_y1 + p.fit + 1.4                          # the gap between the latch arm and the microphone board
     out["wires_red"] = (
-        wire([(tx, ty, 4.2), (p.cell_x0 + 1, 51.6, 3.2), (p.cell_x0 - 2.5, 51.6, 2.8), (42.0, 46.0, 2.8),
-              (36.5, y_pin - 0.8, 3.2), (xm, y_pin - 1.0, sz), (xm, y_pin + 0.5, sz)])
-        .add(wire([(xl, y_pin + 0.5, sz), (xl, y_pin - 1.4, 4.0), (25.0, 38.0, 4.0), (22.8, ya + 0.3, 4.2), (20.0, ya, 5.1),
-                   (6.8, ya, 5.1), (3.3, ya, 5.2), (hx, ya - 1.5, 5.2), (hx, 4.4, 5.2), (hx + 1.0, 2.5, 4.6),
+        wire([(tx, ty, 4.7), (p.cell_x0 + 1, 51.6, 3.7), (p.cell_x0 - 2.5, 51.6, 3.3), (42.0, 46.0, 3.3),
+              (36.5, y_pin - 0.8, 3.7), (xm, y_pin - 1.0, sz), (xm, y_pin + 0.5, sz)])
+        .add(wire([(xl, y_pin + 0.5, sz), (xl, y_pin - 1.4, 4.5), (25.0, 38.0, 4.5), (22.8, ya + 0.3, 4.7), (20.0, ya, 5.6),
+                   (6.8, ya, 5.6), (3.3, ya, 5.7), (hx, ya - 1.5, 5.7), (hx, 4.4, 5.7), (hx + 1.0, 2.5, 5.1),
                    (b_plus[0], b_plus[1], zp)])))
     gx = p.mod_x1 + p.fit + 1.0 + 0.8
     (_, y_out), (_, y_gnd), (_, y_vcc) = mic_pads(p)
     px = p.mic_x0 + 1.5
     yb = p.mic_y0                                        # where the mic wires leave the board
     out["wires_black"] = (
-        wire([(tx + 3.0, ty, 4.2), (p.cell_x0 + 1, 50.2, 3.2), (p.cell_x0 - 2.5, 50.2, 2.8), (41.0, 43.6, 2.4),
-              (33.0, 40.5, 2.4), (gx, 37.5, 2.4), (gx, 5.0, 2.4), (gx - 0.4, b_minus[1], zp), (b_minus[0], b_minus[1], zp)])
+        wire([(tx + 3.0, ty, 4.7), (p.cell_x0 + 1, 50.2, 3.7), (p.cell_x0 - 2.5, 50.2, 3.3), (41.0, 43.6, 2.9),
+              (33.0, 40.5, 2.9), (gx, 37.5, 2.9), (gx, 5.0, 2.9), (gx - 0.4, b_minus[1], zp), (b_minus[0], b_minus[1], zp)])
         .add(wire([(px, y_gnd, mt + 0.4), (px - 1.0, y_gnd - 1.3, mt + 0.6), (px - 1.0, yb + 0.6, mt + 0.6),
-                   (hx, yb - 0.6, mt + 0.5), (hx, yb - 2.0, 1.6)] + to_pad(gnd, 1.6))))
+                   (hx, yb - 0.6, mt + 0.5), (hx, yb - 2.0, 2.1)] + to_pad(gnd, 2.1))))
     out["wires_yellow"] = wire([(px, y_vcc, mt + 0.4), (px, yb + 0.6, mt + 0.6), (px - 0.2, yb - 0.6, mt + 0.5),
-                                (hx, yb - 2.2, 2.8)] + to_pad(vcc, 2.8))
+                                (hx, yb - 2.2, 3.3)] + to_pad(vcc, 3.3))
     out["wires_white"] = wire([(px, y_out, mt + 0.4), (px + 1.2, y_out - 1.3, mt + 0.8), (px + 1.2, yb + 0.6, mt + 0.8),
-                               (px, yb - 0.3, mt + 0.8), (hx, yb - 2.4, 4.0)] + to_pad(ain, 4.0))
+                               (px, yb - 0.3, mt + 0.8), (hx, yb - 2.4, 4.5)] + to_pad(ain, 4.5))
     return out
 
 
@@ -590,7 +605,7 @@ def run_checks(p: P, tray, lid):
         ">= 0.2", min(p.groove_od - p.ring_od, p.ring_id - p.groove_id) / 2 >= 0.2 - 1e-9)
     add("Floor left over the groove", f"{p.floor_hi - p.groove_depth:.2f}", ">= 0.6 (3 layers)", p.floor_hi - p.groove_depth >= 0.6 - 1e-9)
     add("Groove clear of the low floor", f"{p.ring_cx - r - p.step_x:.2f}", ">= 1.0", p.ring_cx - r - p.step_x >= 1.0)
-    for name, rect in (("Switch floor recess", p.sw_recess), ("Microphone window", p.mic_window)):
+    for name, rect in (("Switch floor recess", p.sw_recess), ("Microphone floor pocket", p.mic_pocket)):
         add(f"{name} clear of the ring groove", f"{groove_gap(p, rect):.2f}", ">= 0.8", groove_gap(p, rect) >= 0.8)
     add("Card end above the ring centre", f"{p.X - p.ring_cx:.2f}", f"< {p.camera_gap} (iPhone 16 Pro), 30.10 (iPhone 16)",
         p.X - p.ring_cx < p.camera_gap)
@@ -612,10 +627,18 @@ def run_checks(p: P, tray, lid):
     add("Floor under the switch body", f"{p.sw_floor:.2f}", ">= 0.6 (3 layers)", p.sw_floor >= 0.6 - 1e-9)
     side = (p.sw_bay_w - p.sw_knob - p.sw_travel) / 2
     add("Thumb bay beside the knob's sweep, each side", f"{side:.2f}", ">= 4.0", side >= 4.0)
-    face = p.Z - p.mic_top
-    add("Capsule face below the lid face", f"{face:.2f}", "0 .. 0.4", -1e-9 <= face <= 0.4)
-    add("Capsule in the lid hole, radial play", f"{(p.mic_hole_d - p.mic_cap_d) / 2:.2f}", ">= 0.3", (p.mic_hole_d - p.mic_cap_d) / 2 >= 0.3)
-    add("Microphone parts above the phone face", f"{p.mic_zb - p.mic_smd_h:.2f}", ">= 0.1", p.mic_zb - p.mic_smd_h >= 0.1 - 1e-9)
+    gap = p.Z - p.mic_skin - p.mic_top
+    add("Capsule face to the grille skin", f"{gap:.2f}", "0.1 .. 0.5", 0.1 - 1e-9 <= gap <= 0.5 + 1e-9)
+    add("Grille skin over the capsule", f"{p.mic_skin:.2f}", ">= 0.4 (2 layers)", p.mic_skin >= 0.4 - 1e-9)
+    pts = grille(p)
+    web = min(math.dist(a, b) for i, a in enumerate(pts) for b in pts[i + 1:]) - p.mic_port_d
+    add(f"Grille: web between its {len(pts)} holes", f"{web:.2f}", ">= 0.8 (2 lines)", web >= 0.8 - 1e-9)
+    edge = p.mic_cap_d / 2 - 2 * p.mic_port_pitch - p.mic_port_d / 2
+    add("Grille inside the capsule face", f"{edge:.2f}", ">= 0", edge >= -1e-9)
+    add("Capsule in the lid recess, radial play", f"{(p.mic_bore_d - p.mic_cap_d) / 2:.2f}", ">= 0.3", (p.mic_bore_d - p.mic_cap_d) / 2 >= 0.3)
+    add("Floor under the microphone parts", f"{p.mic_floor:.2f}", ">= 0.6 (3 layers)", p.mic_floor >= 0.6 - 1e-9)
+    below = p.mic_zb - p.mic_smd_h - p.mic_floor
+    add("Microphone parts above their floor", f"{below:.2f}", ">= 0.1", below >= 0.1 - 1e-9)
     L = p.lid_z0 - p.tab_bead_z
     e_tab = 1.5 * p.tab_root * p.tab_engage / L ** 2
     add("Snap tab strain (uniform beam, root thickness)", f"{100 * e_tab:.2f} %", f"<= {100 * p.strain_limit:.1f} %", e_tab <= p.strain_limit)
@@ -671,8 +694,8 @@ def main():
     asm.save(str(out / "assembly.step"))
 
     meshes = {"tray": stl(tray, out / "tray.stl"), "lid": stl(lid, out / "lid.stl")}
-    # print plate: tray as modelled, lid turned over beside it; both stand on z = 0
-    lid_print = lid.rotate((0, 0, p.Z / 2), (1, 0, p.Z / 2), 180).translate((0, -p.Y - 6, 0))
+    # print plate: tray as modelled, lid turned over beside it (the turn puts it at y < 0); both stand on z = 0
+    lid_print = lid.rotate((0, 0, p.Z / 2), (1, 0, p.Z / 2), 180).translate((0, -6, 0))
     plate = stl(cq.Workplane("XY").add(tray.vals()).add(lid_print.vals()), out / "print_plate.stl")
     for name, m in meshes.items():
         rows.append((f"{name}.stl is watertight", f"{len(m.faces)} triangles, {m.volume / 1000:.2f} cm3", "watertight", m.is_watertight))
@@ -688,7 +711,7 @@ def main():
         "card": [p.X, p.Y, p.Z], "ring_centre": [p.ring_cx, p.ring_cy], "switch": p.sw_name, "microphone": "GY-MAX4466", "bodies": bodies}, indent=1))
     (out / "params.json").write_text(json.dumps({
         **asdict(p), "groove_depth": p.groove_depth, "sw_yf": p.sw_yf, "sw_zc": p.sw_zc, "mic_cx": p.mic_cx, "mic_cy": p.mic_cy,
-        "mic_top": p.mic_top, "mic_window": p.mic_window, "sw_recess": p.sw_recess}, indent=1))
+        "mic_top": p.mic_top, "mic_pocket": p.mic_pocket, "grille": grille(p), "sw_recess": p.sw_recess}, indent=1))
 
     ok = all(r[3] for r in rows)
     lines = ["# Shell checks", "", f"Written by `cad/shell.py`. Switch {p.sw_name}, microphone board GY-MAX4466. Card {p.X} x {p.Y} x {p.Z} mm.",

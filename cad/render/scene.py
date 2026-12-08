@@ -359,7 +359,7 @@ SHOTCFG = {
     # macro on the module and its USB-C corner, the microphone board behind
     "macro": dict(rot=(0, 0, 0), hide=("lid",), cam=(-6.6, -7.9, 3.6), target=(-2.4, -1.2, 0.45), lens=100,
                   fstop=4, shell="clear", bounce=2500),
-    # macro on the capsule in the lid and the switch in its bay
+    # macro on the grille over the capsule and the switch in its bay
     "mic": dict(rot=(0, 0, 180), cam=(5.6, -8.6, 5.6), target=(2.05, -2.0, 0.7), lens=62, fstop=16,
                 shell="clear", bounce=2500),
     # top view, lid off
