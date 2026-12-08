@@ -8,6 +8,8 @@ struct ActionParserTests {
         (#"{"action": "longpress", "x": 0, "y": 1000, "ms": 1200}"#, .longpress(x: 0, y: 1000, ms: 1200)),
         (#"{"action": "drag", "x1": 500, "y1": 800, "x2": 500, "y2": 200, "ms": 300}"#,
          .drag(x1: 500, y1: 800, x2: 500, y2: 200, ms: 300)),
+        (#"{"action": "swipe", "direction": "up"}"#, .swipe(.up)),
+        (#"{"action": "swipe", "direction": "left"}"#, .swipe(.left)),
         (#"{"action": "type", "text": "hello world"}"#, .type(text: "hello world")),
         (#"{"action": "key", "combo": "cmd+space"}"#, .key(combo: "cmd+space")),
         (#"{"action": "home"}"#, .home),
@@ -15,6 +17,8 @@ struct ActionParserTests {
         (#"{"action": "wait", "ms": 1500}"#, .wait(ms: 1500)),
         (#"{"action": "done", "summary": "Wi-Fi is on."}"#, .done(summary: "Wi-Fi is on.")),
         (#"{"action": "ask_user", "question": "Which network?"}"#, .askUser(question: "Which network?")),
+        (#"{"action": "give_up", "reason": "This phone has no Camera app."}"#,
+         .giveUp(reason: "This phone has no Camera app.")),
     ])
     func parsesEachAction(json: String, expected: AgentAction) throws {
         #expect(try ActionParser.parse(json) == AgentDecision(action: expected))
@@ -71,17 +75,18 @@ struct ActionParserTests {
         (#"{"action": "wait"}"#, .missingField(field: "ms", action: "wait")),
         (#"{"action": "type"}"#, .missingField(field: "text", action: "type")),
         (#"{"action": 3}"#, .wrongType(field: "action", expected: "a string", got: "an integer")),
-        (#"{"action": "tap", "x": "5", "y": 5}"#,
-         .wrongType(field: "x", expected: "an integer", got: #"the string "5""#)),
-        (#"{"action": "tap", "x": 5.5, "y": 5}"#, .wrongType(field: "x", expected: "an integer", got: "the number 5.5")),
-        (#"{"action": "tap", "x": 5, "y": true}"#, .wrongType(field: "y", expected: "an integer", got: "a boolean")),
-        (#"{"action": "tap", "x": 5, "y": null}"#, .wrongType(field: "y", expected: "an integer", got: "null")),
+        (#"{"action": "tap", "x": "5", "y": 5}"#, .badCoordinate(field: "x", action: "tap", got: #"the string "5""#)),
+        (#"{"action": "tap", "x": 5.5, "y": 5}"#, .badCoordinate(field: "x", action: "tap", got: "5.5")),
+        (#"{"action": "tap", "x": 5, "y": true}"#, .badCoordinate(field: "y", action: "tap", got: "a boolean")),
+        (#"{"action": "tap", "x": 5, "y": null}"#, .badCoordinate(field: "y", action: "tap", got: "null")),
+        (#"{"action": "tap", "x": [336, 599]}"#, .badCoordinate(field: "x", action: "tap", got: "an array")),
+        (#"{"action": "drag", "x1": [1, 2], "y1": 0, "x2": 0, "y2": 0}"#,
+         .badCoordinate(field: "x1", action: "drag", got: "an array")),
         (#"{"action": "type", "text": 42}"#, .wrongType(field: "text", expected: "a string", got: "an integer")),
         (#"{"action": "home", "reason": ["a"]}"#, .wrongType(field: "reason", expected: "a string", got: "an array")),
-        (#"{"action": "tap", "x": 1001, "y": 5}"#,
-         .outOfRange(field: "x", allowed: "an integer from 0 to 1000", got: "1001")),
+        (#"{"action": "tap", "x": 5, "y": 1181}"#, .badCoordinate(field: "y", action: "tap", got: "1181")),
         (#"{"action": "drag", "x1": 0, "y1": -1, "x2": 0, "y2": 0}"#,
-         .outOfRange(field: "y1", allowed: "an integer from 0 to 1000", got: "-1")),
+         .badCoordinate(field: "y1", action: "drag", got: "-1")),
         (#"{"action": "longpress", "x": 5, "y": 5, "ms": 299}"#,
          .outOfRange(field: "ms", allowed: "an integer from 300 to 5000", got: "299")),
         (#"{"action": "drag", "x1": 0, "y1": 0, "x2": 0, "y2": 0, "ms": 5001}"#,
@@ -98,7 +103,10 @@ struct ActionParserTests {
          .outOfRange(field: "name", allowed: "a non-empty string", got: "an empty string")),
         (#"{"action": "open_app", "name": "Maps\nNotes"}"#,
          .outOfRange(field: "name", allowed: "a single line", got: "a line break")),
-        (#"{"action": "swipe", "direction": "up"}"#, .unknownAction("swipe")),
+        (#"{"action": "swipe", "direction": "north"}"#,
+         .outOfRange(field: "direction", allowed: #"one of "up", "down", "left", "right""#, got: #""north""#)),
+        (#"{"action": "give_up"}"#, .missingField(field: "reason", action: "give_up")),
+        (#"{"action": "scroll", "direction": "up"}"#, .unknownAction("scroll")),
         (#"{"action": "Tap", "x": 5, "y": 5}"#, .unknownAction("Tap")),
     ])
     func rejectsInvalidInput(reply: String, expected: ActionParseError) {
@@ -110,14 +118,27 @@ struct ActionParserTests {
             == #"Field "x" must be an integer from 0 to 1000, got 1001."#)
         #expect(ActionParseError.missingField(field: "y", action: "tap").message
             == #"Missing field "y" for action "tap"."#)
-        #expect(ActionParseError.unknownAction("swipe").message
-            == #"Unknown action "swipe". Use one of: tap, longpress, drag, type, key, home, open_app, wait, done, ask_user."#)
+        #expect(ActionParseError.unknownAction("scroll").message
+            == #"Unknown action "scroll". Use one of: tap, longpress, drag, swipe, type, key, home, open_app, wait, done, ask_user, give_up."#)
+    }
+
+    /// Models answered `"x": [336, 599]` and pixel values; the error must show the shape that works.
+    @Test func coordinateErrorsShowTheRightShape() {
+        let array = ActionParseError.badCoordinate(field: "x", action: "tap", got: "an array").message
+        #expect(array.contains(#"got an array"#))
+        #expect(array.contains(#"{"action": "tap", "x": 336, "y": 599}"#))
+        let pixels = ActionParseError.badCoordinate(field: "y2", action: "drag", got: "1181").message
+        #expect(pixels.contains("one integer from 0 to 1000, got 1181"))
+        #expect(pixels.contains("never pixels"))
+        #expect(pixels.contains(#""x1": 500, "y1": 800, "x2": 500, "y2": 300"#))
     }
 
     @Test(arguments: [
         AgentDecision(action: .tap(x: 1, y: 2), reason: "a \"quoted\" / reason"),
         AgentDecision(action: .longpress(x: 3, y: 4, ms: 900)),
         AgentDecision(action: .drag(x1: 1, y1: 2, x2: 3, y2: 4, ms: 500)),
+        AgentDecision(action: .swipe(.down), reason: "See what is above"),
+        AgentDecision(action: .giveUp(reason: "No Camera app")),
         AgentDecision(action: .type(text: "line\nnext ☕️")),
         AgentDecision(action: .key(combo: "cmd++")),
         AgentDecision(action: .home),

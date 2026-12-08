@@ -214,6 +214,7 @@ Each step, the model returns one JSON object. Coordinates are integers from 0 to
 | `tap` | `x`, `y`; or `target` | `tap X Y` |
 | `longpress` | `x`, `y`; or `target`. `ms` (optional, 300 to 5000, default 800) | `longpress X Y MS` |
 | `drag` | `x1`, `y1`, `x2`, `y2`, `ms` (optional, 100 to 5000, default 400), in both modes | `drag X1 Y1 X2 Y2 MS` |
+| `swipe` | `direction`: `up`, `down`, `left` or `right`, the way the finger moves (`up` shows what is below) | One `drag` of 500 across the centre in 400 ms, e.g. `up`: `drag 16384 24575 16384 8192 400` |
 | `type` | `text` (1 to 500 characters, counted as grapheme clusters) | See "Typing" |
 | `key` | `combo`: one word with no spaces, e.g. `cmd+space` | `key COMBO` |
 | `home` | none | `home` |
@@ -221,12 +222,15 @@ Each step, the model returns one JSON object. Coordinates are integers from 0 to
 | `wait` | `ms` (100 to 10000) | pause |
 | `done` | `summary` | none; the run ends |
 | `ask_user` | `question` | none; the run pauses |
+| `give_up` | `reason` | none; the run ends without the goal |
 
-Every object may also carry `reason`, a short string the run log stores. The string fields `text`, `combo`, `name`, `summary`, `question`, and `target` must not be empty or blank. The parser ignores unknown fields.
+Every object may also carry `reason`, a short string the run log stores; in `give_up` it is required and tells the user why. A model gives up when the goal cannot be done on the phone, or when several different attempts made no progress. The string fields `text`, `combo`, `name`, `summary`, `question`, `target`, and the `reason` of `give_up` must not be empty or blank. The parser ignores unknown fields.
 
 ```json
 {"action": "tap", "x": 512, "y": 88, "reason": "Open the Wi-Fi row"}
 {"action": "tap", "target": "the Wi-Fi row", "reason": "Open the Wi-Fi settings"}
+{"action": "swipe", "direction": "up", "reason": "About is below the fold"}
+{"action": "give_up", "reason": "This phone has no Camera app."}
 ```
 
 - Board units: `round(v * 32767 / 1000)`, for `x` and `y` alike.

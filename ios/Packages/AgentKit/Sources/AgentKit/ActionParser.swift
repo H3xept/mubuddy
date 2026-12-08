@@ -17,6 +17,8 @@ public enum ActionParseError: Error, Equatable, Sendable, CustomStringConvertibl
     case unknownAction(String)
     /// A `tap` or `longpress` gave `x` or `y` where the control method asks for `target`.
     case coordinatesInsteadOfTarget(action: String)
+    /// A coordinate of `action` is not one integer from 0 to 1000, e.g. an array or a pixel value.
+    case badCoordinate(field: String, action: String, got: String)
 
     public var message: String {
         let actions = AgentAction.names.joined(separator: ", ")
@@ -40,6 +42,14 @@ public enum ActionParseError: Error, Equatable, Sendable, CustomStringConvertibl
         case let .coordinatesInsteadOfTarget(action):
             return "Action \"\(action)\" takes \"target\", not \"x\" and \"y\". Describe the element, like "
                 + #"{"action": "\#(action)", "target": "the Wi-Fi row"}."#
+        case let .badCoordinate(field, action, got):
+            let c = ActionLimits.coordinate
+            let example = action == "drag"
+                ? #"{"action": "drag", "x1": 500, "y1": 800, "x2": 500, "y2": 300}"#
+                : #"{"action": "\#(action)", "x": 336, "y": 599}"#
+            return "Field \"\(field)\" must be one integer from \(c.lowerBound) to \(c.upperBound), got \(got). "
+                + "Coordinates are on the \(c.lowerBound) to \(c.upperBound) scale of the screenshot, never pixels, "
+                + "and each one is its own field, like \(example)."
         }
     }
 
@@ -140,6 +150,15 @@ public enum ActionParser {
                 x1: try f.coordinate("x1"), y1: try f.coordinate("y1"),
                 x2: try f.coordinate("x2"), y2: try f.coordinate("y2"),
                 ms: try f.optionalInt("ms", in: ActionLimits.dragMs) ?? ActionLimits.dragDefaultMs)
+        case "swipe":
+            let direction = try f.string("direction")
+            guard let swipe = SwipeDirection(rawValue: direction) else {
+                throw .outOfRange(
+                    field: "direction",
+                    allowed: "one of " + SwipeDirection.allCases.map { "\"\($0.rawValue)\"" }.joined(separator: ", "),
+                    got: JSONValue.quote(direction))
+            }
+            action = .swipe(swipe)
         case "type":
             let text = try f.string("text")
             guard ActionLimits.textLength.contains(text.count) else {
@@ -162,6 +181,9 @@ public enum ActionParser {
             action = .done(summary: try f.nonEmpty("summary"))
         case "ask_user":
             action = .askUser(question: try f.nonEmpty("question"))
+        case "give_up":
+            // `reason` is the action's own field here, not the optional one.
+            return AgentDecision(action: .giveUp(reason: try f.nonEmpty("reason")))
         default:
             throw .unknownAction(name)
         }
@@ -180,7 +202,13 @@ public enum ActionParser {
         }
 
         func coordinate(_ field: String) throws(ActionParseError) -> Int {
-            try int(field, in: ActionLimits.coordinate)
+            let v = try value(field)
+            guard case let .number(d) = v, d.rounded() == d, ActionLimits.coordinate.contains(Int(exactly: d) ?? -1)
+            else {
+                let got = if case let .number(d) = v { JSONValue.format(d) } else { v.kind }
+                throw .badCoordinate(field: field, action: action, got: got)
+            }
+            return Int(d)
         }
 
         func int(_ field: String, in range: ClosedRange<Int>) throws(ActionParseError) -> Int {

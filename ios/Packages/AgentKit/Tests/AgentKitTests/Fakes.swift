@@ -8,16 +8,15 @@ actor FakeTransport: HTTPTransport {
     enum Reply: Sendable {
         case http(Int, String)
         case failure(any Error & Sendable)
+        /// No answer until the task is cancelled, like a server that keeps streaming.
+        case stall
     }
 
     private var replies: [Reply]
-    private let onRequest: @Sendable () -> Void
     private(set) var requests: [URLRequest] = []
 
-    /// `onRequest` runs inside the caller's task, e.g. to cancel it.
-    init(_ replies: [Reply], onRequest: @escaping @Sendable () -> Void = {}) {
+    init(_ replies: [Reply]) {
         self.replies = replies
-        self.onRequest = onRequest
     }
 
     init(status: Int, body: String) {
@@ -30,7 +29,6 @@ actor FakeTransport: HTTPTransport {
 
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
         requests.append(request)
-        onRequest()
         let reply = replies.count > 1 ? replies.removeFirst() : replies[0]
         switch reply {
         case let .http(status, body):
@@ -38,6 +36,9 @@ actor FakeTransport: HTTPTransport {
             return (Data(body.utf8), response)
         case let .failure(error):
             throw error
+        case .stall:
+            try await Task.sleep(for: .seconds(3600))
+            throw URLError(.timedOut)
         }
     }
 }
@@ -60,13 +61,19 @@ actor FakePhone: Phone {
     private var results: [ActionResult]
     private let screenshotError: PhoneError?
     private let performError: PhoneError?
+    private let onPerform: @Sendable () -> Void
     private(set) var screenshots = 0
     private(set) var performed: [AgentAction] = []
 
-    init(results: [ActionResult] = [], screenshotError: PhoneError? = nil, performError: PhoneError? = nil) {
+    /// `onPerform` runs inside the loop's task before each action ends, e.g. to cancel it.
+    init(
+        results: [ActionResult] = [], screenshotError: PhoneError? = nil, performError: PhoneError? = nil,
+        onPerform: @escaping @Sendable () -> Void = {}
+    ) {
         self.results = results
         self.screenshotError = screenshotError
         self.performError = performError
+        self.onPerform = onPerform
     }
 
     func screenshot() throws -> Screenshot {
@@ -77,6 +84,7 @@ actor FakePhone: Phone {
 
     func perform(_ action: AgentAction) throws -> ActionResult {
         performed.append(action)
+        onPerform()
         if let performError { throw performError }
         return results.isEmpty ? .ok : results.removeFirst()
     }

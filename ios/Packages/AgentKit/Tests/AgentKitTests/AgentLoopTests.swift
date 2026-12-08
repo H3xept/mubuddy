@@ -67,11 +67,36 @@ struct AgentLoopTests {
         #expect(await decider.inputs[1].history.last?.result == "the user answered: Home")
     }
 
-    @Test func noAnswerEndsTheRun() async {
+    @Test func noAnswerEndsTheRunAfterItsStep() async {
         let phone = FakePhone()
-        let end = await run(phone, FakeDecider(act(.askUser(question: "Which network?")), act(tap)))
+        let events = EventLog()
+        let end = await run(phone, FakeDecider(act(.askUser(question: "Which network?")), act(tap)), events: events)
         #expect(end == .stopped(.unanswered(question: "Which network?")))
         #expect(await phone.performed.isEmpty)
+        #expect(await events.steps.map(\.result) == ["no answer"])
+    }
+
+    @Test func giveUpEndsTheRunWithoutThePhone() async {
+        let phone = FakePhone()
+        let events = EventLog()
+        let end = await run(phone, FakeDecider(act(tap), act(.giveUp(reason: "This phone has no Camera app."))), events: events)
+        #expect(end == .stopped(.gaveUp("This phone has no Camera app.")))
+        #expect(StopReason.gaveUp("This phone has no Camera app.").text == "Gave up: This phone has no Camera app.")
+        #expect(await phone.performed == [tap])
+        #expect(await events.steps.map(\.result) == ["ok", "This phone has no Camera app."])
+    }
+
+    /// The phone returns although the run was stopped while it acted, or throws as the app's phone does.
+    @Test(arguments: [nil, PhoneError("no frames arrive")])
+    func anActionStoppedWhileItRanIsStillAStep(performError: PhoneError?) async {
+        let phone = FakePhone(performError: performError, onPerform: cancelCurrentTask)
+        let events = EventLog()
+        let end = await run(phone, FakeDecider(act(tap)), events: events)
+        #expect(end == .stopped(.cancelled))
+        #expect(await phone.performed == [tap])
+        let steps = await events.steps
+        #expect(steps.map(\.decision) == [act(tap)])
+        #expect(steps.map(\.result) == [performError == nil ? "ok" : "unknown: the run was stopped"])
     }
 
     @Test func noAnswerAfterStopIsACancellation() async {
@@ -119,9 +144,12 @@ struct AgentLoopTests {
         #expect(await phone.performed.isEmpty)
     }
 
-    @Test func aPhoneErrorEndsTheRun() async {
-        let end = await run(FakePhone(performError: PhoneError("the board is not connected")), FakeDecider(act(tap)))
+    @Test func aPhoneErrorEndsTheRunAfterItsStep() async {
+        let events = EventLog()
+        let end = await run(
+            FakePhone(performError: PhoneError("the board is not connected")), FakeDecider(act(tap)), events: events)
         #expect(end == .stopped(.phone("the board is not connected")))
+        #expect(await events.steps.map(\.result) == ["unknown: the board is not connected"])
     }
 
     @Test func aScreenshotErrorEndsTheRun() async {

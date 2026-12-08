@@ -42,10 +42,25 @@ struct HTTPTransportTests {
     }
 
     @Test func doesNotRetryAfterCancellation() async {
-        let transport = FakeTransport([.http(503, "busy"), .http(200, "body")], onRequest: cancelCurrentTask)
+        let transport = FakeTransport([.http(503, "busy"), .http(200, "body")])
         let request = request
-        let result = await Task { try await transport.send(request, retryDelays: [.seconds(30), .seconds(30)]) }.result
-        #expect(throws: CancellationError.self) { try result.get() }
+        let task = Task { try await transport.send(request, retryDelays: [.seconds(30), .seconds(30)]) }
+        while await transport.requests.isEmpty { await Task.yield() }
+        task.cancel()
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(await transport.requests.count == 1)
+    }
+
+    /// URLSession's timeout limits only the time between bytes; a request that never ends must still end.
+    @Test func aRequestEndsAtItsTimeoutInTotal() async {
+        let transport = FakeTransport([.stall, .http(200, "body")])
+        var request = request
+        request.timeoutInterval = 0.1
+        let start = ContinuousClock.now
+        await #expect(throws: ModelClientError.timeout) {
+            try await transport.send(request, retryDelays: noDelay)
+        }
+        #expect(start.duration(to: .now) < .seconds(5))
         #expect(await transport.requests.count == 1)
     }
 }

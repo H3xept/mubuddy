@@ -20,7 +20,8 @@ struct ActionPlannerLineTests {
     /// The actions of `ActionPlannerTests`; the rig must take every command line they expand to.
     static let actions: [AgentAction] = [
         .tap(x: 0, y: 1000), .tap(x: 500, y: 500), .longpress(x: 500, y: 0, ms: 800),
-        .drag(x1: 500, y1: 800, x2: 500, y2: 200, ms: 400), .key(combo: "cmd+space"), .home,
+        .drag(x1: 500, y1: 800, x2: 500, y2: 200, ms: 400), .swipe(.up), .swipe(.down), .swipe(.left), .swipe(.right),
+        .key(combo: "cmd+space"), .home,
         .type(text: "Hello, world! 42"), .type(text: "a\tb  "), .type(text: "  hi there"), .type(text: " "),
         .type(text: String(repeating: "a", count: 200) + " " + String(repeating: "b", count: 199) + String(repeating: "c", count: 50)),
         .type(text: "\nfirst\nsecond\n\n third\n"), .type(text: "On my way 🚗"),
