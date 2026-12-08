@@ -7,3 +7,6 @@ __pycache__/
 ios/*.xcodeproj/
 ios/*/Info.plist
 ios/*/*.entitlements
+# Written by cad/shell.py and cad/render/scene.py: inputs of the Blender scene, and its images.
+cad/out/render/
+cad/render/out/
