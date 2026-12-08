@@ -18,6 +18,11 @@ struct ActionPlannerTests {
         (.wait(ms: 1500), [.pause(milliseconds: 1500)]),
         (.done(summary: "Wi-Fi is on."), []),
         (.askUser(question: "Which network?"), []),
+        (.giveUp(reason: "No Camera app"), []),
+        (.swipe(.up), [.command("drag 16384 24575 16384 8192 400")]),
+        (.swipe(.down), [.command("drag 16384 8192 16384 24575 400")]),
+        (.swipe(.left), [.command("drag 24575 16384 8192 16384 400")]),
+        (.swipe(.right), [.command("drag 8192 16384 24575 16384 400")]),
     ])
     func plansSingleStepActions(action: AgentAction, steps: [PlanStep]) {
         #expect(ActionPlanner.steps(for: action) == steps)

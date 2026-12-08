@@ -11,8 +11,8 @@ import Foundation
 ///
 /// A plan stalls when Jev finds no way on, when the element to tap is not visible, after `maxStepsPerSubgoal`
 /// actions on one subgoal, or when its last subgoal is done and the goal is not. Then the chat model writes a new plan
-/// from the screen now and the history, at most `maxReplans` times per run. After that each stall is a skip, and the
-/// loop's stuck rule ends the run.
+/// from the screen now and the history, at most `maxReplans` times per run. When the last plan stalls too, the decider
+/// gives up with the stall as the reason.
 public actor PlanDecider: Decider {
     public let client: ModelClient
     private let locator: JevLocator
@@ -46,9 +46,7 @@ public actor PlanDecider: Decider {
         case let .decided(decision): return decision
         case let .stalled(reason): why = reason
         }
-        guard replans < Self.maxReplans else {
-            return .skip(HistoryEntry(action: label, result: "stalled: \(why); no new plan is left"))
-        }
+        guard replans < Self.maxReplans else { return giveUp(why) }
         replans += 1
         let note = "The plan stalled at \(label): \(why). Write a new plan from the screen now."
         if let decision = try await writePlan(input, note: note) {
@@ -56,8 +54,17 @@ public actor PlanDecider: Decider {
         }
         switch try await follow(input) {
         case let .decided(decision): return decision
-        case let .stalled(reason): return .skip(HistoryEntry(action: label, result: "stalled: \(reason)"))
+        case let .stalled(reason):
+            guard replans < Self.maxReplans else { return giveUp(reason) }
+            return .skip(HistoryEntry(action: label, result: "stalled: \(reason)"))
         }
+    }
+
+    /// The last plan stalled at the current subgoal because of `why`.
+    private func giveUp(_ why: String) -> StepDecision {
+        let plans = replans + 1
+        return .act(AgentDecision(action: .giveUp(
+            reason: "\(plans) plans did not reach the goal; the last one stalled at \(label): \(why)")))
     }
 
     private enum Outcome {
@@ -140,8 +147,8 @@ public actor PlanDecider: Decider {
                 action = .type(text: text)
                 typed = true
             case let .openApp(name): action = .openApp(name: name)
-            case .scrollDown: action = .drag(x1: 500, y1: 700, x2: 500, y2: 300, ms: ActionLimits.dragDefaultMs)
-            case .scrollUp: action = .drag(x1: 500, y1: 300, x2: 500, y2: 700, ms: ActionLimits.dragDefaultMs)
+            case .scrollDown: action = .swipe(.up)
+            case .scrollUp: action = .swipe(.down)
             case .home: action = .home
             case .wait: action = .wait(ms: 1000)
             case .noWay: return .stalled("Jev sees no way to do it from this screen")

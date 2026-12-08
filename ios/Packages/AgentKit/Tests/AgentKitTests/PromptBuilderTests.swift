@@ -9,7 +9,13 @@ struct PromptBuilderTests {
         for name in AgentAction.names {
             #expect(system.contains(#"{"action": "\#(name)""#), "missing action \(name)")
         }
-        #expect(system.contains("integers from 0 to 1000"))
+        #expect(system.contains("one integer from 0 to 1000"))
+        #expect(system.contains("never a pixel value"))
+        #expect(system.contains(#"{"action": "drag", "x1": 500, "y1": 500, "x2": 0, "y2": 500}"#))
+        #expect(system.contains("Swipe up to see what is below"))
+        #expect(system.contains("a permission"))
+        #expect(system.contains("which opens its top hit"))
+        #expect(system.contains("the phone does not have the app"))
         #expect(system.contains("top-left"))
         #expect(system.contains("exactly one JSON object"))
         #expect(system.contains("HIDPhone is the agent's own app"))

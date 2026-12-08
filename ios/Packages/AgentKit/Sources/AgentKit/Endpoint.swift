@@ -59,7 +59,7 @@ public enum ModelRole: String, CaseIterable, Codable, Sendable, Identifiable {
     /// What a fresh install shows. The key is empty.
     public var defaultEndpoint: Endpoint {
         switch self {
-        case .chat: Endpoint(baseURL: URL(string: "https://openrouter.ai/api/v1")!, model: "qwen/qwen3-vl-235b-a22b-instruct")
+        case .chat: Endpoint(baseURL: URL(string: "https://openrouter.ai/api/v1")!, model: "z-ai/glm-5.4")
         case .jev: Endpoint(baseURL: URL(string: "https://api.typesafe.ai/v1")!, model: "jev-1.14.0")
         }
     }

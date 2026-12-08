@@ -43,7 +43,8 @@ try recorder.finish(end)
 ```
 
 Stop is task cancellation: cancel the task that runs `loop.run`. The run ends with `.stopped(.cancelled)` and sends no
-further action, also when the cancellation arrives while the model is deciding.
+further action, also when the cancellation arrives while the model is deciding. An action that was already on its way
+to the phone still ends as a `.step`, so the log holds every action the phone got.
 
 ## The loop
 
@@ -52,30 +53,35 @@ Each step takes a screenshot, emits `.deciding`, asks the decider, acts, appends
 | What happens | Outcome |
 | --- | --- |
 | `done` | The run ends with `.done(summary)`. |
-| `ask_user` | `ask` gets the question. The answer becomes the step result `the user answered: ...`; nil ends the run with `.unanswered`, or with `.cancelled` when the task is cancelled. |
-| Any other action | `Phone.perform`. The step result is `ActionResult.text`. |
+| `give_up` | The run ends with `.gaveUp(reason)`, whose text reads `Gave up: <reason>`. |
+| `ask_user` | `ask` gets the question. The answer becomes the step result `the user answered: ...`; nil emits the step with the result `no answer`, then ends the run with `.unanswered`, or with `.cancelled` when the task is cancelled. |
+| Any other action | `Phone.perform`. The step result is `ActionResult.text`. When the phone throws, or the task is cancelled while it acts, the step is still emitted, with the result `unknown: ...`. |
 | `.skip` from the decider | Its entry goes into the history, so the next step sees why. |
 | 3 skips in a row | `.stuck` |
 | 3 identical actions in a row that each left the screen unchanged | `.stuck`. A `wait` neither counts nor breaks the row. |
 | `stepLimit` steps | `.stepLimit` |
 | The task is cancelled | `.cancelled`. The loop checks before each step, after each await, and first after any throw, because URLSession throws `URLError(.cancelled)`. |
-| The phone throws | `.phone(text)` |
+| The phone throws | `.phone(text)`, after the step of the action |
 | The decider throws | `.model(text)`: the server cannot be reached, or it refuses the key. A bad reply is a `.skip`, not an error. |
 
-The loop never retries an action. `HTTPTransport.send` retries a request after a lost connection or HTTP 429, 502, 503
-or 529, at most twice, after 1 s and 2 s, and never after cancellation.
+The loop never retries an action. `HTTPTransport.send` gives each attempt the client's timeout in total (60 s chat,
+30 s Jev) and then throws `.timeout`: `URLRequest.timeoutInterval` alone limits only the time between two bytes, and a
+streaming server once held a request for 227 s. It retries an attempt after a lost connection or HTTP 429, 502, 503 or
+529, at most twice, after 1 s and 2 s, and never after a timeout or a cancellation.
 
 ## Pointing
 
 `ChatDecider(client:locator:)` has two modes, and each has its own system prompt in `PromptText.swift`. The two prompts
 share every paragraph except the one on pointing, the fields of `tap` and `longpress`, and the example.
 
-- `locator: nil`, method `model`: the model gives `tap` and `longpress` as `x`, `y` from 0 to 1000.
+- `locator: nil`, method `model`: the model gives `tap` and `longpress` as `x`, `y` from 0 to 1000. Models answered
+  `"x": [336, 599]` and pixel values, so the prompt shows a complete `tap` and `drag`, and the parse error for a bad
+  coordinate (`badCoordinate`) shows the right shape for its action.
 - With a locator, method `modelWithJev`: the model gives `"target": "the Wi-Fi row"`. A reply with `x` or `y` is a
   parse error, so a model that sends coordinates cannot get past Jev. The decider locates the target, writes the point
   into the reply's JSON object, and then parses it with the same `ActionParser` as the other mode. A target that is not
-  visible is a skip with the result `the target is not on the screen: <target>`. `drag` keeps its coordinates, because
-  a scroll needs no precision.
+  visible is a skip with the result `the target is not on the screen: <target>`. `drag` keeps its coordinates. To
+  scroll, both prompts teach `swipe`, which needs no point at all.
 
 `JevLocator` sends one request with a Box question and a Noul `visible` question, on the screenshot fitted to 1024 px
 at JPEG quality 0.6. Below `visible` 0.7 it answers `.notVisible`; otherwise the tap point is the centre of the box.
@@ -94,12 +100,12 @@ target, the `visible` score, the box), and the history shows the target, not the
   is a skip with `plan error: ...`.
 - A step: one Jev request with the user's goal, the subgoal and its `done_when`. It asks `reached` (is the user's goal
   done), `done` (is the subgoal done), `operation` (a Choice: tap, type the text, open the app, scroll down, scroll up,
-  home, wait, no way from here), and `JevLocator`'s Box and `visible` for the element to tap. `reached` at 0.7 ends the
+  home, wait, no way from here; the scrolls are `swipe up` and `swipe down`), and `JevLocator`'s Box and `visible` for the element to tap. `reached` at 0.7 ends the
   run with `done`. `done` at 0.7 moves to the next subgoal in the same `decide` call. A tap is the box centre with its
   `Grounding`; a subgoal with an `app` opens it on its first step whatever Jev chose. The reason names the subgoal.
 - A stall: `no way`, a tap target below `visible` 0.7, 4 actions on one subgoal, or the last subgoal done while the
   goal is not. The chat model then writes a new plan from the current screenshot, with the history and the reason in
-  its prompt. After 2 new plans a stall is a skip, so the loop's stuck rule ends the run.
+  its prompt. When the last of 2 new plans stalls too, the decider returns `give_up` with the stall as the reason.
 
 Limits seen in the live check on Settings screenshots: a plan written mid-run can be wrong (qwen wrote "scroll down to
 find About" on the Settings root) and costs 4 actions before a new plan; a model may write a partial plan, which the
@@ -107,9 +113,9 @@ find About" on the Settings root) and costs 4 actions before a new plan; a model
 
 ## Parts
 
-- `ActionParser.parse(_:)`: takes the first balanced top-level `{...}` that is valid JSON, so bare JSON, a ```json fence, and prose around the object all work. Throws `ActionParseError`; its `message` is written for the model. Applies the `ms` defaults (longpress 800, drag 400).
-- `ActionPlanner.steps(for:)`: returns `PlanStep`s. Coordinates map with `round(v * 32767 / 1000)`. Text with only printable ASCII, tab, and newline goes out as `type` chunks of at most 200 bytes, `\n` as `key return`, and each leading space of a chunk as `key space`. Any other text becomes `.paste(text)` followed by `.command("key cmd+v")`. `open_app` uses the same typing rules for the name. `ActionRunner` in `ios/App` runs the steps on the board.
-- `AgentDecision`: the action, the model's `reason`, the `grounding`, a `title` for the UI (`Tap "the Wi-Fi row"`, `Swipe up`, `Wait 1.5 s`), and `jsonText`, the compact contract JSON that the history shows.
+- `ActionParser.parse(_:)`: takes the first balanced top-level `{...}` that is valid JSON, so bare JSON, a ```json fence, and prose around the object all work. Throws `ActionParseError`; its `message` is written for the model. Applies the `ms` defaults (longpress 800, drag 400). In `give_up`, `reason` is the action's required field.
+- `ActionPlanner.steps(for:)`: returns `PlanStep`s. Coordinates map with `round(v * 32767 / 1000)`. Text with only printable ASCII, tab, and newline goes out as `type` chunks of at most 200 bytes, `\n` as `key return`, and each leading space of a chunk as `key space`. Any other text becomes `.paste(text)` followed by `.command("key cmd+v")`. `swipe` is the drag of `ActionPlanner.drag(for:)`: 500 of 1000 across the centre of the screen in 400 ms, about a page of a list on the rig. `open_app` uses the same typing rules for the name. `ActionRunner` in `ios/App` runs the steps on the board.
+- `AgentDecision`: the action, the model's `reason`, the `grounding`, a `title` for the UI (`Tap "the Wi-Fi row"`, `Swipe up`, `Drag down`, `Wait 1.5 s`; one line, a target or a text never cut, a line break as `⏎`, so the UI limits the lines), and `jsonText`, the compact contract JSON that the history shows.
 - `ModelClient.complete(prompt:jpeg:)`: `POST {baseURL}/chat/completions` with the system message, then a user message with the text and a `data:image/jpeg;base64,...` image. Returns the assistant text.
 - `JevClient.ask(state:screen:questions:)`: `POST {baseURL}/systemone` with `TypeSafe-Danger-Zone-Images: true`. The screenshot goes in as an image asset that the state key `screen` points at. Jev takes images of 280 to 1568 px per side and never resizes one.
 - `ModelClientError`: the one error type of both clients (`http`, `timeout`, `network`, `malformedResponse`). Its texts say "model server".

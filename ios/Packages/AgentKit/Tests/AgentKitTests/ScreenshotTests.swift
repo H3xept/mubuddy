@@ -32,13 +32,18 @@ struct ScreenshotTests {
 
 struct AgentDecisionTests {
     @Test(arguments: [
-        (AgentAction.drag(x1: 500, y1: 800, x2: 500, y2: 200, ms: 400), "Swipe up"),
-        (.drag(x1: 500, y1: 200, x2: 520, y2: 800, ms: 400), "Swipe down"),
-        (.drag(x1: 900, y1: 500, x2: 100, y2: 520, ms: 400), "Swipe left"),
+        (AgentAction.drag(x1: 500, y1: 800, x2: 500, y2: 200, ms: 400), "Drag up"),
+        (.drag(x1: 500, y1: 200, x2: 520, y2: 800, ms: 400), "Drag down"),
+        (.drag(x1: 900, y1: 500, x2: 100, y2: 520, ms: 400), "Drag left"),
+        (.swipe(.up), "Swipe up"),
+        (.swipe(.right), "Swipe right"),
+        (.giveUp(reason: "No Camera app"), "Give up"),
         (.wait(ms: 1500), "Wait 1.5 s"),
         (.openApp(name: "Settings"), "Open Settings"),
         (.key(combo: "cmd+space"), "Press cmd+space"),
         (.type(text: "hello"), #"Type "hello""#),
+        (.type(text: "first line\nsecond line\r\nand a third line that is longer than forty characters\n"),
+         #"Type "first line⏎second line⏎and a third line that is longer than forty characters⏎""#),
     ])
     func titleNamesTheAction(action: AgentAction, title: String) {
         #expect(AgentDecision(action: action).title == title)
@@ -47,6 +52,9 @@ struct AgentDecisionTests {
     @Test func aGroundedTapIsTitledByItsTarget() {
         let grounding = Grounding(target: "the Wi-Fi row", confidence: 0.9, box: nil)
         #expect(AgentDecision(action: .tap(x: 1, y: 2), grounding: grounding).title == #"Tap "the Wi-Fi row""#)
+        let long = Grounding(target: "the blue Send button at the bottom right of the message field", confidence: 0.9, box: nil)
+        #expect(AgentDecision(action: .tap(x: 1, y: 2), grounding: long).title
+            == #"Tap "the blue Send button at the bottom right of the message field""#)
     }
 }
 

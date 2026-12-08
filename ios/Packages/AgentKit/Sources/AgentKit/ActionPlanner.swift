@@ -11,10 +11,26 @@ public enum PlanStep: Equatable, Sendable {
 }
 
 /// Expands an `AgentAction` into board commands per docs/protocol.md sections 1 and 3.
-/// `done` and `ask_user` expand to no step: the agent loop handles them and the phone never sees them.
+/// `done`, `ask_user` and `give_up` expand to no step: the agent loop handles them and the phone never sees them.
 public enum ActionPlanner {
     /// The most text bytes one `type` command carries.
     public static let maxTypeChunkBytes = 200
+
+    /// A swipe is a drag across the middle of the screen over this length, 0...1000 on the screenshot, and time. On
+    /// the rig a drag of 500 up (`drag 16384 26214 16384 9830 400`) scrolled a list by about a page.
+    static let swipeLength = 500
+    static let swipeMs = 400
+
+    /// The drag of a swipe: centred on the screen, in the finger's direction.
+    public static func drag(for direction: SwipeDirection) -> AgentAction {
+        let near = 500 - swipeLength / 2, far = 500 + swipeLength / 2
+        switch direction {
+        case .up: return .drag(x1: 500, y1: far, x2: 500, y2: near, ms: swipeMs)
+        case .down: return .drag(x1: 500, y1: near, x2: 500, y2: far, ms: swipeMs)
+        case .left: return .drag(x1: far, y1: 500, x2: near, y2: 500, ms: swipeMs)
+        case .right: return .drag(x1: near, y1: 500, x2: far, y2: 500, ms: swipeMs)
+        }
+    }
 
     public static func steps(for action: AgentAction) -> [PlanStep] {
         let u = boardUnits
@@ -25,6 +41,8 @@ public enum ActionPlanner {
             return [.command("longpress \(u(x)) \(u(y)) \(ms)")]
         case let .drag(x1, y1, x2, y2, ms):
             return [.command("drag \(u(x1)) \(u(y1)) \(u(x2)) \(u(y2)) \(ms)")]
+        case let .swipe(direction):
+            return steps(for: drag(for: direction))
         case let .type(text):
             return typingSteps(for: text)
         case let .key(combo):
@@ -37,7 +55,7 @@ public enum ActionPlanner {
                 + [.pause(milliseconds: 400), .command("key return")]
         case let .wait(ms):
             return [.pause(milliseconds: ms)]
-        case .done, .askUser:
+        case .done, .askUser, .giveUp:
             return []
         }
     }

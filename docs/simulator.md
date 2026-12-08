@@ -81,7 +81,7 @@ simphone run "<goal>" --udid <UDID> [--method <id>] [--steps N] [--log DIR]
 ```
 
 ```text
-simphone: running modelWithJev on DBDD710C-...: chat qwen/qwen3-vl-235b-a22b-instruct, jev jev-1.14.0
+simphone: running modelWithJev on DBDD710C-...: chat z-ai/glm-5.4, jev jev-1.14.0
 1. Tap "the Settings app icon" (Open the Settings app to access the About page.) -> ok [decide 6.16 s, act 1.77 s]
 ...
 5. Done -> The About page in Settings is now displayed, ... [decide 1.84 s, act 0.00 s]
@@ -99,7 +99,7 @@ The models come from the environment. An unset variable keeps the default of the
 
 | Variable | Default |
 | --- | --- |
-| `HIDPHONE_CHAT_URL`, `HIDPHONE_CHAT_MODEL` | `https://openrouter.ai/api/v1`, `qwen/qwen3-vl-235b-a22b-instruct` |
+| `HIDPHONE_CHAT_URL`, `HIDPHONE_CHAT_MODEL` | `https://openrouter.ai/api/v1`, `z-ai/glm-5.4` |
 | `HIDPHONE_CHAT_KEY` | `OPENROUTER_API_KEY` |
 | `HIDPHONE_JEV_URL`, `HIDPHONE_JEV_MODEL` | `https://api.typesafe.ai/v1`, `jev-1.14.0` |
 | `HIDPHONE_JEV_KEY` | none: a method that needs Jev refuses to start without it |

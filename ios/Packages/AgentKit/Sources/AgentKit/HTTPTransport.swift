@@ -22,7 +22,7 @@ public enum ModelClientError: Error, Equatable, Sendable, CustomStringConvertibl
     /// The server answered with a non-2xx status. `message` is the API error message,
     /// or the start of the body when it has none.
     case http(status: Int, message: String)
-    /// The request took longer than the client's timeout.
+    /// The request took longer than the client's timeout, in total.
     case timeout
     /// The request did not complete, e.g. no connection or a TLS failure.
     case network(String)
@@ -42,6 +42,8 @@ public enum ModelClientError: Error, Equatable, Sendable, CustomStringConvertibl
 extension HTTPTransport {
     /// Sends `request` and returns the body of its 2xx response.
     ///
+    /// Each attempt has `request.timeoutInterval` in total, and past it fails with `.timeout`. URLSession's own
+    /// timeout limits only the time between two bytes: a server that kept streaming held one request for 227 s.
     /// A transient failure (a lost connection, HTTP 429, 502, 503 or 529) is sent again after each of `retryDelays`,
     /// so at most twice by default. A cancelled task gets no retry: its sleep throws.
     /// Throws `ModelClientError`, or `CancellationError` when the task or the request is cancelled.
@@ -58,6 +60,18 @@ extension HTTPTransport {
     }
 
     private func sendOnce(_ request: URLRequest) async throws -> Data {
+        try await withThrowingTaskGroup(of: Data.self) { group in
+            group.addTask { try await receive(request) }
+            group.addTask {
+                try await Task.sleep(for: .seconds(request.timeoutInterval))
+                throw Failure(.timeout)
+            }
+            defer { group.cancelAll() }
+            return try await group.next()!
+        }
+    }
+
+    private func receive(_ request: URLRequest) async throws -> Data {
         let data: Data
         let response: URLResponse
         do {

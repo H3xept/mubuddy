@@ -261,7 +261,7 @@ private struct StepText: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline) {
-                Text(record.title).font(.subheadline.weight(.semibold))
+                Text(record.title).font(.subheadline.weight(.semibold)).lineLimit(2)
                 Spacer()
                 Text("\(record.index)").font(.caption.monospacedDigit()).foregroundStyle(.tertiary)
             }
@@ -423,11 +423,12 @@ private extension StepRecord {
         }
     }
 
-    /// The result, when the user needs to see it: not for a skip, which `detail` explains, nor for `ok` or `done`.
+    /// The result, when the user needs to see it: not for a skip, which `detail` explains, nor for `ok`, nor for `done`
+    /// and `give_up`, whose text the end of the run shows.
     var note: (text: String, isAnswer: Bool)? {
         guard case let .act(decision) = decision, result != ActionResult.ok.text else { return nil }
         switch decision.action {
-        case .done: return nil
+        case .done, .giveUp: return nil
         case .askUser: return (Self.sentence(result), true)
         default: return (Self.sentence(result), false)
         }
@@ -442,7 +443,9 @@ private extension StepRecord {
         if let box = decision.grounding?.box {
             marks.box = CGRect(origin: unit(box[0], box[1]), size: .zero).union(CGRect(origin: unit(box[2], box[3]), size: .zero))
         }
-        switch decision.action {
+        let action = if case let .swipe(direction) = decision.action { ActionPlanner.drag(for: direction) }
+            else { decision.action }
+        switch action {
         case let .tap(x, y), let .longpress(x, y, _):
             marks.end = unit(x, y)
         case let .drag(x1, y1, x2, y2, _):

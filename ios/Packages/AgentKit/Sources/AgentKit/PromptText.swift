@@ -13,6 +13,10 @@ enum PromptText {
     private static let ownApp = """
         HIDPhone is the agent's own app. If the screenshot shows it, leave it first (home) and never act inside it.
         """
+    private static let permission = """
+        A system dialog that asks for a permission (location, contacts, notifications, tracking, photos) is the \
+        user's decision
+        """
 
     /// The two system prompts differ only where the model points: the paragraph on pointing, the fields of
     /// `tap` and `longpress`, and the example. Every other paragraph is shared.
@@ -23,9 +27,11 @@ enum PromptText {
         let w = ActionLimits.waitMs
         let t = ActionLimits.textLength
         let coordinates = """
-            x and y are integers from \(c.lowerBound) to \(c.upperBound) on the screenshot, whatever its pixel \
-            size. (0, 0) is the top-left corner and (\(c.upperBound), \(c.upperBound)) is the bottom-right corner. \
-            x grows to the right, y grows down.
+            each coordinate is one integer from \(c.lowerBound) to \(c.upperBound) on the scale of the \
+            screenshot, whatever its pixel size: never a pixel value, never an array or a pair. \
+            (0, 0) is the top-left corner and (\(c.upperBound), \(c.upperBound)) is the bottom-right corner. \
+            x grows to the right, y grows down. A drag from the middle of the screen to its left edge: \
+            {"action": "drag", "x1": 500, "y1": 500, "x2": 0, "y2": 500}
             """
         let longpressMs = """
             ms is optional, \(lp.lowerBound) to \(lp.upperBound), default \(ActionLimits.longpressDefaultMs).
@@ -33,7 +39,10 @@ enum PromptText {
         let pointingText, tap, longpress, example: String
         switch pointing {
         case .coordinates:
-            pointingText = "Coordinates: \(coordinates) Aim at the center of the element you want."
+            pointingText = """
+                Coordinates: \(coordinates)
+                Aim at the center of the element you want.
+                """
             tap = """
                 {"action": "tap", "x": X, "y": Y}
                   Tap a point.
@@ -73,9 +82,13 @@ enum PromptText {
             Actions:
             \(tap)
             \(longpress)
+            {"action": "swipe", "direction": "up"|"down"|"left"|"right"}
+              Move one finger across the middle of the screen in that direction, which scrolls by about a page. \
+            Swipe up to see what is below, down to see what is above.
             {"action": "drag", "x1": X1, "y1": Y1, "x2": X2, "y2": Y2, "ms": MS}
-              Press at (x1, y1), glide to (x2, y2) over ms, and lift. Drag up to scroll down. \
-            ms is optional, \(dr.lowerBound) to \(dr.upperBound), default \(ActionLimits.dragDefaultMs).
+              Press at (x1, y1), glide to (x2, y2) over ms, and lift: a real drag, such as moving a slider or an \
+            icon. To scroll, swipe. ms is optional, \(dr.lowerBound) to \(dr.upperBound), default \
+            \(ActionLimits.dragDefaultMs).
             {"action": "type", "text": TEXT}
               Type \(t.lowerBound) to \(t.upperBound) characters into the focused text field. \
             Tap the field first. A "\\n" in the text presses Return.
@@ -87,7 +100,8 @@ enum PromptText {
             {"action": "home"}
               Go to the home screen.
             {"action": "open_app", "name": NAME}
-              Open an app by its name through Spotlight.
+              Open an app by its name through Spotlight, which opens its top hit: check on the next screenshot \
+            that the right app opened.
             {"action": "wait", "ms": MS}
               Wait \(w.lowerBound) to \(w.upperBound) ms, e.g. while something loads.
             {"action": "done", "summary": TEXT}
@@ -95,6 +109,8 @@ enum PromptText {
             {"action": "ask_user", "question": TEXT}
               Ask the user and pause. Use it when you need information only the user has, when \
             the goal is unclear, and always before \(irreversible).
+            {"action": "give_up", "reason": TEXT}
+              End the run without reaching the goal, and tell the user why in reason.
 
             Every action may also have "reason": one short sentence on why you take it.
             Example: \(example)
@@ -104,6 +120,11 @@ enum PromptText {
             - Base each action on the screenshot. If the last action did not change the screen as \
             expected, try something different instead of repeating it.
             - To find an app, prefer open_app.
+            - Some goals cannot be done on this phone: give_up at once when you see it. Spotlight finds every app \
+            on the phone, also one that is only in the App Library, so when open_app opened another app or a \
+            Settings page, the phone does not have the app: do not search the home screen pages for it. Also \
+            give_up when three different attempts made no progress, as the steps so far show.
+            - \(permission): ask_user, unless the goal already decides it.
             - \(ownApp)
             - If a step result is a parse error, send a corrected JSON object.
             """
@@ -149,6 +170,8 @@ enum PromptText {
         - The executor never asks before it acts. So when the goal needs \(irreversible), your first \
         reply is {"question": TEXT} that asks the user to confirm it, unless a step result already holds \
         the user's yes.
+        - \(permission): when the screen shows such a dialog, reply {"question": TEXT}, unless the goal already \
+        decides it.
         - \(ownApp)
         """
 

@@ -37,7 +37,7 @@ struct PlanDeciderTests {
         return String(decoding: try! JSONSerialization.data(withJSONObject: ["answers": answers]), as: UTF8.self)
     }
 
-    let scrollDown = AgentAction.drag(x1: 500, y1: 700, x2: 500, y2: 300, ms: 400)
+    let scrollDown = AgentAction.swipe(.up)
 
     @Test func writesThePlanOnceForSeveralSteps() async throws {
         let (decider, chat, _) = decider(plans: [Self.twoSubgoals], answers: [jevBody(done: 0.1)])
@@ -58,7 +58,7 @@ struct PlanDeciderTests {
         let decision = try await decider.decide(input)
 
         #expect(decision == .act(AgentDecision(
-            action: .drag(x1: 500, y1: 300, x2: 500, y2: 700, ms: 400), reason: #"subgoal 2 of 2, "Open the About page""#)))
+            action: .swipe(.down), reason: #"subgoal 2 of 2, "Open the About page""#)))
         let states = await jev.requests.map { $0.jsonBody["state"] as? [String: String] }
         #expect(states.map { $0?["task"] } == ["Open the General page", "Open the About page"])
         #expect(states.map { $0?["check"] } == ["The General page is on the screen", "The About page is on the screen"])
@@ -121,19 +121,18 @@ struct PlanDeciderTests {
         #expect(await chat.requests.count == 2)
     }
 
-    @Test func newPlansStopAtTheBound() async throws {
+    @Test func theLastPlanThatStallsGivesUp() async throws {
         let (decider, chat, _) = decider(plans: [Self.twoSubgoals], answers: [jevBody(done: 0.1, operation: .noWay)])
 
-        var decisions: [StepDecision] = []
-        for _ in 0..<5 {
-            decisions.append(try await decider.decide(input))
-        }
+        let first = try await decider.decide(input)
+        let second = try await decider.decide(input)
 
         #expect(await chat.requests.count == 1 + PlanDecider.maxReplans)
-        #expect(decisions.allSatisfy { if case .skip = $0 { true } else { false } })
-        #expect(decisions.last == .skip(HistoryEntry(
-            action: #"subgoal 1 of 2, "Open the General page""#,
-            result: "stalled: Jev sees no way to do it from this screen; no new plan is left")))
+        #expect(first == .skip(HistoryEntry(
+            action: #"subgoal 1 of 2, "Open the General page""#, result: "stalled: Jev sees no way to do it from this screen")))
+        #expect(second == .act(AgentDecision(action: .giveUp(
+            reason: #"3 plans did not reach the goal; the last one stalled at subgoal 1 of 2, "Open the General page": "#
+                + "Jev sees no way to do it from this screen"))))
     }
 
     @Test func aSubgoalWithAnAppOpensItFirstWhateverJevChose() async throws {

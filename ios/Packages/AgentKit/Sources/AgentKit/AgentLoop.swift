@@ -35,6 +35,8 @@ public enum StopReason: Sendable, Equatable {
     case stepLimit(Int)
     case stuck(String)
     case unanswered(question: String)
+    /// The model's `give_up`, with its reason.
+    case gaveUp(String)
     case phone(String)
     case model(String)
 
@@ -45,6 +47,7 @@ public enum StopReason: Sendable, Equatable {
         case let .stepLimit(steps): "Stopped after \(steps) steps without reaching the goal."
         case let .stuck(why): "Stuck: \(why)"
         case let .unanswered(question): "No answer to the question: \(question)"
+        case let .gaveUp(reason): "Gave up: \(reason)"
         case let .phone(message): "The phone cannot go on: \(message)"
         case let .model(message): "The model cannot go on: \(message)"
         }
@@ -74,8 +77,10 @@ public struct AgentLoop: Sendable {
     }
 
     /// Each step takes a screenshot, emits `.deciding`, asks the decider, acts, adds a `HistoryEntry`, and emits `.step`.
-    /// - `done` ends the run with its summary. `ask_user` calls `ask`: the answer becomes the step's result, and nil
-    ///   ends the run as `.unanswered`. Every other action goes to the phone.
+    /// - `done` ends the run with its summary, `give_up` as `.gaveUp`. `ask_user` calls `ask`: the answer becomes the
+    ///   step's result, and nil ends the run as `.unanswered` after a step with the result `no answer`. Every other
+    ///   action goes to the phone. An action that went to the phone is always emitted as a step, also when the phone
+    ///   threw or the task was cancelled while it ran (result `unknown: ...`); then the run ends.
     /// - The run is stuck after 3 skips in a row, or after 3 identical actions in a row that each left the screen
     ///   unchanged (`wait` does not count).
     /// - A cancelled task ends the run as `.cancelled`, and no action follows: the loop checks before each step,
@@ -117,23 +122,34 @@ public struct AgentLoop: Sendable {
                     case let .done(summary):
                         result = summary
                         end = .done(summary: summary)
+                    case let .giveUp(reason):
+                        result = reason
+                        end = .stopped(.gaveUp(reason))
                     case let .askUser(question):
-                        let answer = await ask(question)
-                        try checkCancellation()
-                        guard let answer else { throw Stop(.unanswered(question: question)) }
-                        result = "the user answered: \(answer)"
+                        if let answer = await ask(question) {
+                            result = "the user answered: \(answer)"
+                        } else {
+                            result = "no answer"
+                            end = .stopped(.unanswered(question: question))
+                        }
                     default:
-                        let outcome = try await attempt(StopReason.phone) { try await phone.perform(chosen.action) }
-                        result = outcome.text
-                        unchanged.add(chosen.action, outcome)
+                        do {
+                            let outcome = try await phone.perform(chosen.action)
+                            result = outcome.text
+                            unchanged.add(chosen.action, outcome)
+                        } catch {
+                            result = ActionResult.unknown(Task.isCancelled ? "the run was stopped" : "\(error)").text
+                            end = .stopped(.phone(String(describing: error)))
+                        }
                     }
                     history.append(HistoryEntry(decision: chosen, result: result))
                 }
                 await onEvent(.step(StepRecord(
                     index: index, screen: screen, decision: decision, result: result, decideSeconds: decideSeconds,
                     actSeconds: actStart.duration(to: .now).seconds)))
-                if let end { return end }
+                // A cancellation ends the run as `.cancelled`, whatever else the step said.
                 try checkCancellation()
+                if let end { return end }
                 if skips == Self.stuckCount {
                     throw Stop(.stuck("\(skips) steps in a row gave no action. The last one: \(result)"))
                 }

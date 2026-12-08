@@ -6,6 +6,8 @@ public enum AgentAction: Equatable, Sendable {
     case tap(x: Int, y: Int)
     case longpress(x: Int, y: Int, ms: Int)
     case drag(x1: Int, y1: Int, x2: Int, y2: Int, ms: Int)
+    /// One finger across the middle of the screen; `ActionPlanner.drag(for:)` gives the drag.
+    case swipe(SwipeDirection)
     case type(text: String)
     case key(combo: String)
     case home
@@ -13,6 +15,7 @@ public enum AgentAction: Equatable, Sendable {
     case wait(ms: Int)
     case done(summary: String)
     case askUser(question: String)
+    case giveUp(reason: String)
 
     /// The `action` value in the JSON object.
     public var name: String {
@@ -20,6 +23,7 @@ public enum AgentAction: Equatable, Sendable {
         case .tap: "tap"
         case .longpress: "longpress"
         case .drag: "drag"
+        case .swipe: "swipe"
         case .type: "type"
         case .key: "key"
         case .home: "home"
@@ -27,13 +31,19 @@ public enum AgentAction: Equatable, Sendable {
         case .wait: "wait"
         case .done: "done"
         case .askUser: "ask_user"
+        case .giveUp: "give_up"
         }
     }
 
     /// Every `action` value the contract defines, in contract order.
     public static let names = [
-        "tap", "longpress", "drag", "type", "key", "home", "open_app", "wait", "done", "ask_user",
+        "tap", "longpress", "drag", "swipe", "type", "key", "home", "open_app", "wait", "done", "ask_user", "give_up",
     ]
+}
+
+/// The direction of the finger in a `swipe`: `up` shows what is below.
+public enum SwipeDirection: String, CaseIterable, Sendable {
+    case up, down, left, right
 }
 
 /// What a `Locator` answered for the `target` of a tap or a long press.
@@ -66,15 +76,19 @@ public struct AgentDecision: Equatable, Sendable {
     }
 
     /// A short sentence for the UI, e.g. `Tap "the Wi-Fi row"`, `Open Settings`, `Swipe up`, `Wait 1.5 s`.
+    /// Targets and texts stay whole, so the UI limits the lines; a line break shows as `⏎`, so the title is one line.
     public var title: String {
-        let q = JSONValue.quote
+        func q(_ s: String) -> String {
+            "\"" + s.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).joined(separator: "⏎") + "\""
+        }
         switch action {
         case let .tap(x, y): return grounding.map { "Tap \(q($0.target))" } ?? "Tap at \(x), \(y)"
         case let .longpress(x, y, _): return grounding.map { "Long press \(q($0.target))" } ?? "Long press at \(x), \(y)"
         case let .drag(x1, y1, x2, y2, _):
             let dx = x2 - x1, dy = y2 - y1
-            if abs(dy) >= abs(dx) { return dy < 0 ? "Swipe up" : "Swipe down" }
-            return dx < 0 ? "Swipe left" : "Swipe right"
+            if abs(dy) >= abs(dx) { return dy < 0 ? "Drag up" : "Drag down" }
+            return dx < 0 ? "Drag left" : "Drag right"
+        case let .swipe(direction): return "Swipe \(direction.rawValue)"
         case let .type(text): return "Type \(q(text))"
         case let .key(combo): return "Press \(combo)"
         case .home: return "Go home"
@@ -82,6 +96,7 @@ public struct AgentDecision: Equatable, Sendable {
         case let .wait(ms): return "Wait \(String(format: "%g", Double(ms) / 1000)) s"
         case .done: return "Done"
         case let .askUser(question): return "Ask \(q(question))"
+        case .giveUp: return "Give up"
         }
     }
 
@@ -97,9 +112,12 @@ public struct AgentDecision: Equatable, Sendable {
         return compactJSON(object)
     }
 
-    /// Every field of the decision: the contract fields, `target` when grounded, and `reason`.
+    /// Every field of the decision: the contract fields, `target` when grounded, and `reason`. The `reason` of
+    /// `give_up` is its contract field, which replaces the decision's own.
     var fields: [String: Any] {
         var object: [String: Any] = ["action": action.name]
+        object["target"] = grounding?.target
+        object["reason"] = reason
         switch action {
         case let .tap(x, y):
             object["x"] = x
@@ -114,6 +132,8 @@ public struct AgentDecision: Equatable, Sendable {
             object["x2"] = x2
             object["y2"] = y2
             object["ms"] = ms
+        case let .swipe(direction):
+            object["direction"] = direction.rawValue
         case let .type(text):
             object["text"] = text
         case let .key(combo):
@@ -128,9 +148,9 @@ public struct AgentDecision: Equatable, Sendable {
             object["summary"] = summary
         case let .askUser(question):
             object["question"] = question
+        case let .giveUp(reason):
+            object["reason"] = reason
         }
-        object["target"] = grounding?.target
-        object["reason"] = reason
         return object
     }
 }
