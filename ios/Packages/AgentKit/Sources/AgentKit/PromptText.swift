@@ -100,8 +100,8 @@ enum PromptText {
             {"action": "home"}
               Go to the home screen.
             {"action": "open_app", "name": NAME}
-              Open an app by its name through Spotlight. Spotlight opens its top hit, so the next screenshot \
-            shows whether the right app opened.
+              Open an app by its name through Spotlight, which opens its top hit: check on the next screenshot \
+            that the right app opened.
             {"action": "wait", "ms": MS}
               Wait \(w.lowerBound) to \(w.upperBound) ms, e.g. while something loads.
             {"action": "done", "summary": TEXT}
@@ -110,9 +110,7 @@ enum PromptText {
               Ask the user and pause. Use it when you need information only the user has, when \
             the goal is unclear, and always before \(irreversible).
             {"action": "give_up", "reason": TEXT}
-              End the run without the goal. Use it when the goal cannot be done on this phone, e.g. the app it \
-            needs is not there, or when several different attempts made no progress, as the steps so far show. \
-            Tell the user why in reason.
+              End the run without reaching the goal, and tell the user why in reason.
 
             Every action may also have "reason": one short sentence on why you take it.
             Example: \(example)
@@ -122,6 +120,10 @@ enum PromptText {
             - Base each action on the screenshot. If the last action did not change the screen as \
             expected, try something different instead of repeating it.
             - To find an app, prefer open_app.
+            - Some goals cannot be done on this phone: give_up at once when you see it. Spotlight finds every app \
+            on the phone, also one that is only in the App Library, so when open_app opened another app or a \
+            Settings page, the phone does not have the app: do not search the home screen pages for it. Also \
+            give_up when three different attempts made no progress, as the steps so far show.
             - \(permission): ask_user, unless the goal already decides it.
             - \(ownApp)
             - If a step result is a parse error, send a corrected JSON object.
