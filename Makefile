@@ -27,10 +27,12 @@ IOS_SIM_APP := $(BUILD)/ios-sim/Build/Products/Debug-iphonesimulator/HIDPhone.ap
 SIM_PHONE  ?= D5D9FC2A-7CD1-482B-8ADA-F3DC8C1B5E39
 # The control method of `sim-run`, e.g. `model`; empty: the app's default. `simphone` lists the methods.
 METHOD     ?=
+# The directory `sim-run` writes its run log into (run.json, steps.jsonl, one screenshot per step); empty: no log.
+LOG        ?=
 
 C_FILES := $(wildcard firmware/src/*.[ch] firmware/tests/host/*.[ch] firmware/tests/host/stubs/zephyr/*.h firmware/tests/host/stubs/zephyr/sys/*.h)
 
-.PHONY: help check test build build-rel format format-check flash clean ios-generate ios-provision ios-build ios-install ios-test ios-sim-build ios-sim-install sim-serve sim-run
+.PHONY: help check test build build-rel format format-check flash clean ios-generate ios-provision ios-build ios-compile ios-install ios-test ios-sim-build ios-sim-install sim-serve sim-run
 
 help: ## List the targets
 	@awk -F':.*## ' '/^[a-z-]+:.*## /{printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -71,6 +73,10 @@ ios-build: ios-generate ## Build and sign the app and its broadcast extension fo
 	$(XCODE) xcodebuild -project ios/HIDPhone.xcodeproj -scheme HIDPhone -destination generic/platform=iOS \
 		-derivedDataPath $(BUILD)/ios -allowProvisioningUpdates build
 
+ios-compile: ios-generate ## Compile the app and the extension for the iPhone without signing: no CodeSign step, nothing to install
+	$(XCODE) xcodebuild -project ios/HIDPhone.xcodeproj -scheme HIDPhone -destination generic/platform=iOS \
+		-derivedDataPath $(BUILD)/ios-nosign CODE_SIGNING_ALLOWED=NO build
+
 ios-install: ios-build ## Install the app on the iPhone and launch it
 	$(XCODE) xcrun devicectl device install app --device $(IOS_DEVICE) $(IOS_APP)
 	$(XCODE) xcrun devicectl device process launch --device $(IOS_DEVICE) --terminate-existing com.leonardocascianelli.hidphone
@@ -86,8 +92,8 @@ ios-sim-install: ios-sim-build ## Install the app on the booted simulator IOS_SI
 sim-serve: ## Run the simulator rig on SIM_PHONE: frames on :8765, board on :8766 (docs/simulator.md)
 	cd ios/Sim && $(XCODE) swift run simphone serve --udid '$(SIM_PHONE)' --app-sim '$(IOS_SIM)'
 
-sim-run: ## Run the agent loop on SIM_PHONE without the app: make sim-run GOAL="..." [METHOD=model] (docs/simulator.md)
-	cd ios/Sim && $(XCODE) swift run simphone run '$(GOAL)' --udid '$(SIM_PHONE)' $(if $(METHOD),--method '$(METHOD)')
+sim-run: ## Run the agent loop on SIM_PHONE without the app: make sim-run GOAL="..." [METHOD=model] [LOG=dir] (docs/simulator.md)
+	cd ios/Sim && $(XCODE) swift run simphone run '$(GOAL)' --udid '$(SIM_PHONE)' $(if $(METHOD),--method '$(METHOD)') $(if $(LOG),--log '$(abspath $(LOG))')
 
 clean: ## Delete the build output
 	rm -rf $(BUILD)

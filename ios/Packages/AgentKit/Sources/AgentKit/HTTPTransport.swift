@@ -22,7 +22,7 @@ public enum ModelClientError: Error, Equatable, Sendable, CustomStringConvertibl
     /// The server answered with a non-2xx status. `message` is the API error message,
     /// or the start of the body when it has none.
     case http(status: Int, message: String)
-    /// The request took longer than the client's timeout, in total.
+    /// One attempt of the request took longer than the client's timeout, and so did each retry.
     case timeout
     /// The request did not complete, e.g. no connection or a TLS failure.
     case network(String)

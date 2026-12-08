@@ -1,19 +1,18 @@
 import Foundation
 
-/// The `Decider` of `jevWithPlan`: the chat model writes a plan once, and Jev carries it out.
+/// The `Decider` of `jevWithPlan`: the chat model writes a plan, and Jev carries it out.
 ///
 /// The chat model is slow (4 to 10 s a step) and Jev is fast (about 0.4 s) but writes no text. So the chat model
 /// writes the plan from the first screenshot: the subgoals in order, each with a check that tells when it is done
 /// (`done_when`), the text it types and the app it opens. Each step is then one Jev request on the screenshot: is the
-/// user's goal done, is the subgoal done, which operation comes next, and, as `JevLocator` asks it, where the element
-/// to tap is. A done subgoal hands over to the next one in the same step. The run is done when the last subgoal is
-/// done and Jev sees the user's goal done too. Jev's answer about the goal counts only there: for the goal "add a
-/// reminder called Buy bread" it saw the goal done on a list that held "Buy milk".
+/// subgoal done, which operation comes next, and, as `JevLocator` asks it, where the element to tap is. A done
+/// subgoal hands over to the next one in the same step.
 ///
-/// A plan stalls when Jev finds no way on, when the element to tap is not visible, after `maxStepsPerSubgoal`
-/// actions on one subgoal, or when its last subgoal is done and the goal is not. Then the chat model writes a new plan
-/// from the screen now and the history, at most `maxReplans` times per run. When the last plan stalls too, the decider
-/// gives up with the stall as the reason.
+/// A plan ends when its last subgoal is done, when Jev finds no way on, when the element to tap is not visible, or
+/// after `maxStepsPerSubgoal` actions on one subgoal. Then the chat model gets the screen now and the history, and
+/// replies that the goal is reached, or writes a new plan, or gives up. It, not Jev, judges the goal: for "add a
+/// reminder called Buy bread" Jev saw the goal done on a list that held "Buy milk", and not done after it was. A
+/// run has at most `1 + maxReplans` plans: the decider gives up when the chat model writes one more.
 public actor PlanDecider: Decider {
     public let client: ModelClient
     private let locator: JevLocator
@@ -25,9 +24,10 @@ public actor PlanDecider: Decider {
     private var steps = 0
     /// The current subgoal typed its text: typing it again would double it.
     private var typed = false
-    private var replans = 0
+    /// The plans written in this run.
+    private var plans = 0
 
-    /// Jev's `reached` and `done` scores from which the goal or a subgoal counts as done.
+    /// Jev's `done` score from which a subgoal counts as done.
     static let minDone = 0.7
     static let maxStepsPerSubgoal = 4
     /// New plans per run after the first one.
@@ -39,38 +39,28 @@ public actor PlanDecider: Decider {
     }
 
     public func decide(_ input: StepInput) async throws -> StepDecision {
-        if plan.isEmpty, let decision = try await writePlan(input, note: nil) {
+        var ended: String?
+        if !plan.isEmpty {
+            switch try await follow(input) {
+            case let .decided(decision): return decision
+            case let .ended(why): ended = "\(label): \(why)"
+            }
+        }
+        if let decision = try await writePlan(input, after: ended) {
             return decision
         }
-        let why: String
+        // A new plan that ends on the screen it was written from is a skip, so that one step asks the chat model
+        // once. The loop stops a run whose steps keep skipping.
         switch try await follow(input) {
         case let .decided(decision): return decision
-        case let .stalled(reason): why = reason
+        case let .ended(why): return .skip(HistoryEntry(action: label, result: "stalled: \(why)"))
         }
-        guard replans < Self.maxReplans else { return giveUp(why) }
-        replans += 1
-        let note = "The plan stalled at \(label): \(why). Write a new plan from the screen now."
-        if let decision = try await writePlan(input, note: note) {
-            return decision
-        }
-        switch try await follow(input) {
-        case let .decided(decision): return decision
-        case let .stalled(reason):
-            guard replans < Self.maxReplans else { return giveUp(reason) }
-            return .skip(HistoryEntry(action: label, result: "stalled: \(reason)"))
-        }
-    }
-
-    /// The last plan stalled at the current subgoal because of `why`.
-    private func giveUp(_ why: String) -> StepDecision {
-        let plans = replans + 1
-        return .act(AgentDecision(action: .giveUp(
-            reason: "\(plans) plans did not reach the goal; the last one stalled at \(label): \(why)")))
     }
 
     private enum Outcome {
         case decided(StepDecision)
-        case stalled(String)
+        /// The plan ended at the current subgoal, and why.
+        case ended(String)
     }
 
     /// The current subgoal for the history and the UI, e.g. `subgoal 2 of 4, "Open the General page"`.
@@ -78,28 +68,39 @@ public actor PlanDecider: Decider {
         "subgoal \(index + 1) of \(plan.count), \(JSONValue.quote(plan[index].goal))"
     }
 
-    /// Asks the chat model for a plan from the screen now. Returns the step's decision when the reply is no plan:
-    /// a question for the user (the next step plans again, with the answer in the history), or a skip.
-    private func writePlan(_ input: StepInput, note: String?) async throws -> StepDecision? {
+    /// Asks the chat model what comes next from the screen now. `ended` tells where and why the plan before ended; it
+    /// is nil for the first plan. Returns nil when the reply is a plan to follow. Else returns the step's decision:
+    /// the goal is reached, a question for the user (the next step plans again, with the answer in the history),
+    /// giving up, or a skip.
+    private func writePlan(_ input: StepInput, after ended: String?) async throws -> StepDecision? {
         plan = []
         index = 0
         steps = 0
         typed = false
+        let note = ended.map { "The plan ended at \($0). \(PromptText.planEnded)" }
         let prompt = Prompt(
             system: PromptText.planSystem,
             user: PromptText.user(goal: input.goal, history: input.history, limit: prompts.historyLimit, note: note))
         let reply = try await client.complete(prompt: prompt, jpeg: input.screen.jpeg)
+        let action: AgentAction
         do {
             switch try PlanReply(parsing: reply) {
             case let .plan(subgoals):
-                plan = subgoals
-                return nil
-            case let .question(question):
-                return .act(AgentDecision(action: .askUser(question: question)))
+                if plans <= Self.maxReplans {
+                    plans += 1
+                    plan = subgoals
+                    return nil
+                }
+                let last = ended.map { "; the last one ended at \($0)" } ?? ""
+                action = .giveUp(reason: "\(plans) plans did not reach the goal\(last)")
+            case let .done(summary): action = .done(summary: summary)
+            case let .question(question): action = .askUser(question: question)
+            case let .giveUp(reason): action = .giveUp(reason: reason)
             }
         } catch {
             return .skip(HistoryEntry(action: reply, result: "plan error: \(error.message)"))
         }
+        return .act(AgentDecision(action: action))
     }
 
     /// One Jev request per subgoal on the screenshot, from the current subgoal on, until one is not done.
@@ -107,27 +108,22 @@ public actor PlanDecider: Decider {
         while true {
             let subgoal = plan[index]
             let operations = PlanOperation.offered(for: subgoal, typed: typed)
-            var state = ["goal": input.goal, "check": subgoal.doneWhen]
+            var state = ["check": subgoal.doneWhen]
             state["text"] = subgoal.text
             let answers = try await locator.ask(
                 subgoal.goal, in: input.screen, with: PlanOperation.questions(operations), state: state)
-            guard let reached = answers.noul("reached"), let done = answers.noul("done"),
-                let choice = answers.choice("operation"),
+            guard let done = answers.noul("done"), let choice = answers.choice("operation"),
                 let chosen = operations.first(where: { $0.option == choice.option })
-            else { throw ModelClientError.malformedResponse("no answer to the reached, done or operation question") }
+            else { throw ModelClientError.malformedResponse("no answer to the done or operation question") }
 
             if done >= Self.minDone {
-                guard index + 1 < plan.count else {
-                    guard reached >= Self.minDone else { return .stalled("the plan is done, and the goal is not") }
-                    return .decided(.act(AgentDecision(
-                        action: .done(summary: "The screen shows it done: \(input.goal)"), reason: label)))
-                }
+                guard index + 1 < plan.count else { return .ended("every subgoal is done") }
                 index += 1
                 steps = 0
                 typed = false
                 continue
             }
-            guard steps < Self.maxStepsPerSubgoal else { return .stalled("\(steps) actions did not get it done") }
+            guard steps < Self.maxStepsPerSubgoal else { return .ended("\(steps) actions did not get it done") }
 
             // A subgoal with an app is the decider's own, whatever Jev chose: it opens the app by name, which works
             // from any screen, then waits for `done_when`. Jev judges by what it sees: it answered "nothing leads
@@ -143,7 +139,7 @@ public actor PlanDecider: Decider {
             switch chosen {
             case .tap:
                 switch try locator.location(of: subgoal.goal, in: answers) {
-                case .notVisible: return .stalled("the element to tap is not on the screen")
+                case .notVisible: return .ended("the element to tap is not on the screen")
                 case let .found(x, y, found):
                     action = .tap(x: x, y: y)
                     grounding = found
@@ -155,7 +151,7 @@ public actor PlanDecider: Decider {
             case .scrollUp: action = .swipe(.down)
             case .home: action = .home
             case .wait: action = .wait(ms: 1000)
-            case .noWay: return .stalled("Jev sees no way to do it from this screen")
+            case .noWay: return .ended("Jev sees no way to do it from this screen")
             }
             steps += 1
             return .decided(.act(AgentDecision(action: action, reason: label, grounding: grounding)))
@@ -189,11 +185,10 @@ enum PlanOperation: Equatable {
         return options + [.scrollDown, .scrollUp, .home, .wait, .noWay]
     }
 
-    /// The `reached`, `done` and `operation` questions. The state holds `goal` (the user's), `task` (the subgoal),
-    /// `check` (its `done_when`), and `text` when the subgoal has one.
+    /// The `done` and `operation` questions. The state holds `task` (the subgoal), `check` (its `done_when`), and
+    /// `text` when the subgoal has one.
     static func questions(_ options: [PlanOperation]) -> [String: JevQuestion] {
         [
-            "reached": .noul(instructions: "Is `goal` done in the phone screenshot `screen`?"),
             "done": .noul(instructions: "Is `check` true of the phone screenshot `screen`?"),
             "operation": .choice(
                 instructions: "Which operation on the phone screenshot `screen` brings the user closer to `task`?",
@@ -217,7 +212,10 @@ enum PlanOperation: Equatable {
 /// The chat model's reply to a plan request.
 enum PlanReply: Equatable {
     case plan([Subgoal])
+    /// The screen shows the goal reached; the summary for the user.
+    case done(String)
     case question(String)
+    case giveUp(String)
 
     /// Why a reply is no plan; `message` goes into the history, which the next plan request shows.
     struct Error: Swift.Error {
@@ -231,10 +229,19 @@ enum PlanReply: Equatable {
         do {
             object = try ActionParser.firstJSONObject(in: reply)
         } catch {
-            throw Error(message: #"no JSON object; reply {"subgoals": [...]} or {"question": "..."}"#)
+            throw Error(message: #"no JSON object; reply {"subgoals": [...]}, {"done": "..."}, {"question": "..."} "#
+                + #"or {"give_up": "..."}"#)
+        }
+        if let summary = try Self.string("done", in: object) {
+            self = .done(summary)
+            return
         }
         if let question = try Self.string("question", in: object) {
             self = .question(question)
+            return
+        }
+        if let reason = try Self.string("give_up", in: object) {
+            self = .giveUp(reason)
             return
         }
         guard case let .array(items)? = object["subgoals"], !items.isEmpty else {

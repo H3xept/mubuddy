@@ -66,8 +66,9 @@ Each step takes a screenshot, emits `.deciding`, asks the decider, acts, appends
 
 The loop never retries an action. `HTTPTransport.send` gives each attempt the client's timeout in total (60 s chat,
 30 s Jev) and then throws `.timeout`: `URLRequest.timeoutInterval` alone limits only the time between two bytes, and a
-streaming server once held a request for 227 s. It retries an attempt after a lost connection or HTTP 429, 502, 503 or
-529, at most twice, after 1 s and 2 s, and never after a timeout or a cancellation.
+streaming server once held a request for 227 s. It retries an attempt after a timeout, a lost connection or HTTP 429,
+502, 503 or 529, at most twice, after 1 s and 2 s, and never after a cancellation. So one decision takes at most
+about three times the timeout.
 
 ## Pointing
 
@@ -91,28 +92,28 @@ target, the `visible` score, the box), and the history shows the target, not the
 ## Plan
 
 `PlanDecider(client:jev:)`, method `jevWithPlan`, is experimental. The chat model takes 4 to 10 s a step and Jev
-0.4 s but writes no text, so the chat model writes a plan once and Jev follows it, one request a step.
+0.4 s but writes no text, so the chat model writes a plan and Jev follows it, one request a step.
 
 - The plan: the chat model gets the first screenshot and the `planSystem` prompt, and replies
   `{"subgoals": [{"goal", "done_when", "text"?, "app"?}]}`, one subgoal per page, `done_when` naming what the page
   shows (its title), `text` everything the subgoal types (Jev cannot write), `app` the app a subgoal opens. Or it
   replies `{"question": ...}`, which becomes `ask_user`. A reply that does not parse (`ActionParser.firstJSONObject`)
   is a skip with `plan error: ...`.
-- A step: one Jev request with the user's goal, the subgoal and its `done_when`. It asks `reached` (is the user's goal
-  done), `done` (is the subgoal done), `operation` (a Choice: tap, type the text, scroll down, scroll up, home, wait,
-  no way from here; the scrolls are `swipe up` and `swipe down`), and `JevLocator`'s Box and `visible` for the
-  element to tap. `done` at 0.7 moves to the next subgoal in the same `decide` call, and on the last subgoal it ends
-  the run with `done` when `reached` is at 0.7 too. `reached` counts only there: Jev saw "add a reminder called Buy
-  bread" done on a list that held "Buy milk". A tap is the box centre with its `Grounding`. A subgoal with an `app`
-  ignores Jev's choice: it opens the app on its first step, then waits 1 s a step until `done`. The reason names the
-  subgoal.
-- A stall: `no way`, a tap target below `visible` 0.7, 4 actions on one subgoal, or the last subgoal done while the
-  goal is not. The chat model then writes a new plan from the current screenshot, with the history and the reason in
-  its prompt. When the last of 2 new plans stalls too, the decider returns `give_up` with the stall as the reason.
+- A step: one Jev request with the subgoal and its `done_when`. It asks `done` (is the subgoal done), `operation` (a
+  Choice: tap, type the text, scroll down, scroll up, home, wait, no way from here; the scrolls are `swipe up` and
+  `swipe down`), and `JevLocator`'s Box and `visible` for the element to tap. `done` at 0.7 moves to the next subgoal
+  in the same `decide` call. A tap is the box centre with its `Grounding`. A subgoal with an `app` ignores Jev's
+  choice: it opens the app on its first step, then waits 1 s a step until `done`. The reason names the subgoal.
+- The end of a plan: its last subgoal is done, or it stalls (`no way`, a tap target below `visible` 0.7, 4 actions on
+  one subgoal). The chat model then gets the current screenshot, the history and how the plan ended, and replies
+  `{"done": summary}`, a new plan, or `{"give_up": reason}`. The chat model judges the goal, not Jev: for "add a
+  reminder called Buy bread" Jev saw the goal done on a list that held "Buy milk", and not done after it was. A run
+  has at most 3 plans; a fourth one makes the decider return `give_up`.
 
-Limits seen in the live check on Settings screenshots: a plan written mid-run can be wrong (qwen wrote "scroll down to
-find About" on the Settings root) and costs 4 actions before a new plan; a model may write a partial plan, which the
-`reached` check catches only as a stall; Jev cannot press keys, so `text` ends with `\n` to submit.
+Limits seen in the live checks: a plan written mid-run can be wrong (qwen wrote "scroll down to find About" on the
+Settings root) and costs 4 actions before a new plan; a `done_when` that Jev does not see true costs the same (an app
+that opens on another page than its first one: 3 waits, then a new plan); Jev cannot press keys, so `text` ends with
+`\n` to submit.
 
 ## Parts
 

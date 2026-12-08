@@ -24,11 +24,8 @@ struct PlanDeciderTests {
     }
 
     /// Jev's answers to one step. The box is (0.1, 0.2) to (0.3, 0.4), so its centre is (200, 300).
-    func jevBody(
-        done: Double, reached: Double = 0.1, operation: PlanOperation = .scrollDown, visible: Double = 0.9
-    ) -> String {
+    func jevBody(done: Double, operation: PlanOperation = .scrollDown, visible: Double = 0.9) -> String {
         let answers: [String: Any] = [
-            "reached": ["type": "noul", "noul": reached],
             "done": ["type": "noul", "noul": done],
             "operation": ["type": "choice", "choice": operation.option, "confidence": 0.8],
             "box": ["type": "box", "box": ["left": 0.1, "top": 0.2, "right": 0.3, "bottom": 0.4], "confidence": 0.8],
@@ -64,30 +61,47 @@ struct PlanDeciderTests {
         #expect(states.map { $0?["check"] } == ["The General page is on the screen", "The About page is on the screen"])
     }
 
-    @Test func theLastDoneSubgoalEndsTheRunWhenJevSeesTheGoalDone() async throws {
-        let (decider, _, jev) = decider(
-            plans: [Self.twoSubgoals], answers: [jevBody(done: 0.9), jevBody(done: 0.9, reached: 0.9)])
-        let decision = try await decider.decide(input)
-        #expect(decision == .act(AgentDecision(
-            action: .done(summary: "The screen shows it done: Open Settings and show the About page"),
-            reason: #"subgoal 2 of 2, "Open the About page""#)))
-        let goals = await jev.requests.map { ($0.jsonBody["state"] as? [String: String])?["goal"] }
-        #expect(goals == [input.goal, input.goal])
+    /// The text of the user message of the newest plan request.
+    func newestPlanRequest(_ chat: FakeTransport) async throws -> String {
+        let messages = try #require(await chat.requests.last?.jsonBody["messages"] as? [[String: Any]])
+        return try #require((messages.last?["content"] as? [[String: Any]])?.first?["text"] as? String)
     }
 
-    /// Jev sees a goal done on a screen that only looks like it, so its answer does not end a plan early.
-    @Test func theGoalSeenDoneBeforeTheLastSubgoalDoesNotEndTheRun() async throws {
-        let (decider, _, _) = decider(plans: [Self.twoSubgoals], answers: [jevBody(done: 0.1, reached: 0.9)])
+    @Test func whenEverySubgoalIsDoneTheChatModelJudgesTheGoal() async throws {
+        let (decider, chat, _) = decider(
+            plans: [Self.twoSubgoals, #"{"done": "The About page is open."}"#],
+            answers: [jevBody(done: 0.1), jevBody(done: 0.9)])
+        _ = try await decider.decide(input)
+
         let decision = try await decider.decide(input)
-        #expect(decision == .act(AgentDecision(action: scrollDown, reason: #"subgoal 1 of 2, "Open the General page""#)))
+
+        #expect(decision == .act(AgentDecision(action: .done(summary: "The About page is open."))))
+        #expect(try await newestPlanRequest(chat).contains(
+            #"The plan ended at subgoal 2 of 2, "Open the About page": every subgoal is done."#))
     }
 
-    @Test func aPlanThatEndsShortOfTheGoalIsAStall() async throws {
+    @Test func aGoalThatTheFirstScreenShowsReachedNeedsNoPlan() async throws {
+        let (decider, _, jev) = decider(plans: [#"{"done": "Dark Mode is on already."}"#], answers: [])
+        #expect(try await decider.decide(input) == .act(AgentDecision(action: .done(summary: "Dark Mode is on already."))))
+        #expect(await jev.requests.isEmpty)
+    }
+
+    @Test func theChatModelGivesUpInsteadOfANewPlan() async throws {
+        let (decider, _, _) = decider(
+            plans: [Self.twoSubgoals, #"{"give_up": "This phone has no Camera app."}"#],
+            answers: [jevBody(done: 0.1), jevBody(done: 0.1, operation: .noWay)])
+        _ = try await decider.decide(input)
+        #expect(try await decider.decide(input)
+            == .act(AgentDecision(action: .giveUp(reason: "This phone has no Camera app."))))
+    }
+
+    /// One step asks the chat model once: a plan that ends on the screen it was written from waits for the next step.
+    @Test func aNewPlanThatEndsAtOnceIsASkip() async throws {
         let (decider, chat, _) = decider(plans: [Self.twoSubgoals], answers: [jevBody(done: 0.9)])
         let decision = try await decider.decide(input)
         #expect(decision == .skip(HistoryEntry(
-            action: #"subgoal 2 of 2, "Open the About page""#, result: "stalled: the plan is done, and the goal is not")))
-        #expect(await chat.requests.count == 2)
+            action: #"subgoal 2 of 2, "Open the About page""#, result: "stalled: every subgoal is done")))
+        #expect(await chat.requests.count == 1)
     }
 
     @Test func aTapGoesToTheCentreOfTheBoxWithItsGrounding() async throws {
@@ -100,19 +114,18 @@ struct PlanDeciderTests {
 
     @Test func anInvisibleTargetIsNoTapButANewPlan() async throws {
         let (decider, chat, _) = decider(
-            plans: [Self.twoSubgoals], answers: [jevBody(done: 0.1, operation: .tap, visible: 0.3)])
+            plans: [Self.twoSubgoals],
+            answers: [jevBody(done: 0.1), jevBody(done: 0.1, operation: .tap, visible: 0.3)])
+        _ = try await decider.decide(input)
 
         let decision = try await decider.decide(input)
 
         #expect(decision == .skip(HistoryEntry(
             action: #"subgoal 1 of 2, "Open the General page""#,
             result: "stalled: the element to tap is not on the screen")))
-        let requests = await chat.requests
-        #expect(requests.count == 2)
-        let messages = try #require(requests.last?.jsonBody["messages"] as? [[String: Any]])
-        let user = try #require((messages.last?["content"] as? [[String: Any]])?.first?["text"] as? String)
-        #expect(user.contains(
-            #"The plan stalled at subgoal 1 of 2, "Open the General page": the element to tap is not on the screen."#))
+        #expect(await chat.requests.count == 2)
+        #expect(try await newestPlanRequest(chat).contains(
+            #"The plan ended at subgoal 1 of 2, "Open the General page": the element to tap is not on the screen."#))
     }
 
     @Test func aSubgoalStallsAfterItsLastAction() async throws {
@@ -128,18 +141,20 @@ struct PlanDeciderTests {
         #expect(await chat.requests.count == 2)
     }
 
-    @Test func theLastPlanThatStallsGivesUp() async throws {
+    @Test func aPlanBeyondTheLastAllowedOneGivesUp() async throws {
         let (decider, chat, _) = decider(plans: [Self.twoSubgoals], answers: [jevBody(done: 0.1, operation: .noWay)])
+        let stalled = StepDecision.skip(HistoryEntry(
+            action: #"subgoal 1 of 2, "Open the General page""#, result: "stalled: Jev sees no way to do it from this screen"))
 
-        let first = try await decider.decide(input)
-        let second = try await decider.decide(input)
+        for _ in 0...PlanDecider.maxReplans {
+            #expect(try await decider.decide(input) == stalled)
+        }
+        let last = try await decider.decide(input)
 
-        #expect(await chat.requests.count == 1 + PlanDecider.maxReplans)
-        #expect(first == .skip(HistoryEntry(
-            action: #"subgoal 1 of 2, "Open the General page""#, result: "stalled: Jev sees no way to do it from this screen")))
-        #expect(second == .act(AgentDecision(action: .giveUp(
-            reason: #"3 plans did not reach the goal; the last one stalled at subgoal 1 of 2, "Open the General page": "#
+        #expect(last == .act(AgentDecision(action: .giveUp(
+            reason: #"3 plans did not reach the goal; the last one ended at subgoal 1 of 2, "Open the General page": "#
                 + "Jev sees no way to do it from this screen"))))
+        #expect(await chat.requests.count == 2 + PlanDecider.maxReplans)
     }
 
     /// Jev's choice, here `noWay`, does not count for a subgoal with an app.

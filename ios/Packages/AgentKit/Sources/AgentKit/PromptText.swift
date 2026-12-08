@@ -17,6 +17,9 @@ enum PromptText {
         A system dialog that asks for a permission (location, contacts, notifications, tracking, photos) is the \
         user's decision
         """
+    private static let spotlight = """
+        Spotlight finds every app on the phone, also one that is only in the App Library
+        """
 
     /// The two system prompts differ only where the model points: the paragraph on pointing, the fields of
     /// `tap` and `longpress`, and the example. Every other paragraph is shared.
@@ -120,10 +123,10 @@ enum PromptText {
             - Base each action on the screenshot. If the last action did not change the screen as \
             expected, try something different instead of repeating it.
             - To find an app, prefer open_app.
-            - Some goals cannot be done on this phone: give_up at once when you see it. Spotlight finds every app \
-            on the phone, also one that is only in the App Library, so when open_app opened another app or a \
-            Settings page, the phone does not have the app: do not search the home screen pages for it. Also \
-            give_up when three different attempts made no progress, as the steps so far show.
+            - Some goals cannot be done on this phone: give_up at once when you see it. \(spotlight), so when \
+            open_app opened another app or a Settings page, the phone does not have the app: do not search the \
+            home screen pages for it. Also give_up when three different attempts made no progress, as the steps \
+            so far show.
             - \(permission): ask_user, unless the goal already decides it.
             - \(ownApp)
             - If a step result is a parse error, send a corrected JSON object.
@@ -162,8 +165,17 @@ enum PromptText {
         Reply {"question": TEXT} instead of a plan when the goal needs information only the user has or \
         is unclear. The user's answer comes back as a step result, and then you write the plan.
 
-        When the executor gets stuck, you get the steps taken so far with their results, and you write \
-        a new plan from the screen now.
+        When a plan ends, because the executor did every subgoal or got stuck, you get the steps taken so far \
+        with their results, how the plan ended, and the screen now. Then reply with one of these:
+        {"done": SUMMARY}
+          The screen shows the whole goal reached. SUMMARY tells the user the result. It is also the first reply \
+        when the screen shows the goal reached already.
+        {"subgoals": [...]}
+          A new plan from the screen now, for what is still missing.
+        {"give_up": REASON}
+          The goal cannot be done on this phone. The executor opens an app through Spotlight. \(spotlight), so \
+        when a step opened the app and the screen shows another app or a Settings page, the phone does not have \
+        the app.
 
         Rules:
         - \(jsonOnly)
@@ -173,6 +185,12 @@ enum PromptText {
         - \(permission): when the screen shows such a dialog, reply {"question": TEXT}, unless the goal already \
         decides it.
         - \(ownApp)
+        """
+
+    /// What the chat model replies when a plan ended: the end of `PlanDecider`'s note.
+    static let planEnded = """
+        Reply {"done": SUMMARY} when the screen shows the whole goal reached; else write a new plan from the \
+        screen now, or give up.
         """
 
     /// Longest history action text, in characters. Longer text (e.g. a raw reply that failed

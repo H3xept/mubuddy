@@ -65,7 +65,7 @@ Each command line and its reply are logged with the time it took. A command that
 reply is logged with `SLOW`.
 
 Typical times on an M-series Mac: `info` under 1 ms, `tap` and `home` 85 to 90 ms, `key` and a short `type` 130 to
-140 ms, `longpress X Y 800` 0.9 s, a `drag` of 400 ms 0.7 s. AXe captures about 3 frames a second, so a frame shows a
+140 ms, `longpress X Y 800` 0.9 s, a `drag` of 400 ms 0.7 s. AXe captures about 4 frames a second, so a frame shows a
 change 0.1 to 0.6 s after the reply.
 
 ## Run the agent loop without the app
@@ -76,7 +76,7 @@ check of a decider, a prompt or a model: no app build, no Settings to fill in, o
 ```sh
 export HIDPHONE_JEV_KEY=<TypeSafe key>     # OPENROUTER_API_KEY already serves the default chat model
 make sim-run GOAL="Open Settings and show the About page"
-make sim-run GOAL="..." METHOD=model SIM_PHONE=<UDID>
+make sim-run GOAL="..." METHOD=model SIM_PHONE=<UDID> LOG=/tmp/run1
 simphone run "<goal>" --udid <UDID> [--method <id>] [--steps N] [--log DIR]
 ```
 
@@ -141,3 +141,6 @@ AXe.stopAll()                                                     // before the 
   the clipboard may not complete on the rig.
 - **The firmware's own gestures.** The board's touch paths and timing are AXe's, not the firmware's: a `drag` is AXe's
   swipe, and `reset` has nothing to release.
+- **Spotlight from inside an app.** On the simulator `key cmd+space` opens Spotlight only from the home screen, also
+  1 s after `home` and not yet 0.6 s after it. So `open_app` sends `home` and pauses 1 s first. Whether the phone
+  needs the `home` or the pause is not measured.
