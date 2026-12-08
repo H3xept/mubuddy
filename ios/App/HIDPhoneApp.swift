@@ -22,8 +22,7 @@ struct HIDPhoneApp: App {
         WindowGroup {
             TabView {
                 Tab("Agent", systemImage: "sparkles") { AgentView() }
-                Tab("Home", systemImage: "dot.radiowaves.left.and.right") { HomeView() }
-                Tab("Snapshot", systemImage: "camera") { SnapshotView() }
+                Tab("Status", systemImage: "dot.radiowaves.left.and.right") { StatusView() }
                 Tab("Settings", systemImage: "gearshape") { SettingsView() }
             }
             .environment(capture)

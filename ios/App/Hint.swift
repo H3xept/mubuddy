@@ -8,7 +8,7 @@ enum Hint {
     static let connectBoard = "It connects by itself within a second of the rig's start."
     #else
     static let noFrames = "Broadcast not running"
-    static let startFrames = "Tap the round button on the Agent tab, then Start Broadcast."
+    static let startFrames = "Tap Start Broadcast, then confirm on the sheet that opens."
     static let noBoard = "Board not connected"
     static let connectBoard = "Pair it in Settings › Accessibility › Touch › AssistiveTouch › Devices."
     #endif

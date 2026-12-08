@@ -11,48 +11,71 @@ private struct Snapshot: Transferable {
     }
 }
 
+/// The Snapshot tool of the Status tab: it takes one frame when it opens, and shares it or takes another.
 struct SnapshotView: View {
     @Environment(CaptureModel.self) private var capture
     @State private var snapshot: Snapshot?
     @State private var failure: String?
 
     var body: some View {
-        Form {
-            Section {
-                Button("Take snapshot") {
-                    Task { await take() }
-                }
-                .disabled(!capture.isRunning)
-                if let failure {
-                    Text(failure).foregroundStyle(.red)
-                }
-            } footer: {
-                Text(capture.isRunning
-                    ? "Fetches the latest frame. While HIDPhone is in front, that frame shows HIDPhone."
-                    : "Start the broadcast on the Home tab first.")
-            }
+        Group {
             if let snapshot {
-                Section {
-                    Image(uiImage: snapshot.image).resizable().scaledToFit()
-                    ShareLink("Share or save to Photos", item: snapshot, preview: SharePreview("Snapshot", image: Image(uiImage: snapshot.image)))
+                ScrollView {
+                    VStack(spacing: 12) {
+                        Image(uiImage: snapshot.image).resizable().scaledToFit()
+                            .clipShape(.rect(cornerRadius: 12))
+                            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.separator) }
+                        Text("While HIDPhone is in front, the frame shows HIDPhone.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding()
+                }
+            } else if let failure {
+                ContentUnavailableView {
+                    Label("No snapshot", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(failure)
+                } actions: {
+                    Button("Try Again") { Task { await take() } }
+                }
+            } else {
+                ProgressView()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(.systemGroupedBackground))
+        .navigationTitle("Snapshot")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button("Take Another", systemImage: "arrow.clockwise") { Task { await take() } }
+                if let snapshot {
+                    ShareLink(item: snapshot, preview: SharePreview("Snapshot", image: Image(uiImage: snapshot.image)))
                 }
             }
         }
+        .task { await take() }
     }
 
     private func take() async {
         do {
             let jpeg = try await capture.client.frame()
             guard let image = UIImage(data: jpeg) else {
-                failure = "The frame server sent \(jpeg.count) bytes that are not an image."
+                fail("The frame server sent \(jpeg.count) bytes that are not an image.")
                 return
             }
             snapshot = Snapshot(jpeg: jpeg, image: image)
             failure = nil
         } catch let error as FrameAPIError {
-            failure = "The frame server answered \(error.status): \(error.message)"
+            fail("The frame server answered \(error.status): \(error.message)")
         } catch {
-            failure = "No broadcast runs."
+            fail("No broadcast runs. Start it on the Status tab.")
         }
+    }
+
+    private func fail(_ reason: String) {
+        snapshot = nil
+        failure = reason
     }
 }
