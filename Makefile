@@ -50,6 +50,7 @@ flash: build ## Flash build/abs onto the connected board (macOS)
 ios-test: ## Tests of the Swift packages under ios/Packages (seconds, on the Mac)
 	cd ios/Packages/FrameKit && $(XCODE) swift test
 	cd ios/Packages/AgentKit && $(XCODE) swift test
+	cd ios/Packages/BoardKit && $(XCODE) swift test
 
 ios-generate: ## Write ios/HIDPhone.xcodeproj from ios/project.yml
 	cd ios && xcodegen generate
