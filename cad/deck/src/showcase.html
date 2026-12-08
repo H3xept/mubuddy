@@ -252,9 +252,9 @@ h2 { font-weight: 500; font-size: 104px; line-height: .95; letter-spacing: -.035
     <circle class="hid" cx="57.3" cy="28.3" r="27.3"/>
     <circle class="hid" cx="57.3" cy="28.3" r="22.7"/>
     <rect class="th" x="49.5" y="2.05" width="34.2" height="52.5" rx="1.5"/>
-    <rect class="bl" x="4" y="22.88" width="17.78" height="33.02"/>
-    <rect class="th" x="6.2" y="21.68" width="13.4" height="1"/>
-    <circle class="th" cx="18.73" cy="47.64" r="1.5"/>
+    <rect class="bl" x="5.4" y="22.4" width="17.78" height="33"/>
+    <rect class="th" x="7.9" y="21.2" width="12.2" height="1"/>
+    <circle class="th" cx="20.13" cy="47.14" r="1.5"/>
     <!-- microphone board: outline, capsule, the 19 holes of the lid's grille -->
     <rect class="th" x="1.9" y="6" width="20.8" height="13.8" rx="1.2"/>
     <circle class="th" cx="15.8" cy="12.9" r="4.85"/>
@@ -279,22 +279,22 @@ h2 { font-weight: 500; font-size: 104px; line-height: .95; letter-spacing: -.035
       <rect x="24.5" y="54.2" width="6" height=".8"/><rect x="36" y="54.2" width="6" height=".8"/>
       <rect x="7" y="1.6" width="6" height=".8"/><rect x="43.2" y="1.6" width="4.4" height=".8"/>
     </g>
-    <line class="ln" x1="8.42" y1="56.6" x2="17.36" y2="56.6" style="stroke: var(--blue); stroke-width: 4"/>
+    <line class="ln" x1="9.82" y1="56.6" x2="18.76" y2="56.6" style="stroke: var(--blue); stroke-width: 4"/>
     <!-- labels -->
-    <text class="t" x="6" y="30">module</text>
-    <text class="t" x="23.2" y="22.8">latch</text>
-    <line class="th" x1="22.8" y1="22.2" x2="20" y2="22.2"/>
+    <text class="t" x="7.4" y="30">module</text>
+    <text class="t" x="24.6" y="22.3">latch</text>
+    <line class="th" x1="24.2" y1="21.7" x2="20.3" y2="21.7"/>
     <text class="t ko" x="41" y="8.3">switch</text>
     <text class="t ko" x="25.6" y="17.4">microphone board</text>
     <line class="th" x1="25.2" y1="16.8" x2="22.9" y2="16.8"/>
     <text class="t ko" x="25.6" y="20.9" style="fill: var(--signal)">grille, over the capsule</text>
     <line class="th" x1="25.2" y1="20.2" x2="20.1" y2="15.6" style="stroke: var(--signal)"/>
-    <text class="t" x="23.2" y="48.3">led</text>
-    <line class="th" x1="22.8" y1="47.7" x2="20.3" y2="47.7"/>
+    <text class="t" x="24.6" y="47.7">led</text>
+    <line class="th" x1="24.2" y1="47.1" x2="21.8" y2="47.1"/>
     <text class="t" x="27.2" y="52.5">snap tab ×4</text>
     <text class="t" x="52" y="25.6">cell 303450</text>
     <text class="t" x="52" y="32.6">ring ø 54 / 46, phone face</text>
-    <text class="t" x="9.2" y="60.9" style="fill: var(--blue)">usb-c</text>
+    <text class="t" x="10.6" y="60.9" style="fill: var(--blue)">usb-c</text>
     <!-- dimension 85.6 -->
     <line class="th" x1="0" y1="-1" x2="0" y2="-6.4"/>
     <line class="th" x1="85.6" y1="-1" x2="85.6" y2="-6.4"/>
@@ -440,7 +440,7 @@ h2 { font-weight: 500; font-size: 104px; line-height: .95; letter-spacing: -.035
   <div class="code">
     <div><span class="c"># every dimension is a parameter</span><br>cad/shell.py --set ring_t=0.8</div>
     <div><span class="c"># a bought part measures different</span><br>cad/shell.py --set mic_cap_off=13.5</div>
-    <div><span class="c"># each build checks itself</span><br>cad/out/checks.md: 37 of 37 pass</div>
+    <div><span class="c"># each build checks itself</span><br>cad/out/checks.md: 45 of 45 pass</div>
   </div>
   <p class="tail">Drawn for FDM, a 0.4 mm nozzle and no supports. Pick any colour you can print.</p>
   <span class="tag" style="right: 80px; top: 84px">lid face</span>
@@ -466,9 +466,9 @@ h2 { font-weight: 500; font-size: 104px; line-height: .95; letter-spacing: -.035
   <p class="lbl k">the numbers</p>
   <div class="cols">
     <div class="col">
-      <div class="big">37</div>
+      <div class="big">45</div>
       <span class="tagx">computed at every build</span>
-      <p>checks, and all pass: no part shares volume with the shell, every clearance holds, the snap strain stays under 2.5 %.</p>
+      <p>checks, and all pass: no part and no wire shares volume with the shell, every clearance holds, the snap strain stays under 2.5 %.</p>
       <p class="lbl">design values from the model. no part is printed or measured yet.</p>
     </div>
     <div class="col">

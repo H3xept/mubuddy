@@ -44,7 +44,7 @@ Every field of the class `P` in `shell.py` is a parameter. `out/params.json` rec
 
 Hold the card with the lid toward you. The lid face is the face away from the phone.
 x runs from 0 to 85.6 along the long side, y from 0 to 56.6, and the origin is the lower left corner.
-z = 0 is the phone face and z = 8 is the lid face.
+z = 0 is the phone face and z = 9 is the lid face.
 On the phone the card stands upright, and the edge x = 85.6 points to the cameras.
 
 ## Design
@@ -75,12 +75,12 @@ The cell needs 5.8 mm and has 1.7 mm of air over it.
 
 |Part|Position|How the tray holds it|
 |---|---|---|
-|Module, 17.78 × 33.02 mm|x 4.0 to 21.8, y 0.7 to 33.7|The USB-C end sits in a slot of the wall y = 0, and the socket shows through a window in the edge. A pedestal carries the board between its pad rows. Four posts guide the long sides. A printed latch arm behind the far end holds the board down.|
+|Module, 17.78 × 33.0 mm|x 5.4 to 23.2, y 1.2 to 34.2|The USB-C end sits in a slot of the wall y = 0, and the socket shows through a window in the edge. The board edge lies against the front face of that slot. A pedestal carries the board between its pad rows. Four posts guide the long sides with 0.1 mm to each. A printed latch arm stands behind the far end: a pad at its free end touches the board edge, and a hook reaches 0.6 mm over the board. The board has no play in its length, and the arm is the spring.|
 |Microphone board GY-MAX4466, 20.8 × 13.8 mm|x 1.9 to 22.7, y 36.8 to 50.6|The board lies on a seat with the capsule up and the header end at the wall x = 0. The amplifier and the gain trimmer hang under the board in a pocket of the floor. The floor under them is closed and 0.6 mm thick, and they end 0.2 mm above it. The wall, three posts and a cheek of the switch pocket fence the board. A collar under the lid surrounds the capsule and holds the board down.|
 |Switch SS12F15G5|edge y = 56.6, centre x = 30|The switch lies on its side: the flange faces the edge and the pins point into the card. It drops in from above. A wall of 1.2 mm in front of the flange, two cheeks beside the body and two stops behind it hold it. The knob passes through a slot of that wall into a thumb bay of 16 × 4 mm in the edge. Its tip stays 0.2 mm inside the outline. The lid closes the pocket 0.2 mm above the body.|
 |Cell 303450|x 49.2 to 84.0|A bay between the end wall and a rib, with 0.6 mm play in width and 0.9 mm in length. The rib has a notch for the wires at the tab end. The lid is 1.7 mm above a cell that has swollen by 0.3 mm.|
 
-The floor is 2.3 mm thick over the ring groove and 1.5 mm thick under the module and the microphone board (x < 22.6), where no groove is. It is 1.3 mm thick under the switch body and 0.6 mm thick under the parts of the microphone board.
+The floor is 2.3 mm thick over the ring groove and 1.5 mm thick under the module and the microphone board (x < 24.0), where no groove is. It is 1.3 mm thick under the switch body and 0.6 mm thick under the parts of the microphone board.
 The two holes of the switch flange and the two holes of the microphone board stay empty.
 
 ### Lid
@@ -108,6 +108,9 @@ No part needs a carrier board. The wires need ten solder joints.
 |Microphone `OUT`, white|Module `P0.02` (AIN0)|The output rests at half of `VCC`.|
 
 The three microphone wires and the wire to `B+` run in the channel between the wall x = 0 and the module.
+The channel is 2.9 mm wide and takes two wires side by side, on two levels. The wire to `B+` lies above the other three and passes over the latch arm.
+The wire from the cell to `B-` runs on the other side of the module, on the floor over the ring groove.
+The model draws every wire 1.3 mm thick, which is a 26 AWG wire with its insulation. `out/checks.md` proves that no wire shares space with the tray, the lid, a part it passes, or another wire. A thinner wire fits; for a thicker one set `wire_d` and read the checks.
 The other outer pin of the switch stays free.
 The module charges the cell through its USB-C socket. The switch must be on while it charges.
 
@@ -127,7 +130,7 @@ The microphone input is a proposal. Firmware 0.3.0 has no code that reads it.
 1. Stick the ring into the groove of the phone face, with the side that attracts the phone outward. Test the side on the phone first.
 2. Solder the ten joints on the bench, with the parts beside the tray. Leave each wire long enough for its route in the `top` image. Do not fit the pin header of the microphone board: lay each wire on the capsule face of its pad.
 3. Drop in the switch: the knob goes into the slot of the wall, and the body goes down between the cheeks.
-4. Tilt in the module: the USB-C end goes first into the slot of the wall, then the far end goes down until the latch clicks over it.
+4. Tilt in the module: push the USB-C end into the slot of the wall until the board edge meets the wall, then press the far end down the ramp of the latch until the hook clicks over it. To take the module out, pull the latch arm back by 0.6 mm.
 5. Lay the microphone board on its seat with the capsule up and the header end at the wall. Lay the cell into its bay on a strip of thin double-sided tape.
 6. Put the lid's toe under the wall at the cell end, then press the lid down until the four tabs click. The capsule enters the recess under the grille.
 7. Pair the phone: `docs/bench-test.md`, section 3.
@@ -136,12 +139,12 @@ The gain trimmer faces the closed floor. To turn it, take the lid off and lift t
 
 ## Open points
 
-- **Nothing is printed.** The fit of 0.2 mm for each side of a pocket is an assumption for a tuned FDM printer. Print the tray once, try each part, and adjust `fit`.
+- **Nothing is printed.** The fit of 0.2 mm for each side of a pocket is an assumption for a tuned FDM printer. Print the tray once, try each part, and adjust `fit`. The module pocket is tighter: 0.1 mm to each guide post (`mod_fit_w`) and no play between the wall slot and the latch. A pocket that prints short bends the latch arm back, and the arm allows that.
 - **The snap tabs are computed, not tested.** The strain is 1.92 % against a limit of 2.5 %. A tab that is too stiff or too loose changes with `tab_engage`.
-- **The module differs between makers.** The pocket is drawn for a SuperMini nRF52840 with a USB-C shell of 8.94 × 3.16 mm that passes 0.6 mm beyond the board edge. Measure the module and set `usb_overhang`, `usb_below` and `mod_part_h`.
+- **The module is drawn from the maker's data, not from a part in hand.** The pocket is drawn for a SuperMini nRF52840 with the board mark V1940. The maker's drawing gives a board of 33.0 × 17.78 mm. No drawing gives the reach of the USB-C shell beyond the board edge: it is 0.7 mm in the maker's 3D view and 0.8 to 1.05 mm on photos of the board, and the model takes 1.0 mm, so the shell front lies 0.2 mm inside the card edge. Measure the module and set `mod_l`, `usb_overhang`, `usb_below` and `mod_part_h`.
 - **The microphone board is drawn from published data, not from a part in hand.** The model takes the layout of the Adafruit 1063 board: the capsule of ø 9.7 × 4.5 mm with its centre 13.9 mm from the header end, and every other part on the opposite face, at most 1.5 mm high, between 3.5 and 16.3 mm from the header end. Measure one board and set the `mic_` fields. A capsule higher than 4.7 mm touches the grille, and a part under the board higher than 1.7 mm touches the floor.
 - **The switch is drawn from the maker's drawing HX SS12F15G5.** The body has 0.2 mm play to the floor and to the lid. Measure one switch and set the `sw_` fields.
 - **The `VCC` pad may be switched.** On modules of this layout the pin P0.13 can cut the `VCC` pad. Measure the pad with firmware 0.3.0 running before the lid goes on.
 - **The grille is not tested.** Holes of ø 1.2 mm in a first layer can print smaller or close. `mic_port_d` sets the diameter and `mic_port_pitch` the spacing. The effect of the grille on the sound is not measured.
 - **The iPhone 16 Pro leaves 0.2 mm to the camera plateau.** A phone case or a ring that is glued off-centre can use this up.
-- **The magnet ring is close to the cell and to the module's antenna.** The antenna is at the far end of the module, 14 mm from the ring, and the microphone board lies 3 mm behind it. The Bluetooth range inside the card is not measured.
+- **The magnet ring is close to the cell and to the module's antenna.** The antenna is at the far end of the module, 14 mm from the ring, and the microphone board lies 3 mm behind it. The wire to `B+` passes 1 mm from the antenna on its way over the latch arm. The Bluetooth range inside the card is not measured.
