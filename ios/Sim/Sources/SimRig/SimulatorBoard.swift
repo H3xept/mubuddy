@@ -11,6 +11,9 @@ public actor SimulatorBoard {
     private let pasteboardSource: String?
     private var lastPasteboard: Data?
 
+    /// How long iOS takes to receive one key that `axe type` sent: about 25 ms on this Mac, though AXe's help says 6 ms.
+    static let keyArrival = Duration.milliseconds(30)
+
     /// - Parameters:
     ///   - udid: the booted simulator to drive.
     ///   - pasteboardSource: the simulator that the app runs on. `key cmd+v` first copies its pasteboard to `udid`
@@ -47,7 +50,12 @@ public actor SimulatorBoard {
                 let (steps, failure) = typingSteps(text)
                 for step in steps {
                     switch step {
-                    case .text(let run): try await axe.run(["type", "--layout", "us", "--", run])
+                    case .text(let run):
+                        try await axe.run(["type", "--layout", "us", "--", run])
+                        // AXe returns once it sent the keys, before iOS took them, and the next AXe input overtakes
+                        // them: `type swift actors` then `key return` searched Safari for "swift". The board
+                        // replies after its last report, so the rig waits until the keys have arrived.
+                        try? await Task.sleep(for: Self.keyArrival * run.utf8.count)
                     case .tab: try await axe.run(["key", "43"])
                     }
                 }
