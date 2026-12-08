@@ -1,20 +1,17 @@
-/// One step the agent loop runs, in order.
+/// One step that carries out part of an action on the phone, in order.
 public enum PlanStep: Equatable, Sendable {
     /// A board command line without the id and without `\n`, e.g. `tap 16384 2883`.
-    /// The loop prefixes an id, sends it, and waits for the reply.
+    /// The runner sends it and waits for the reply.
     case command(String)
-    /// The loop sleeps this long before the next step.
+    /// The runner sleeps this long before the next step.
     case pause(milliseconds: Int)
-    /// The loop writes this text to the pasteboard. It does not send anything to the board:
+    /// The runner writes this text to the pasteboard. It does not send anything to the board:
     /// the planner always follows it with `.command("key cmd+v")`.
     case paste(String)
-    /// The run ends with this summary for the user.
-    case finish(summary: String)
-    /// The run pauses until the user answers this question.
-    case askUser(question: String)
 }
 
 /// Expands an `AgentAction` into board commands per docs/protocol.md sections 1 and 3.
+/// `done` and `ask_user` expand to no step: the agent loop handles them and the phone never sees them.
 public enum ActionPlanner {
     /// The most text bytes one `type` command carries.
     public static let maxTypeChunkBytes = 200
@@ -40,10 +37,8 @@ public enum ActionPlanner {
                 + [.pause(milliseconds: 400), .command("key return")]
         case let .wait(ms):
             return [.pause(milliseconds: ms)]
-        case let .done(summary):
-            return [.finish(summary: summary)]
-        case let .askUser(question):
-            return [.askUser(question: question)]
+        case .done, .askUser:
+            return []
         }
     }
 

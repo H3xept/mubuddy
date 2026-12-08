@@ -16,8 +16,8 @@ struct ActionPlannerTests {
         (.key(combo: "cmd+space"), [.command("key cmd+space")]),
         (.home, [.command("home")]),
         (.wait(ms: 1500), [.pause(milliseconds: 1500)]),
-        (.done(summary: "Wi-Fi is on."), [.finish(summary: "Wi-Fi is on.")]),
-        (.askUser(question: "Which network?"), [.askUser(question: "Which network?")]),
+        (.done(summary: "Wi-Fi is on."), []),
+        (.askUser(question: "Which network?"), []),
     ])
     func plansSingleStepActions(action: AgentAction, steps: [PlanStep]) {
         #expect(ActionPlanner.steps(for: action) == steps)

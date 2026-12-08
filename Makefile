@@ -19,10 +19,13 @@ XCODE      := DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 # The iPhone that `ios-provision` builds for and `ios-install` installs on (a UDID from `xcrun devicectl list devices`).
 IOS_DEVICE ?= 00008140-001925A036D0801C
 IOS_APP    := $(BUILD)/ios/Build/Products/Debug-iphoneos/HIDPhone.app
+# The booted simulator that `ios-sim-install` puts the app on (a UDID or a name from `xcrun simctl list devices`).
+IOS_SIM    ?= iPhone 17e
+IOS_SIM_APP := $(BUILD)/ios-sim/Build/Products/Debug-iphonesimulator/HIDPhone.app
 
 C_FILES := $(wildcard firmware/src/*.[ch] firmware/tests/host/*.[ch] firmware/tests/host/stubs/zephyr/*.h firmware/tests/host/stubs/zephyr/sys/*.h)
 
-.PHONY: help check test build build-rel format format-check flash clean ios-generate ios-provision ios-build ios-install ios-test
+.PHONY: help check test build build-rel format format-check flash clean ios-generate ios-provision ios-build ios-install ios-test ios-sim-build ios-sim-install
 
 help: ## List the targets
 	@awk -F':.*## ' '/^[a-z-]+:.*## /{printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -65,6 +68,14 @@ ios-build: ios-generate ## Build and sign the app and its broadcast extension fo
 ios-install: ios-build ## Install the app on the iPhone and launch it
 	$(XCODE) xcrun devicectl device install app --device $(IOS_DEVICE) $(IOS_APP)
 	$(XCODE) xcrun devicectl device process launch --device $(IOS_DEVICE) --terminate-existing com.leonardocascianelli.hidphone
+
+ios-sim-build: ios-generate ## Build the app for the iOS simulator, which also compiles the simulator-only code
+	$(XCODE) xcodebuild -project ios/HIDPhone.xcodeproj -scheme HIDPhone -destination 'generic/platform=iOS Simulator' \
+		-derivedDataPath $(BUILD)/ios-sim build
+
+ios-sim-install: ios-sim-build ## Install the app on the booted simulator IOS_SIM and launch it
+	$(XCODE) xcrun simctl install '$(IOS_SIM)' $(IOS_SIM_APP)
+	$(XCODE) xcrun simctl launch --terminate-running-process '$(IOS_SIM)' com.leonardocascianelli.hidphone
 
 clean: ## Delete the build output
 	rm -rf $(BUILD)

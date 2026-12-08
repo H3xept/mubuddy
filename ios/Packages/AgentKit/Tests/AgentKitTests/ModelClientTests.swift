@@ -39,10 +39,8 @@ struct ModelClientTests {
         requestJSONObject: Bool = false
     ) -> ModelClient {
         ModelClient(
-            config: ModelClientConfig(
-                baseURL: URL(string: baseURL)!, model: "gpt-test", apiKey: apiKey, timeout: 42,
-                requestJSONObject: requestJSONObject),
-            transport: transport)
+            endpoint: Endpoint(baseURL: URL(string: baseURL)!, model: "gpt-test", apiKey: apiKey),
+            timeout: 42, requestJSONObject: requestJSONObject, transport: transport)
     }
 
     func sentBody(_ transport: FakeTransport) async throws -> [String: Any] {

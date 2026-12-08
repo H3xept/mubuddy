@@ -17,35 +17,11 @@ public struct URLSessionTransport: HTTPTransport {
     }
 }
 
-public struct ModelClientConfig: Equatable, Sendable {
-    /// The API root, e.g. `https://api.openai.com/v1`. The client posts to `{baseURL}/chat/completions`.
-    public var baseURL: URL
-    public var model: String
-    /// Sent as `Authorization: Bearer <apiKey>`. An empty key sends no `Authorization` header.
-    public var apiKey: String
-    /// Request timeout in seconds.
-    public var timeout: TimeInterval
-    /// Adds `"response_format": {"type": "json_object"}` to the body. Off by default,
-    /// because not every OpenAI-compatible server accepts it.
-    public var requestJSONObject: Bool
-
-    public init(
-        baseURL: URL, model: String, apiKey: String, timeout: TimeInterval = 60,
-        requestJSONObject: Bool = false
-    ) {
-        self.baseURL = baseURL
-        self.model = model
-        self.apiKey = apiKey
-        self.timeout = timeout
-        self.requestJSONObject = requestJSONObject
-    }
-}
-
 public enum ModelClientError: Error, Equatable, Sendable, CustomStringConvertible {
     /// The server answered with a non-2xx status. `message` is the API error message,
     /// or the start of the body when it has none.
     case http(status: Int, message: String)
-    /// The request took longer than `ModelClientConfig.timeout`.
+    /// The request took longer than `ModelClient.timeout`.
     case timeout
     /// The request did not complete, e.g. no connection or a TLS failure.
     case network(String)
@@ -63,12 +39,23 @@ public enum ModelClientError: Error, Equatable, Sendable, CustomStringConvertibl
 }
 
 /// An OpenAI-compatible chat completions client that sends one prompt and one screenshot.
+/// It posts to `{endpoint.baseURL}/chat/completions`.
 public struct ModelClient: Sendable {
-    public let config: ModelClientConfig
+    public let endpoint: Endpoint
+    /// Request timeout in seconds.
+    public var timeout: TimeInterval
+    /// Adds `"response_format": {"type": "json_object"}` to the body. Off by default,
+    /// because not every OpenAI-compatible server accepts it.
+    public var requestJSONObject: Bool
     private let transport: any HTTPTransport
 
-    public init(config: ModelClientConfig, transport: any HTTPTransport = URLSessionTransport()) {
-        self.config = config
+    public init(
+        endpoint: Endpoint, timeout: TimeInterval = 60, requestJSONObject: Bool = false,
+        transport: any HTTPTransport = URLSessionTransport()
+    ) {
+        self.endpoint = endpoint
+        self.timeout = timeout
+        self.requestJSONObject = requestJSONObject
         self.transport = transport
     }
 
@@ -103,16 +90,15 @@ public struct ModelClient: Sendable {
     }
 
     func makeRequest(prompt: Prompt, jpeg: Data) throws -> URLRequest {
-        var request = URLRequest(
-            url: config.baseURL.appending(path: "chat/completions"), timeoutInterval: config.timeout)
+        var request = URLRequest(url: endpoint.baseURL.appending(path: "chat/completions"), timeoutInterval: timeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        if !config.apiKey.isEmpty {
-            request.setValue("Bearer \(config.apiKey)", forHTTPHeaderField: "Authorization")
+        if !endpoint.apiKey.isEmpty {
+            request.setValue("Bearer \(endpoint.apiKey)", forHTTPHeaderField: "Authorization")
         }
         let body = ChatRequest(
-            model: config.model,
+            model: endpoint.model,
             messages: [
                 .init(role: "system", content: .text(prompt.system)),
                 .init(
@@ -122,7 +108,7 @@ public struct ModelClient: Sendable {
                         .image(url: "data:image/jpeg;base64," + jpeg.base64EncodedString()),
                     ])),
             ],
-            responseFormat: config.requestJSONObject ? .init(type: "json_object") : nil)
+            responseFormat: requestJSONObject ? .init(type: "json_object") : nil)
         let encoder = JSONEncoder()
         encoder.outputFormatting = .withoutEscapingSlashes
         request.httpBody = try encoder.encode(body)

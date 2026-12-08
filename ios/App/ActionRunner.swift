@@ -2,52 +2,30 @@ import AgentKit
 import BoardKit
 import UIKit
 
-/// How the steps of one agent action ended.
-enum ActionOutcome: Equatable {
-    case ok
-    /// The board refused a command or did not run it. The text goes to the model and the log.
-    case failed(String)
-    /// A command may have run: `outcomeUnknown`, `protocolError`, or `cancelled`. Read the screen before the next action.
-    case unknown(String)
-    case finished(summary: String)
-    case needsUser(question: String)
-}
-
-extension ActionOutcome {
-    /// The table "Errors" of the BoardKit README: an error that says what happened to the command is `failed`;
-    /// an error after which the command may have run is `unknown`. A `cancelled` command may have been in flight.
-    init(_ error: BoardError) {
-        switch error {
-        case .invalidCommand, .notConnected, .notRun, .board:
-            self = .failed(error.description)
-        case .outcomeUnknown, .protocolError, .cancelled:
-            self = .unknown(error.description)
-        }
-    }
-}
-
 /// Runs the steps that `ActionPlanner.steps(for:)` makes of an agent action.
 @MainActor
 struct ActionRunner {
     let session: BoardSession
 
     /// Runs the steps of one action in order and stops at the first step that is not `ok`.
-    func run(_ steps: [PlanStep]) async -> ActionOutcome {
+    /// Throws `PhoneError` when no later action can work either: the board is not connected, or the phone does not
+    /// take its reports.
+    func run(_ steps: [PlanStep]) async throws -> ActionResult {
         for step in steps {
-            let outcome = await run(step)
-            guard outcome == .ok else { return outcome }
+            let result = try await run(step)
+            guard result == .ok else { return result }
         }
         return .ok
     }
 
-    private func run(_ step: PlanStep) async -> ActionOutcome {
+    private func run(_ step: PlanStep) async throws -> ActionResult {
         switch step {
         case .command(let line):
             do {
                 _ = try await session.send(line)
                 return .ok
             } catch {
-                return ActionOutcome(error)
+                return try Self.result(of: error)
             }
         case .pause(let milliseconds):
             do {
@@ -55,15 +33,27 @@ struct ActionRunner {
                 return .ok
             } catch {
                 // Only cancellation ends a sleep early. The steps before it ran.
-                return ActionOutcome(.cancelled)
+                return try Self.result(of: .cancelled)
             }
         case .paste(let text):
+            // iOS can refuse a write from the background. The `key cmd+v` that follows would then paste the
+            // user's own clipboard into the app in front.
+            let before = UIPasteboard.general.changeCount
             UIPasteboard.general.string = text
-            return .ok
-        case .finish(let summary):
-            return .finished(summary: summary)
-        case .askUser(let question):
-            return .needsUser(question: question)
+            return UIPasteboard.general.changeCount == before ? .failed("iOS refused the pasteboard write") : .ok
+        }
+    }
+
+    /// The table "Errors" of the BoardKit README: an error that says what happened to the command is `failed`;
+    /// an error after which the command may have run is `unknown`. A `cancelled` command may have been in flight.
+    private static func result(of error: BoardError) throws -> ActionResult {
+        switch error {
+        case .notConnected, .board(.notReady, _):
+            throw PhoneError(error.description)
+        case .invalidCommand, .notRun, .board:
+            return .failed(error.description)
+        case .outcomeUnknown, .protocolError, .cancelled:
+            return .unknown(error.description)
         }
     }
 }
