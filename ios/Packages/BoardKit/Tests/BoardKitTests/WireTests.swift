@@ -92,12 +92,14 @@ import Testing
     ])
     func everyReasonOfTheTable(text: String, reason: BoardReason) {
         #expect(parseReply(text[...]) == .failure(.board(reason, detail: nil)))
+        #expect(BoardError.board(reason, detail: nil).description == text.dropFirst(4), "the board's own text")
     }
 
     @Test func detailBeforeTheReason() {
         #expect(parseReply("err typed 3 of 5: bad argument") == .failure(.board(.badArgument, detail: "typed 3 of 5")))
         #expect(parseReply("err typed 0 of 2: not ready: pair the board, turn on AssistiveTouch")
             == .failure(.board(.notReady, detail: "typed 0 of 2")))
+        #expect(BoardError.board(.badArgument, detail: "typed 3 of 5").description == "typed 3 of 5: bad argument")
     }
 
     @Test func okDetail() {

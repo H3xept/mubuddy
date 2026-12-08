@@ -7,6 +7,10 @@ options:
 packages:
   FrameKit:
     path: Packages/FrameKit
+  BoardKit:
+    path: Packages/BoardKit
+  AgentKit:
+    path: Packages/AgentKit
 settings:
   base:
     # Free Personal Team: 10 new App IDs per 7 days. Keep exactly the two bundle IDs below.
@@ -26,6 +30,8 @@ targets:
     dependencies:
       - target: HIDPhoneBroadcast
       - package: FrameKit
+      - package: BoardKit
+      - package: AgentKit
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.leonardocascianelli.hidphone
@@ -51,6 +57,11 @@ targets:
           NSAllowsLocalNetworking: true
         # The share sheet of the Snapshot screen offers "Save Image". iOS ends the app at that tap without this text.
         NSPhotoLibraryAddUsageDescription: HIDPhone saves a snapshot to Photos when you choose Save Image.
+        # BoardKit attaches to the board's command service. iOS asks once.
+        NSBluetoothAlwaysUsageDescription: HIDPhone sends taps and keys to the HIDPhone board over Bluetooth.
+        # Keeps BoardKit's link to the board in the background. Whether the app keeps running there is not measured yet (docs/spikes.md, "The board link from the app").
+        UIBackgroundModes:
+          - bluetooth-central
   HIDPhoneBroadcast:
     type: app-extension
     platform: iOS

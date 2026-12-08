@@ -102,18 +102,18 @@ public actor BoardSession {
     }
 
     /// Sends one command line, without id and `\n`, and returns the reply detail on `ok`.
-    /// Throws a `BoardError`.
-    public func send(_ command: String) async throws -> String {
+    /// A task that is cancelled already writes nothing and gets `cancelled`.
+    public func send(_ command: String) async throws(BoardError) -> String {
         let bytes = command.utf8
         guard !bytes.contains(10), !bytes.contains(13), bytes.count <= Self.maxCommandBytes,
               bytes.contains(where: { $0 != UInt8(ascii: " ") })
         else {
-            throw BoardError.invalidCommand
+            throw .invalidCommand
         }
         guard link.isReady else {
-            throw BoardError.notConnected
+            throw .notConnected
         }
-        return try await run(command, budget: runBudget(for: command), first: false)
+        return try await run(command, budget: runBudget(for: command), first: false).get()
     }
 
     /// Fails every queued command and the one in flight with `cancelled`. With the link ready,
@@ -132,7 +132,7 @@ public actor BoardSession {
             budget += current.budget
         }
         guard link.isReady else { return }
-        _ = try? await run("reset", budget: budget, first: true)
+        _ = await run("reset", budget: budget, first: true)
     }
 
     /// A new stream of link states; it starts with the current one.
@@ -152,7 +152,7 @@ public actor BoardSession {
         let number: Int
         let command: String
         let budget: Duration
-        var caller: CheckedContinuation<String, any Error>?
+        var caller: CheckedContinuation<Result<String, BoardError>, Never>?
         var interrupted = false
 
         init(number: Int, command: String, budget: Duration) {
@@ -162,16 +162,20 @@ public actor BoardSession {
         }
 
         func finish(_ result: Result<String, BoardError>) {
-            caller?.resume(with: result.mapError { $0 })
+            caller?.resume(returning: result)
             caller = nil
         }
     }
 
-    private func run(_ command: String, budget: Duration, first: Bool) async throws -> String {
+    private func run(_ command: String, budget: Duration, first: Bool) async -> Result<String, BoardError> {
         jobCount += 1
         let job = Job(number: jobCount, command: command, budget: budget)
-        return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { caller in
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { caller in
+                // For a task cancelled already, `onCancel` reaches the actor later, possibly after the drain wrote the line.
+                guard !Task.isCancelled else {
+                    return caller.resume(returning: .failure(.cancelled))
+                }
                 job.caller = caller
                 queue.insert(job, at: first ? 0 : queue.count)
                 if !draining {

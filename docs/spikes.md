@@ -307,3 +307,58 @@ with a lifetime maximum of 1005 pages, which is 16.5 MB.
 each Darwin notification with its time, for several names at once. It needs exact names, so a value travels as a part of
 the name. `xcrun devicectl device info files --domain-type systemCrashLogs` lists crash and jetsam reports, and
 `device copy from` fetches one.
+
+## The board link from the app
+
+Two installs of the `hands` branch on 8 December 2026, firmware 0.3.1, two bonds on the board. For these runs only, the
+Aim test page appended each shot to a file in the app's container, and the Mac fetched the file with
+`xcrun devicectl device copy from --domain-type appDataContainer`. The file log is not in the code.
+
+### Cold launch
+
+After each of two cold launches, the Board pill on the Home tab showed "Ready" with "HID ready, 2 bonds, pairing window
+closed, no button held, firmware 0.3.1". iOS asked for Bluetooth access once, at the first launch. Leo read both
+values from the screen.
+
+### Board units follow the screen as it is shown
+
+**Expected.** The plan held that board units are fractions of the portrait screen in every orientation. So the first
+build turned a point on a landscape frame by `clockwiseQuarterTurnsToUpright` before it sent the tap.
+
+**Observed.** With the top of the phone to the left (`right` in `/status`), that build sent `tap 29704 2797`. The page
+received the touch at (772.3, 33.7) on the 852×393 landscape screen. These are the command's own fractions across the
+landscape screen: 0.9065 × 852 and 0.0854 × 393. The aim was near the top-left corner, 709.7 pt away. So iOS maps the
+board's absolute pointer onto the screen in its current orientation, not onto the portrait screen.
+
+The same run showed a second defect, in the page. The page read its size outside `ignoresSafeArea`, so the size
+excluded the safe areas, and the red cross missed the target by 7.0 pt in portrait. That the missing part was the safe
+areas is an inference from the numbers: the height that the page used works out to about 760 pt of 852.
+
+**Decision.** `BoardPoint(fractionX:fractionY:)` maps fractions of the upright frame straight to board units, with no
+turn. The page reads the screen size inside `ignoresSafeArea`.
+
+**Measured with the fix.** Every reply was `ok`, in 149 to 227 ms. The distance is from the aim to the location of the
+touch that the page received, both in screen points.
+
+| Phone | `orientation` in `/status` | Shots | Distance |
+| --- | --- | --- | --- |
+| Upright | `up` | 2 | 0.1, 0.1 pt |
+| Top to the left | `right` | 3 | 0.1, 0.2, 0.1 pt |
+| Top to the right | `left` | 3 | 0.2, 0.2, 0.1 pt |
+
+The check called for 5 shots in each orientation; Leo ended the run after 8. Not tested: upside down, and a screen that
+stays in portrait while the phone is sideways. For the second case, which `orientation` `/status` reports and where the
+board touches are both open.
+
+### Not run
+
+- The background run: 10 minutes with the Settings app in front, a `ping` and a `GET /status` on each `status`
+  notification, then a paste from the background. Leo skipped it. So the "Assumption, not tested yet" sentence in
+  `docs/protocol.md` stays as it is.
+- Stop during a 5 s `longpress`. Leo skipped it.
+
+### Restore identifier
+
+**Decision.** `BoardLink` has no CoreBluetooth restore identifier yet, although PLAN §6 asks for one. **Reason.** State
+restoration helps only when iOS ends the app in the background, and no run has measured that. The background run
+above decides.

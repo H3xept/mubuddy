@@ -12,11 +12,11 @@ An iOS app captures the phone's screen and serves it as JPEG frames over HTTP.
 | `firmware/tests/host/` | Tests of the firmware logic that run on the Mac, without the SDK. |
 | `tools/bench/` | The bench test: drives a real iPhone and measures where each touch lands. |
 | `tools/flash.py` | Flashes a firmware file and checks that the board answers. |
-| `ios/App/` | The iOS app: starts the broadcast and shows its state, a preview, a snapshot and the settings. |
+| `ios/App/` | The iOS app: starts the broadcast and shows its state and the board's, a preview, a snapshot and the settings. `ActionRunner` runs the steps of an agent action on the board, and the Aim test screen proves that a tap on the preview lands on the same point. |
 | `ios/BroadcastExtension/` | The broadcast upload extension: captures the screen and runs the frame server. |
 | `ios/Packages/FrameKit/` | The frame server, its client, and the capture decisions that need no device, with tests. |
 | `ios/Packages/AgentKit/` | The prompt, the action parser and the model client of the agent loop, for a later phase. |
-| `ios/Packages/BoardKit/` | The app's Bluetooth link to the board: the client side of the board command protocol, with tests. |
+| `ios/Packages/BoardKit/` | The app's Bluetooth link to the board: the client side of the board command protocol and its coordinates, with tests. |
 | `ios/Probes/BoardProbe/` | A separate app, with its own Xcode project and bundle ID, that measures BoardKit on the phone. |
 | `ios/project.yml` | The source of the Xcode project. `make ios-generate` writes `ios/HIDPhone.xcodeproj`, which git ignores. |
 
