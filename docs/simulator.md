@@ -1,0 +1,97 @@
+# The simulator rig
+
+`simphone` makes a booted iOS simulator look like the phone hardware: its screen arrives at the frame API, as the
+broadcast extension delivers the phone's screen, and an emulated board takes the commands of `docs/protocol.md` and turns
+them into touches and key presses on that simulator. The app, built for the simulator, runs the agent loop against it
+with no phone and no board.
+
+The code is the Swift package `ios/Sim`: the library `SimRig` and the executable `simphone`.
+
+## Why it emulates the hardware
+
+An app in the background is suspended in the simulator, and the agent's first action leaves the app. So the app runs on
+one simulator and stays in front, and `simphone` drives a second one. The app cannot tell the difference: it reads frames
+from `127.0.0.1:8765` with the real `FrameClient` and sends board lines through the real `BoardSession`, `ActionRunner`
+and `ActionPlanner`. A simulator build of the app differs in two places only: the board transport is TCP instead of
+Bluetooth, and the frame token is the fixed string `simulator`. Simulators share the Mac's loopback interface.
+
+## The two simulators
+
+| Simulator | Role | Default |
+| --- | --- | --- |
+| A, the app host | Runs HIDPhone in front (`make ios-sim-install`) | `IOS_SIM ?= iPhone 17e` |
+| B, the driven phone | The screen the agent sees and acts on (`make sim-serve`) | `SIM_PHONE ?= D5D9FC2A-7CD1-482B-8ADA-F3DC8C1B5E39` (iPhone 17) |
+
+Boot both before you start: `xcrun simctl boot <UDID>`, and `open -a Simulator` to see them.
+
+## Install AXe
+
+The rig sends input and captures the screen through [AXe](https://github.com/cameroncooke/AXe), version 2.2.0. On this
+Mac `brew install` fails; the release tarball works:
+
+1. Download the macOS tarball of release 2.2.0 from the AXe releases page and unpack it, for example to `/tmp/sim/axe`.
+2. Put the `axe` binary on `PATH`, or set `AXE` to its path: `export AXE=/tmp/sim/axe/axe`.
+3. Check it: `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer axe list-simulators`.
+
+AXe needs Xcode's developer directory, not the Command Line Tools; the Makefile sets `DEVELOPER_DIR`.
+
+## Start it
+
+```sh
+make sim-serve                     # simulator SIM_PHONE, pasteboard source IOS_SIM
+make sim-serve SIM_PHONE=<UDID>    # another simulator
+```
+
+`simphone serve --udid <UDID> [--app-sim <UDID or name>]` prints one line when it is ready:
+
+```text
+simphone: serving D5D9FC2A-... (402 x 874 pt): frames on http://127.0.0.1:8765 (token "simulator"), board on 127.0.0.1:8766
+```
+
+Ctrl+C stops it, and with it every `axe` process it started. Then start the app on simulator A; it connects by itself.
+
+| Port | What | Details |
+| --- | --- | --- |
+| 8765 | Frame API | The real `FrameServer`, token `simulator`, loopback only. A frame is published only when its JPEG differs from the previous one, as ReplayKit sends one only when the screen changes. 588 x 1279 px for an iPhone 17. |
+| 8766 | Board | `docs/protocol.md` section 1 over TCP, one client at a time; a second client is closed. Replies in arrival order, each once AXe confirmed the input. |
+
+The board answers the verbs that the app can send: `tap`, `longpress`, `drag`, `type`, `key`, `home`, `ping`, `info`,
+`reset` and `result`, with the firmware's reply and error texts. `info` answers `fw=sim ptr=abs ready=1 buttons=0 bonds=1
+pair=0 up=<ms>`. Positions are the firmware's units 0..32767, mapped to the simulator's screen points. Any other verb,
+`press` or `scroll` for example, gets `err unknown command`. `key cmd+v` first copies the pasteboard of the `--app-sim`
+simulator to the driven one when it changed, as the phone's own pasteboard holds what the app put there.
+
+Each command line and its reply are logged with the time it took. A command that ran longer than the app waits for its
+reply is logged with `SLOW`.
+
+Typical times on an M-series Mac: `info` under 1 ms, `tap` and `home` 85 to 90 ms, `key` and a short `type` 130 to
+140 ms, `longpress X Y 800` 0.9 s, a `drag` of 400 ms 0.7 s. AXe captures about 3 frames a second, so a frame shows a
+change 0.1 to 0.6 s after the reply.
+
+## Use it in-process
+
+A program that drives the simulator without the app calls the same executor that the TCP board uses:
+
+```swift
+import SimRig
+
+let board = try await SimulatorBoard(axe: AXe.locate(), udid: udid)
+try await board.run(BoardCommand(parsing: "tap 16384 16384"))   // throws CommandFailure with the board's reason
+AXe.stopAll()                                                     // before the program exits
+```
+
+`SimulatorBoard` runs one command at a time; its `screen` gives the point size of the simulator.
+
+## What the rig cannot prove
+
+- **The Bluetooth link.** The board is TCP on loopback: no pairing, no bond, no ATT write chunks, no link loss, no HID
+  report timing. `bench-test.md` covers those on the real board.
+- **ReplayKit.** Frames come from AXe's screen capture, not from the broadcast extension: its memory limit, its frame
+  rate and its stop when the phone locks are not exercised.
+- **Background execution.** The app stays in front on its own simulator. On the phone it runs in the background while
+  the agent acts, which the rig never shows.
+- **Paste with a hardware key.** `key cmd+v` reached the simulator, but the Reminders title field did not paste with it
+  in our test on iOS 27.2, also when AXe sent the keys alone. A goal that types emoji or other non-ASCII text through
+  the clipboard may not complete on the rig.
+- **The firmware's own gestures.** The board's touch paths and timing are AXe's, not the firmware's: a `drag` is AXe's
+  swipe, and `reset` has nothing to release.

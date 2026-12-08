@@ -22,10 +22,12 @@ IOS_APP    := $(BUILD)/ios/Build/Products/Debug-iphoneos/HIDPhone.app
 # The booted simulator that `ios-sim-install` puts the app on (a UDID or a name from `xcrun simctl list devices`).
 IOS_SIM    ?= iPhone 17e
 IOS_SIM_APP := $(BUILD)/ios-sim/Build/Products/Debug-iphonesimulator/HIDPhone.app
+# The simulator that `sim-serve` makes look like the phone hardware (docs/simulator.md): not the one the app runs on.
+SIM_PHONE  ?= D5D9FC2A-7CD1-482B-8ADA-F3DC8C1B5E39
 
 C_FILES := $(wildcard firmware/src/*.[ch] firmware/tests/host/*.[ch] firmware/tests/host/stubs/zephyr/*.h firmware/tests/host/stubs/zephyr/sys/*.h)
 
-.PHONY: help check test build build-rel format format-check flash clean ios-generate ios-provision ios-build ios-install ios-test ios-sim-build ios-sim-install
+.PHONY: help check test build build-rel format format-check flash clean ios-generate ios-provision ios-build ios-install ios-test ios-sim-build ios-sim-install sim-serve
 
 help: ## List the targets
 	@awk -F':.*## ' '/^[a-z-]+:.*## /{printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -50,10 +52,11 @@ format-check: ## Fail when a C source is not formatted
 flash: build ## Flash build/abs onto the connected board (macOS)
 	uv run tools/flash.py $(BUILD)/abs/zephyr/zephyr.uf2
 
-ios-test: ## Tests of the Swift packages under ios/Packages (seconds, on the Mac)
+ios-test: ## Tests of the Swift packages under ios/Packages and of the simulator rig (seconds, on the Mac)
 	cd ios/Packages/FrameKit && $(XCODE) swift test
 	cd ios/Packages/AgentKit && $(XCODE) swift test
 	cd ios/Packages/BoardKit && $(XCODE) swift test
+	cd ios/Sim && $(XCODE) swift test
 
 ios-generate: ## Write ios/HIDPhone.xcodeproj from ios/project.yml
 	cd ios && xcodegen generate
@@ -76,6 +79,9 @@ ios-sim-build: ios-generate ## Build the app for the iOS simulator, which also c
 ios-sim-install: ios-sim-build ## Install the app on the booted simulator IOS_SIM and launch it
 	$(XCODE) xcrun simctl install '$(IOS_SIM)' $(IOS_SIM_APP)
 	$(XCODE) xcrun simctl launch --terminate-running-process '$(IOS_SIM)' com.leonardocascianelli.hidphone
+
+sim-serve: ## Run the simulator rig on SIM_PHONE: frames on :8765, board on :8766 (docs/simulator.md)
+	cd ios/Sim && $(XCODE) swift run simphone serve --udid '$(SIM_PHONE)' --app-sim '$(IOS_SIM)'
 
 clean: ## Delete the build output
 	rm -rf $(BUILD)
