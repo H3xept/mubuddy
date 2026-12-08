@@ -78,6 +78,94 @@ import Testing
         #expect(try await client.frame() == fakeJPEG(2))
     }
 
+    @Test func theLongPollReturnsAFramePublishedAfterTheRequestWithItsSeqAndSize() async throws {
+        let store = FrameStore()
+        let (server, client) = try await start(store)
+        defer { server.stop() }
+        publish(store, 1)
+        async let polled = client.frame(after: 1, wait: .seconds(5))
+        #expect(await eventually { store.status().clients == 1 })
+        publish(store, 2, width: 1280, height: 590)
+        let frame = try #require(try await polled)
+        #expect(frame.seq == 2)
+        #expect(frame.width == 1280)
+        #expect(frame.height == 590)
+        #expect(frame.jpeg == fakeJPEG(2))
+    }
+
+    @Test func theLongPollGivesNilWhenNoNewerFrameArrivesWithinTheWait() async throws {
+        let store = FrameStore()
+        let (server, client) = try await start(store)
+        defer { server.stop() }
+        publish(store, 1)
+        let begin = ContinuousClock.now
+        #expect(try await client.frame(after: 1, wait: .milliseconds(200)) == nil)
+        #expect(ContinuousClock.now - begin >= .milliseconds(200))
+    }
+
+    @Test func framesThatKeepArrivingDelayTheSettleUntilTheQuietTimePasses() async throws {
+        let store = FrameStore()
+        let (server, client) = try await start(store)
+        defer { server.stop() }
+        publish(store, 1)
+        let settle = Task { try await client.settle(after: 1, bound: .seconds(5)) }
+        // Each frame arrives 100 ms after the one before, inside the default quiet time of 300 ms.
+        var lastPublish = ContinuousClock.now
+        for n in 2...5 {
+            try await Task.sleep(for: .milliseconds(100))
+            lastPublish = ContinuousClock.now
+            publish(store, n)
+        }
+        let outcome = try await settle.value
+        guard case .settled(let frame) = outcome else { Issue.record("got \(outcome)"); return }
+        #expect(frame.seq == 5)
+        #expect(frame.jpeg == fakeJPEG(5))
+        #expect(ContinuousClock.now - lastPublish >= .milliseconds(300))
+    }
+
+    @Test func aSettleWhoseFramesNeverStopReturnsTheNewestFrameAtTheBound() async throws {
+        let store = FrameStore()
+        let (server, client) = try await start(store)
+        defer { server.stop() }
+        publish(store, 1)
+        let publisher = Task {
+            for n in 2... {
+                try await Task.sleep(for: .milliseconds(50))
+                publish(store, n)
+            }
+        }
+        defer { publisher.cancel() }
+        let begin = ContinuousClock.now
+        let outcome = try await client.settle(after: 1, bound: .milliseconds(600))
+        let elapsed = ContinuousClock.now - begin
+        let latest = store.status().seq
+        guard case .changing(let frame) = outcome else { Issue.record("got \(outcome)"); return }
+        // The publisher may have added one frame after the server answered.
+        #expect(frame.seq + 1 >= latest)
+        #expect(elapsed >= .milliseconds(600))
+        #expect(elapsed < .milliseconds(1500))
+    }
+
+    @Test func aStillScreenGivesUnchangedAtTheBound() async throws {
+        let store = FrameStore()
+        let (server, client) = try await start(store)
+        defer { server.stop() }
+        publish(store, 1)
+        let begin = ContinuousClock.now
+        #expect(try await client.settle(after: 1, bound: .milliseconds(300)) == .unchanged)
+        #expect(ContinuousClock.now - begin >= .milliseconds(300))
+    }
+
+    @Test func aServerThatStopsDuringTheSettleThrowsInsteadOfGivingUnchanged() async throws {
+        let store = FrameStore()
+        let (server, client) = try await start(store)
+        publish(store, 1)
+        let settle = Task { try await client.settle(after: 1, bound: .seconds(10)) }
+        #expect(await eventually { store.status().clients == 1 })
+        server.stop()
+        await #expect(throws: URLError.self) { try await settle.value }
+    }
+
     @Test func theStreamYieldsEachFrameWhenItIsPublished() async throws {
         let store = FrameStore()
         let (server, client) = try await start(store)

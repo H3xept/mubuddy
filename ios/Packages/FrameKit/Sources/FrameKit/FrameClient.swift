@@ -15,6 +15,35 @@ public struct FrameAPIError: Error, Equatable, Sendable {
     }
 }
 
+/// A JPEG from `/frame.jpg` with the values of its `X-Frame-*` headers.
+public struct JPEGFrame: Sendable, Equatable {
+    public var seq: UInt64
+    /// Time from the capture to the answer, as the server measured it.
+    public var ageMs: Int
+    public var width: Int
+    public var height: Int
+    public var jpeg: Data
+
+    public init(seq: UInt64, ageMs: Int, width: Int, height: Int, jpeg: Data) {
+        self.seq = seq
+        self.ageMs = ageMs
+        self.width = width
+        self.height = height
+        self.jpeg = jpeg
+    }
+
+    /// Throws `URLError(.cannotParseResponse)` when a header is missing or is not a number.
+    fileprivate init(jpeg: Data, response: HTTPURLResponse) throws {
+        func header<T: LosslessStringConvertible>(_ name: String) throws -> T {
+            guard let value = response.value(forHTTPHeaderField: "X-Frame-\(name)").flatMap(T.init) else {
+                throw URLError(.cannotParseResponse)
+            }
+            return value
+        }
+        try self.init(seq: header("Seq"), ageMs: header("Age-Ms"), width: header("Width"), height: header("Height"), jpeg: jpeg)
+    }
+}
+
 /// Calls the frame API (`docs/protocol.md` section 2). The app uses it over 127.0.0.1.
 /// A call throws `URLError` when no server listens, which means that no broadcast runs.
 public struct FrameClient: Sendable {
@@ -50,6 +79,18 @@ public struct FrameClient: Sendable {
         try await send("GET", "/frame.jpg")
     }
 
+    /// The long poll: the first frame with a seq above `seq`, or nil when none arrives within `wait`.
+    /// The server answers with the latest frame, so frames that arrived before the call count too.
+    /// `wait` is rounded up to whole milliseconds and must not exceed `maxWait`; the server rejects a longer one with `400`.
+    /// `frame(after: 0, wait: .zero)` returns the latest frame with its headers, or nil before the first frame.
+    public func frame(after seq: UInt64, wait: Duration) async throws -> JPEGFrame? {
+        let (jpeg, response) = try await exchange("GET", "/frame.jpg?after=\(seq)&wait=\(wait.roundedUpMilliseconds)")
+        return response.statusCode == 204 ? nil : try JPEGFrame(jpeg: jpeg, response: response)
+    }
+
+    /// The longest `wait` that the server accepts in one long poll.
+    public static let maxWait = Duration.milliseconds(FrameService.maxWaitMs)
+
     /// The frames of `/stream` as JPEGs, at most `fps` per second. The call opens the connection.
     /// A reader that is slower than the stream gets the newest frame and skips the ones in between.
     /// URLSession holds a part shorter than 512 bytes until more bytes arrive; a JPEG from the encoder is longer.
@@ -80,10 +121,23 @@ public struct FrameClient: Sendable {
     }
 
     private func send(_ method: String, _ target: String, body: Data? = nil) async throws -> Data {
+        try await exchange(method, target, body: body).body
+    }
+
+    /// Throws `FrameAPIError` for a status outside 200 to 299.
+    private func exchange(_ method: String, _ target: String, body: Data? = nil) async throws -> (body: Data, response: HTTPURLResponse) {
         let (data, response) = try await Self.session.data(for: request(method, target, body: body))
-        let status = (response as! HTTPURLResponse).statusCode
-        guard (200..<300).contains(status) else { throw FrameAPIError(status: status, body: data) }
-        return data
+        let http = response as! HTTPURLResponse
+        guard (200..<300).contains(http.statusCode) else { throw FrameAPIError(status: http.statusCode, body: data) }
+        return (data, http)
+    }
+}
+
+private extension Duration {
+    var roundedUpMilliseconds: Int64 {
+        let (seconds, attoseconds) = components
+        let attosecondsPerMillisecond: Int64 = 1_000_000_000_000_000
+        return seconds * 1000 + (attoseconds + attosecondsPerMillisecond - 1) / attosecondsPerMillisecond
     }
 }
 

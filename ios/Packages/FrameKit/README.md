@@ -26,11 +26,27 @@ never at the same time.
 
 ## The client
 
-`FrameClient(token:)` calls the server on `127.0.0.1`: `status()`, `configure(_:)`, `frame()` and `stream(fps:)`.
+`FrameClient(token:)` calls the server on `127.0.0.1`: `status()`, `configure(_:)`, `frame()`, `frame(after:wait:)`,
+`settle(after:bound:quiet:)` and `stream(fps:)`.
 A call throws `URLError` when no server listens, which means that no broadcast runs, and `FrameAPIError` when the
 server rejects the request. `stream(fps:)` yields one JPEG per frame and keeps only the newest one for a slow reader.
 URLSession holds a multipart part shorter than 512 bytes until more bytes arrive (observed on macOS); a real JPEG is
 longer, so each frame arrives at once.
+
+`frame(after:wait:)` is the long poll. It returns a `JPEGFrame`: the JPEG with `seq`, `ageMs`, `width` and `height`
+from the `X-Frame-*` headers. It returns nil when the server answers `204`, which means that no frame with a higher
+seq arrived within `wait` (at most `FrameClient.maxWait`, 30 s).
+
+`settle(after:bound:quiet:)` is the wait of the agent loop after an action. Give it the seq of the latest frame
+before the action. It returns a `ScreenChange`:
+
+- `.settled(frame)`: a newer frame arrived, and then no newer frame arrived for `quiet` (default 300 ms).
+- `.changing(frame)`: frames still arrived less than `quiet` apart when `bound` ended the wait. `frame` is the newest.
+- `.unchanged`: no newer frame arrived within `bound`. ReplayKit sends no frame while the screen does not change, so
+  this is a normal result: the action changed nothing on the screen.
+
+A server that stops during the wait throws `URLError`, not `.unchanged`. The server stops when the broadcast ends,
+and a phone lock ends the broadcast.
 
 ## Behaviour worth knowing
 
