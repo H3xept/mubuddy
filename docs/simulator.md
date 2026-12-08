@@ -147,8 +147,11 @@ AXe.stopAll()                                                     // before the 
   report timing. `bench-test.md` covers those on the real board.
 - **ReplayKit.** Frames come from AXe's screen capture, not from the broadcast extension: its memory limit, its frame
   rate and its stop when the phone locks are not exercised.
-- **Background execution.** The app stays in front on its own simulator. On the phone it runs in the background while
-  the agent acts, which the rig never shows.
+- **Background execution.** The app runs on its own simulator, so the agent never sends it to the background. Home
+  pressed on that simulator during a run showed this much: the run went on for about 30 s, as long as the app's
+  background task lasted, and then iOS suspended the app; a reply to the question notification woke it, and the run
+  went on to its end and its notification. Whether the board's `status` notifications keep the app running on the
+  phone is not shown.
 - **Paste with a hardware key.** `key cmd+v` reached the simulator, but the Reminders title field did not paste with it
   in our test on iOS 27.2, also when AXe sent the keys alone. A goal that types emoji or other non-ASCII text through
   the clipboard may not complete on the rig.

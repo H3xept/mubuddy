@@ -26,8 +26,8 @@ struct AgentView: View {
                             ForEach(run.steps) { step in
                                 StepRow(step: step) { opened = step }.id(Self.rowID(step))
                             }
-                            if case let .deciding(index, screen) = run.phase {
-                                DecidingRow(index: index, screen: screen).id("deciding")
+                            if case let .deciding(_, screen) = run.phase {
+                                DecidingRow(screen: screen).id("deciding")
                             }
                         }
                     }
@@ -50,7 +50,7 @@ struct AgentView: View {
                         description: Text("Type a goal below. The agent looks at the screen, then taps and types until it is done."))
                 }
             }
-            .safeAreaInset(edge: .bottom) { composer }
+            .bottomBar { composer }
             .navigationTitle("Agent")
         }
         .sheet(item: $opened) { StepDetail(step: $0) }
@@ -141,9 +141,9 @@ struct AgentView: View {
     private var status: String {
         switch run.phase {
         case .idle:
-            missing.isEmpty ? "Ready · \(settings.method.title)" : "Not ready · set up what is listed above"
+            missing.isEmpty ? "Ready" : "Not ready · set up what is listed above"
         case let .looking(step), let .deciding(step, _):
-            "Step \(step) · \(settings.method.title)"
+            "Step \(step)"
         case .asking:
             "Question · waiting for your answer"
         case .stopping:
@@ -171,23 +171,37 @@ struct AgentView: View {
         var items: [MissingItem] = []
         switch capture.phase {
         case .stopped:
-            items.append(MissingItem(id: "frames", title: Hint.noFrames, detail: Hint.startFrames))
-        case let .failed(reason):
-            items.append(MissingItem(id: "frames", title: "No access to the frames", detail: reason))
+            items.append(MissingItem(id: "frames", title: Hint.noFrames, detail: Hint.startFrames, startsBroadcast: hasBroadcast))
+        case .failed:
+            // The server's own answer is on the Home tab; here the user needs only the remedy.
+            items.append(MissingItem(
+                id: "frames", title: "No access to the frames", detail: "Stop the broadcast, then start it again. The Home tab shows why.",
+                startsBroadcast: hasBroadcast))
         case .running:
             break
         }
         if !board.link.isReady {
             items.append(MissingItem(id: "board", title: Hint.noBoard, detail: Hint.connectBoard))
         } else if board.status?.hidReady == false {
-            items.append(MissingItem(
-                id: "board", title: "Board not ready",
-                detail: "Turn on AssistiveTouch in Settings › Accessibility › Touch."))
+            items.append(MissingItem(id: "board", title: Hint.boardNotReady, detail: Hint.readyBoard))
         }
         for role in settings.models.missing(for: settings.method) {
             items.append(MissingItem(id: role.rawValue, title: "\(role.title) not set up", detail: role.summary, role: role))
         }
         return items
+    }
+}
+
+private extension View {
+    /// Pins `bar` to the bottom edge, over the scrolling list. From iOS 26 the list fades under it as under the system's
+    /// own bars; before that, the bar has a material, so that a row never shows through the goal field.
+    @ViewBuilder
+    func bottomBar(@ViewBuilder _ bar: () -> some View) -> some View {
+        if #available(iOS 26, *) {
+            safeAreaBar(edge: .bottom, content: bar)
+        } else {
+            safeAreaInset(edge: .bottom) { bar().background(.bar) }
+        }
     }
 }
 
@@ -197,13 +211,22 @@ private extension RunEnd {
     }
 }
 
-/// Something the agent needs before it can run. An item with a role opens that model's settings.
+/// Something the agent needs before it can run. An item with a role opens that model's settings; the missing broadcast
+/// holds the button that starts it.
 private struct MissingItem: Identifiable {
     let id: String
     let title: String
     let detail: String
+    var startsBroadcast = false
     var role: ModelRole?
 }
+
+#if targetEnvironment(simulator)
+/// The simulator rig sends the frames (docs/simulator.md); there is no broadcast to start.
+private let hasBroadcast = false
+#else
+private let hasBroadcast = true
+#endif
 
 private struct MissingRow: View {
     let item: MissingItem
@@ -215,6 +238,12 @@ private struct MissingRow: View {
                 EndpointEditor(role: role, baseURL: settings.models[role].baseURL)
             } label: {
                 label
+            }
+        } else if item.startsBroadcast {
+            HStack {
+                label
+                Spacer()
+                BroadcastPicker().frame(width: 44, height: 44)
             }
         } else {
             label
@@ -260,11 +289,7 @@ private struct StepText: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(record.title).font(.subheadline.weight(.semibold)).lineLimit(2)
-                Spacer()
-                Text("\(record.index)").font(.caption.monospacedDigit()).foregroundStyle(.tertiary)
-            }
+            Text(record.title).font(.subheadline.weight(.semibold)).lineLimit(2)
             if let detail = record.detail {
                 Text(detail).font(.footnote).foregroundStyle(.secondary)
             }
@@ -277,7 +302,6 @@ private struct StepText: View {
 
 /// The step whose screenshot the model is deciding on.
 private struct DecidingRow: View {
-    let index: Int
     let screen: UIImage
 
     var body: some View {
@@ -290,11 +314,7 @@ private struct DecidingRow: View {
                     ProgressView().tint(.white)
                 }
             VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Choosing the next action…").font(.subheadline.weight(.semibold))
-                    Spacer()
-                    Text("\(index)").font(.caption.monospacedDigit()).foregroundStyle(.tertiary)
-                }
+                Text("Choosing the next action…").font(.subheadline.weight(.semibold))
                 Text("The model looks at this screen.").font(.footnote).foregroundStyle(.secondary)
             }
         }
@@ -370,23 +390,30 @@ private struct StepScreen: View {
     }
 }
 
-/// One step, large: the full screenshot with its marks, and what the step did.
+/// One step, large: the full screenshot with its marks, what the step did, and how the run's method spent its time.
 private struct StepDetail: View {
     let step: RunModel.Step
+    @Environment(RunModel.self) private var run
     @Environment(\.dismiss) private var dismiss
+    /// The full screenshot, decoded once off the main thread; the thumbnail stands in until then.
+    @State private var screen: UIImage?
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    StepScreen(image: UIImage(data: step.record.screen.jpeg) ?? step.thumbnail, marks: step.record.marks, scale: 2.5)
+                    StepScreen(image: screen ?? step.thumbnail, marks: step.record.marks, scale: 2.5)
                         .frame(maxWidth: .infinity, maxHeight: 600)
                     StepText(record: step.record)
-                    Text("Decided in \(step.record.decideSeconds, format: .number.precision(.fractionLength(1))) s · acted in \(step.record.actSeconds, format: .number.precision(.fractionLength(1))) s")
+                    Text("\(run.method.title) · decided in \(step.record.decideSeconds, format: .number.precision(.fractionLength(1))) s · acted in \(step.record.actSeconds, format: .number.precision(.fractionLength(1))) s")
                         .font(.footnote.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
                 .padding()
+            }
+            .task {
+                let jpeg = step.record.screen.jpeg
+                screen = await Task.detached(priority: .userInitiated) { UIImage(data: jpeg)?.preparingForDisplay() }.value
             }
             .navigationTitle("Step \(step.id)")
             .navigationBarTitleDisplayMode(.inline)

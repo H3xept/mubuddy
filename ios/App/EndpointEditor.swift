@@ -40,9 +40,13 @@ struct EndpointEditor: View {
                     .accessibilityIdentifier("settings.endpoint.model")
             }
             Section {
-                SecureField(role.needsKey ? "Required" : "Optional", text: $agent.models[role].apiKey)
+                SecureField(agent.models[role].needsKey ? "Required" : "Optional", text: $agent.models[role].apiKey)
                     .keyboardType(.asciiCapable)
                     .accessibilityIdentifier("settings.endpoint.key")
+                if agent.unsavedKeys.contains(role) {
+                    Label("The keychain did not save this key. It works until the app quits.", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                }
                 if !agent.models[role].apiKey.isEmpty {
                     Button("Delete Key", role: .destructive) { agent.models[role].apiKey = "" }
                 }
@@ -53,7 +57,7 @@ struct EndpointEditor: View {
             }
             Section {
                 Button("Test") { Task { await test() } }
-                    .disabled(check == .running)
+                    .disabled(check == .running || Self.parse(url) == nil)
                     .accessibilityIdentifier("settings.endpoint.test")
                 if let check {
                     result(check).accessibilityIdentifier("settings.endpoint.result")

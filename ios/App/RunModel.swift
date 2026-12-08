@@ -5,7 +5,11 @@ import Observation
 import UIKit
 
 /// Hosts one agent run at a time: its state for the Agent tab, Stop, and the answer to a question. The steps and the end
-/// of the last run stay until the next run starts. Each run is logged to `Application Support/Runs/<yyyyMMdd-HHmmss>/`.
+/// of the last run stay until the next run starts. Each run is logged to `Application Support/Runs/<yyyyMMdd-HHmmss-SSS>/`.
+///
+/// On the phone the agent's first action leaves the app. A background task keeps the run going from Run to its end,
+/// for as long as iOS grants it; whether the board's `status` notifications (`bluetooth-central`) keep the app running
+/// past that is not measured (docs/spikes.md). Meanwhile `RunNotifier` brings a question and the end to the user.
 @MainActor @Observable
 final class RunModel {
     enum Phase: Equatable {
@@ -29,10 +33,14 @@ final class RunModel {
 
     /// A question that gets no answer for this long ends the run.
     static let answerLimit = Duration.seconds(5 * 60)
+    /// The run directories kept on the phone, the newest included. Each holds up to 30 screenshots of the phone.
+    static let keptRuns = 20
 
     var goal = ""
     private(set) var phase = Phase.idle
     private(set) var steps: [Step] = []
+    /// The method of the current or last run, which a change in Settings does not touch.
+    private(set) var method = ControlMethod.default
     private(set) var started = Date.now
     private(set) var ended = Date.now
 
@@ -41,17 +49,21 @@ final class RunModel {
     private let board: BoardSession
     private var task: Task<Void, Never>?
     private var pending: (answer: CheckedContinuation<String?, Never>, limit: Task<Void, Never>)?
+    private var background = UIBackgroundTaskIdentifier.invalid
+    private let notifier = RunNotifier()
 
     init(settings: AgentSettings, frames: FrameClient, board: BoardSession) {
         self.settings = settings
         self.frames = frames
         self.board = board
+        notifier.onAnswer = { [weak self] answer in self?.reply(answer) }
     }
 
     /// True from Run until the run's task ends, Stop included.
     var isActive: Bool { task != nil }
 
     func start() {
+        guard task == nil else { return }
         let goal = goal.trimmingCharacters(in: .whitespacesAndNewlines)
         let method = settings.method
         let models = settings.models
@@ -61,15 +73,25 @@ final class RunModel {
         }
         // A run without its log is still a run: the log is for later study, not for the user now.
         let recorder = try? RunRecorder(directory: Self.newRunDirectory(), info: info)
-        let loop = AgentLoop(
-            phone: FramePhone.board(frames: frames, session: board), decider: method.makeDecider(models))
+        let phone = FramePhone.board(frames: frames, session: board)
+        let loop = AgentLoop(phone: phone, decider: method.makeDecider(models))
 
+        self.method = method
         steps = []
         phase = .looking(step: 1)
         started = .now
-        // A phone lock ends the broadcast, and with it the run.
+        // A phone lock ends the broadcast, and with it the run. This keeps the phone awake only while HIDPhone is in
+        // front; once the agent leaves the app, Auto-Lock counts again.
         UIApplication.shared.isIdleTimerDisabled = true
+        holdBackground()
         task = Task {
+            // At the first run iOS asks whether HIDPhone may notify, and the run waits for the answer.
+            await notifier.requestPermission()
+            #if !targetEnvironment(simulator)
+            // The user just pressed Run, so the screen shows this app; leaving it costs no model call. A failure here
+            // shows again at the loop's first step. On the simulator rig the app and the driven phone are two devices.
+            _ = try? await phone.perform(.home)
+            #endif
             let end = await loop.run(
                 goal: goal,
                 ask: { question in await self.ask(question) },
@@ -83,6 +105,7 @@ final class RunModel {
                     }
                 })
             try? recorder?.finish(end)
+            await notifier.ended(end)
             finish(end)
         }
     }
@@ -103,6 +126,9 @@ final class RunModel {
         guard let pending else { return }
         self.pending = nil
         pending.limit.cancel()
+        notifier.clearQuestion()
+        // A reply from a notification can wake the app after its background task ran out.
+        if task != nil { holdBackground() }
         if phase != .stopping { phase = .looking(step: steps.count + 1) }
         pending.answer.resume(returning: answer)
     }
@@ -117,6 +143,7 @@ final class RunModel {
                 reply(nil)
             }
             pending = (answer, limit)
+            notifier.ask(question)
         }
     }
 
@@ -134,6 +161,21 @@ final class RunModel {
         ended = .now
         phase = .ended(end)
         UIApplication.shared.isIdleTimerDisabled = false
+        releaseBackground()
+    }
+
+    /// Asks iOS to keep the app running in the background; it ends the grant after a while, often 30 s.
+    private func holdBackground() {
+        guard background == .invalid else { return }
+        background = UIApplication.shared.beginBackgroundTask(withName: "Agent run") { [weak self] in
+            self?.releaseBackground()
+        }
+    }
+
+    private func releaseBackground() {
+        guard background != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(background)
+        background = .invalid
     }
 
     /// 3 times the 40 pt of a row's thumbnail; the full screenshot is decoded only when the user opens it.
@@ -142,10 +184,24 @@ final class RunModel {
         return image.preparingThumbnail(of: CGSize(width: 120, height: 120 * screen.height / screen.width)) ?? image
     }
 
-    private static func newRunDirectory() -> URL {
+    /// A name for the new run's directory, after the older runs beyond `keptRuns` are deleted. Backups skip `Runs`:
+    /// the screenshots show the user's phone. The names sort by time, and the milliseconds keep two runs in one second
+    /// apart.
+    private static func newRunDirectory() throws -> URL {
+        let files = FileManager.default
+        var runs = URL.applicationSupportDirectory.appending(path: "Runs")
+        try files.createDirectory(at: runs, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try runs.setResourceValues(values)
+        let old = try files.contentsOfDirectory(at: runs, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        for run in old.dropLast(keptRuns - 1) {
+            try files.removeItem(at: run)
+        }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyyMMdd-HHmmss"
-        return URL.applicationSupportDirectory.appending(path: "Runs").appending(path: formatter.string(from: .now))
+        formatter.dateFormat = "yyyyMMdd-HHmmss-SSS"
+        return runs.appending(path: formatter.string(from: .now))
     }
 }
