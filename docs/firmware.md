@@ -13,13 +13,14 @@ module calls only the modules below it.
 | Module | Job | Runs on the host tests |
 | --- | --- | --- |
 | `main.c` | Starts everything. Owns the command worker thread, advertising, the Bluetooth connection callbacks, and the pairing window check. | no |
+| `watchdog.c` | The hardware watchdog: starts it, and feeds it for the command worker. | no |
 | `serial_link.c` | The USB serial transport: feeds received bytes into the command queue, and writes every line to the host. | no |
 | `ble_link.c` | The Bluetooth LE command service: the `cmd`, `reply`, and `status` characteristics. Feeds written bytes into the command queue, sends replies in notification chunks, and notifies the status every second. | no |
 | `cmd.c` | The parser: checks the id, the verb, and the argument ranges against one table, calls the action, and formats the reply. | yes |
 | `cmd_queue.c` | The command queue that both transports share, the busy and line-too-long replies, and the last 8 replies for `result`. | no |
 | `line.c` | Line framing: bytes into lines, the leading id, the busy reply, and the reply chunks. | yes |
 | `reply_ring.c` | The ring of the last 8 replies. | yes |
-| `actions.c` | The gestures: the sequence and timing of reports for a tap, a drag, a flick, a key, and text. | yes |
+| `actions.c` | The gestures: the sequence and timing of reports for a tap, a drag, a flick, a key, and text. Every pause of a gesture feeds the watchdog. | yes |
 | `keys.c` | The tables from ASCII and key names to HID usages (US layout). | yes |
 | `hid.c` | The HID over GATT service: the report map, the report senders, the held-button state, and the safety work. | no |
 | `system.c` | Board state and control for `info`, `unpair`, `bootloader`, and the status value. | no |
@@ -29,14 +30,15 @@ module calls only the modules below it.
 include no Bluetooth or driver header. The host tests in
 `firmware/tests/host/` compile these files on the Mac with fakes for the layer
 below. `actions.c` gets a fake `hid.h` that records every report and can make
-any one report fail.
+any one report fail, and a fake `watchdog_feed()` that records the longest
+time between two feeds.
 
 ## Threads
 
 | Context | Code that runs there | What it may do |
 | --- | --- | --- |
 | UART interrupt | `serial_link.c` receive handler, `cmd_queue_receive()` | Collect bytes, put a `struct cmd_request` into the queue. It cannot write a line: an overflow or a full queue is handed to the system work queue, which writes the `? err` or `<id> err busy` line. |
-| Command worker (`main.c`, priority 5) | `hid_poll()`, `cmd_execute()`, every action, every report sender, the reply functions | Everything that touches HID state. |
+| Command worker (`main.c`, priority 5) | `watchdog_feed()`, `hid_poll()`, `cmd_execute()`, every action, every report sender, the reply functions | Everything that touches HID state. The only thread that feeds the watchdog. |
 | Bluetooth receive thread | `connected`, `disconnected`, `security_changed`, `pairing_accept` in `main.c`; the `cmd` write and `status` read handlers in `ble_link.c` | Set atomic flags in `hid.c`, feed `cmd` bytes into the queue (like the UART interrupt), and write log lines. |
 | System work queue | Advertising restart, the busy and line-too-long replies of both transports, the status notification, the delayed restart of `bootloader` | Short jobs only. |
 
@@ -59,7 +61,7 @@ to USB only.
 ## A press must not stay down
 
 A mouse button that stays down on the phone makes the phone unusable until the
-link drops. These five mechanisms each cover one way a press can stay down.
+link drops. These six mechanisms each cover one way a press can stay down.
 
 | Cause | Mechanism | Where |
 | --- | --- | --- |
@@ -68,6 +70,7 @@ link drops. These five mechanisms each cover one way a press can stay down.
 | The host sends `press` and then stops | A button held for 5 s with no mouse report is released. | `IDLE_RELEASE_MS` in `hid.c` |
 | The phone disconnects during a hold | The board forgets the held state. iOS releases the inputs of a device that disconnects. | `link_dropped` in `hid.c` |
 | The firmware faults | The board restarts (`CONFIG_RESET_ON_FATAL_ERROR`). The link drops, and iOS releases the inputs. | `prj.conf` |
+| The command worker hangs without a fault | The watchdog restarts the board after 8 s without a feed. The link drops, and iOS releases the inputs. | `watchdog.c` |
 
 `hid_poll()` runs before every command and at least every 100 ms. It runs
 before the command, so that a host that sends commands without a pause cannot
@@ -75,6 +78,51 @@ delay the safety work.
 
 A press that fails leaves the recorded button state as it was. The board
 therefore never believes in a press that the phone did not get.
+
+## The watchdog
+
+The nRF52840 hardware watchdog restarts the board when the command worker
+has not fed it for `WATCHDOG_TIMEOUT_MS` (8 s). The worker feeds it on every
+pass of its loop, so at least every 100 ms between commands. One command can
+block the worker for up to 60 s (`longpress`), so `wait_ms()` in `actions.c`
+feeds it too. Every pause of a gesture feeds once, and a pause longer than
+`WATCHDOG_FEED_MS` (1 s) sleeps in parts of 1 s with a feed before each part.
+Every loop in a gesture has a bound (`MAX_REPORTS`, the text length), so a
+gesture cannot feed the watchdog forever.
+
+Outside the pauses, the worker blocks only for a bounded time. A report waits
+at most 1 s for a free buffer (`SEND_RETRY_MS`), and so does each chunk of a
+Bluetooth reply. These waits add up only while the link delivers nothing, and
+the link drops after its 4 s supervision timeout. After the drop, every send
+fails at once. The 8 s timeout is twice the supervision timeout.
+
+The watchdog keeps counting while the CPU sleeps (no `WDT_OPT_PAUSE_IN_SLEEP`).
+A worker that waits forever on a mutex sleeps, and it is a hang too. The
+watchdog pauses only while a debugger halts the CPU.
+
+Once started, the watchdog runs until a power-on reset or a watchdog reset.
+The nRF52840 blocks its configuration registers (`CRV`, `RREN`, `CONFIG`)
+while it runs. A firmware with another timeout therefore runs with the old
+timeout until the next power cycle. A soft reset leaves the watchdog running.
+The `bootloader` command restarts with a soft reset, and after a flash the
+bootloader jumps to the new firmware without a reset. The Adafruit
+bootloader feeds all eight reload registers in its event loop
+(`wait_for_events()` in `lib/sdk11/components/libraries/bootloader_dfu/bootloader.c`,
+since commit `94e23a9` of November 2018). It therefore stays in UF2 mode for
+as long as the drive waits for a file. On the bench, the drive stayed for
+23 s after `bootloader` with the watchdog running, and the next flash worked.
+
+### The hang drill
+
+The Kconfig option `APP_HANG_DRILL` builds a firmware that hangs on purpose.
+After a command that leaves a button pressed, the worker calls
+`k_sleep(K_FOREVER)` and stops feeding the watchdog. Build it into
+`build/drill` with `-DCONFIG_APP_HANG_DRILL=y`, flash it, and run
+`uv run tools/bench/bench.py --watchdog` (see `docs/bench-test.md`). The script
+sends `move` and then `press`, so the worker hangs with the button down. On 0.3.1, the
+USB port went away 7.9 s after the press. The page saw one press and one
+lift, and the iPhone was ready again 10.1 s after the press. Flash the normal
+firmware back after the drill.
 
 ## The host link
 
@@ -141,7 +189,11 @@ and waits for the new firmware to answer `info`.
 
 ## Known gaps
 
-- No watchdog. A worker that hangs without a fault keeps the link up, and no mechanism releases a held button.
 - The board advertises at any time, also when the pairing window is closed.
 - The USB vendor and product IDs are Zephyr's sample values, and the Device Information PnP IDs are Nordic's sample values.
-- A drag fails rarely: 2 of about 50 bench-timed drags on 0.2.0 and 0.3.0. In the 0.3.0 failure, the page saw 2 presses and 1 lift, and the first press landed 6.8 px along the path. The cause is not established. iOS may register the press late, after the first glide step.
+- A drag failed rarely on 0.3.0, and the cause of two of its three bad runs is not established. The bench mode `--drags` measured 98 of 100 drags with one press and one lift on 0.3.0. The press is not late: in 99 runs it landed within 0.3 px of its target. The bad runs had these page events:
+  - Run 1: a press of pointer type `mouse` at (83, 214), the first glide position, then 5 ms later the touch press at the target (79, 209). The touch then moved with its y stuck near 229 px and lifted 246 px from its target. The firmware sent the press and the first glide report 0 ms apart, so both travelled in one connection event (11.25 to 15 ms). Since 0.3.1, `act_drag` waits `PRESS_MS` (30 ms) after the press, so the press travels alone.
+  - Run 5: one touch drew the whole path. At 298 ms a second touch pressed at (241, 347) and lifted 82 ms later. The first touch lifted at its target.
+  - Run 10 (one press and one lift, a wrong lift): at 178 ms the pointer jumped from (173, 311) to (315, 385), then drifted back, and lifted 149 px from its target.
+
+  On 0.3.1, three tries of `--drags 200` gave 96, 92 and 22 drags in a row with one press and one lift, and every press was of type `touch`. Each try ended on a phone event: a touch from the top edge with a link timeout, a turn to landscape and back, and the page leaving the screen. In the second try, the phone was in landscape from drag 8 to 92. Drags 8 to 25 ran before the next calibration, so they lifted 523 px from their portrait targets. The other 192 drags lifted within 8 px of their targets. At the 0.3.0 rate of 2 %, a streak of 210 drags with one press and one lift has a chance of about 1.4 %. In one more try, after the board was unplugged and plugged in again, every drag moved with its y stuck near 231 px, as in run 1 above, and lifted 246 px from its target. The page was 651 px tall instead of 695 px. A restart of the bench cleared it, and the cause is not established.

@@ -10,6 +10,7 @@
 #include "hid.h"
 #include "serial_link.h"
 #include "system.h"
+#include "watchdog.h"
 
 #define WORKER_STACK     3072
 #define WORKER_PRIO      5
@@ -163,11 +164,16 @@ static void worker(void *a, void *b, void *c)
 	for (;;) {
 		bool received = cmd_queue_get(&request, POLL_INTERVAL_MS);
 
+		watchdog_feed();
 		/* Before every command too, so that a busy host cannot starve the safety work. */
 		hid_poll();
 		if (received) {
 			cmd_execute(request.line, reply, sizeof(reply));
 			cmd_queue_reply(&request, reply);
+			if (IS_ENABLED(CONFIG_APP_HANG_DRILL) && hid_buttons()) {
+				LINK_LOG("hang drill: the worker stops with a button held");
+				k_sleep(K_FOREVER);
+			}
 		}
 	}
 }
@@ -182,6 +188,11 @@ int main(void)
 	if (err) {
 		LINK_LOG("serial init failed %d", err);
 		return err;
+	}
+	/* A start failure leaves the board usable, without the restart on a hang. */
+	err = watchdog_start();
+	if (err) {
+		LINK_LOG("watchdog start failed %d", err);
 	}
 	/*
 	 * The worker starts before Bluetooth: if Bluetooth fails, the host can

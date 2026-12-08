@@ -16,4 +16,5 @@ target_sources(app PRIVATE
   src/ble_link.c
   src/status.c
   src/system.c
+  src/watchdog.c
 )

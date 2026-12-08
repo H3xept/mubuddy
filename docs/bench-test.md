@@ -73,6 +73,44 @@ For a full-screen page, use Share > Add to Home Screen, and open the page from t
 
 The script prints a summary and exits with 0 when all checks pass.
 
+### Repeated drags
+
+```sh
+uv run tools/bench/bench.py --drags 200
+```
+
+The script runs the bench drag of the `drag` check 200 times and
+recalibrates before every 25th run. A run passes with one press and one lift.
+The script prints one line per run, and every page event of a failed run. It
+writes every page event of every run to a JSON Lines file in `build/bench/`
+(`--log` selects another file). The summary gives the failed runs and how far
+along the path the press landed in the passing runs.
+
+200 runs take about 14 minutes. Before the run, turn on Portrait Orientation
+Lock in Control Center. A turn to landscape and back moves the page away from
+the calibration, and the next runs press at the wrong place and fail.
+
+### Watchdog checks
+
+```sh
+ZEPHYR_BASE=/opt/nordic/ncs/v3.4.3/zephyr nrfutil sdk-manager toolchain launch --ncs-version v3.4.3 -- \
+  west build -b promicro_nrf52840/nrf52840/uf2 --no-sysbuild -d build/drill firmware -- -DCONFIG_APP_HANG_DRILL=y
+uv run tools/flash.py build/drill/zephyr/zephyr.uf2
+uv run tools/bench/bench.py --watchdog
+make flash
+```
+
+The hang drill build (`CONFIG_APP_HANG_DRILL`) stops the command worker after
+any command that leaves the button held. The script checks two things:
+
+| Check | Pass when |
+| --- | --- |
+| longpress 60 s | `longpress` of 60 s gets its `ok`, and the page sees one press and one lift. |
+| hang restart | After `press`, the board restarts within 9 s, and the page sees the lift. |
+
+The last line flashes the normal firmware again. On the normal firmware, the
+first check passes and the second check fails, because the board does not hang.
+
 ## Manual commands
 
 ```sh

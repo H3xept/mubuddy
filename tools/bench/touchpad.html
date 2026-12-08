@@ -58,7 +58,8 @@ for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'])
       lastMove = ev.timeStamp;
     }
     if (type === 'pointerdown') dot(ev.clientX, ev.clientY, true);
-    post({ e: type.slice(7), x: ev.clientX, y: ev.clientY, kind: ev.pointerType });
+    post({ e: type.slice(7), x: ev.clientX, y: ev.clientY, kind: ev.pointerType, id: ev.pointerId,
+      buttons: ev.buttons });
   });
 }
 
@@ -87,6 +88,8 @@ async function poll() {
       if (cmd.text === 'hide') { text.blur(); text.style.display = 'none'; }
     } catch (e) {
       status.textContent = 'bench unreachable, retrying…';
+      // A restarted bench counts from 1 again: poll from 0 so its first answer counts as new.
+      v = 0;
       lost = true;
       await new Promise((r) => setTimeout(r, 1000));
     }
