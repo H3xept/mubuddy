@@ -6,6 +6,7 @@
 
 #include "hid.h"
 #include "keys.h"
+#include "watchdog.h"
 
 /* Timing from upstream ESP32 iPhone Agent, measured on iPhones and iPads. */
 #define SETTLE_MS     60 /* move -> press: iOS ignores X/Y in a report that changes a button */
@@ -43,6 +44,18 @@ static int ready(void)
 	return hid_ready() ? 0 : -ENOTCONN;
 }
 
+/* Every pause of a gesture: a hold of up to a minute keeps the watchdog fed. */
+static void wait_ms(uint32_t ms)
+{
+	do {
+		uint32_t part = MIN(ms, WATCHDOG_FEED_MS);
+
+		watchdog_feed();
+		k_msleep(part);
+		ms -= part;
+	} while (ms);
+}
+
 int act_press(void)
 {
 	TRY(ready());
@@ -59,7 +72,7 @@ int act_click(void)
 {
 	TRY(ready());
 	TRY(hid_mouse_buttons(HID_BUTTON_LEFT));
-	k_msleep(CLICK_HOLD_MS);
+	wait_ms(CLICK_HOLD_MS);
 	return hid_mouse_buttons(0);
 }
 
@@ -78,11 +91,11 @@ int act_key(const char *combo)
 	TRY(ready());
 	if (consumer) {
 		TRY(hid_consumer(consumer));
-		k_msleep(COMBO_HOLD_MS);
+		wait_ms(COMBO_HOLD_MS);
 		return hid_consumer(0);
 	}
 	TRY(hid_keyboard(modifiers, usage));
-	k_msleep(COMBO_HOLD_MS);
+	wait_ms(COMBO_HOLD_MS);
 	return hid_keyboard(0, 0);
 }
 
@@ -97,9 +110,9 @@ int act_type(const char *text, size_t *typed)
 			return -EINVAL;
 		}
 		TRY(hid_keyboard(modifiers, usage));
-		k_msleep(KEY_MS);
+		wait_ms(KEY_MS);
 		TRY(hid_keyboard(0, 0));
-		k_msleep(KEY_MS);
+		wait_ms(KEY_MS);
 		(*typed)++;
 	}
 	return 0;
@@ -117,7 +130,7 @@ int act_move_by(int dx, int dy)
 		TRY(hid_mouse_move((int8_t)sx, (int8_t)sy));
 		dx -= sx;
 		dy -= sy;
-		k_msleep(STEP_MS);
+		wait_ms(STEP_MS);
 	}
 	return 0;
 }
@@ -142,7 +155,7 @@ static int glide_reports(uint16_t x, uint16_t y, int n, uint32_t step_ms)
 
 	for (int i = 1; i <= n; i++) {
 		TRY(jump(x0 + dx * i / n, y0 + dy * i / n));
-		k_msleep(step_ms);
+		wait_ms(step_ms);
 	}
 	return 0;
 }
@@ -162,7 +175,7 @@ static int rest_still(void)
 
 	for (int i = 0; i < STILL_REPORTS; i++) {
 		TRY(jump(cur_x, (i % 2 == 0) ? off : base));
-		k_msleep(STILL_MS);
+		wait_ms(STILL_MS);
 	}
 	return 0;
 }
@@ -170,7 +183,7 @@ static int rest_still(void)
 static int point(uint16_t x, uint16_t y)
 {
 	TRY(jump(x, y));
-	k_msleep(SETTLE_MS);
+	wait_ms(SETTLE_MS);
 	return 0;
 }
 
@@ -193,7 +206,7 @@ int act_tap(uint16_t x, uint16_t y)
 	TRY(ready());
 	TRY(point(x, y));
 	TRY(hid_mouse_buttons(HID_BUTTON_LEFT));
-	k_msleep(CLICK_HOLD_MS);
+	wait_ms(CLICK_HOLD_MS);
 	return hid_mouse_buttons(0);
 }
 
@@ -202,7 +215,7 @@ int act_longpress(uint16_t x, uint16_t y, uint32_t ms)
 	TRY(ready());
 	TRY(point(x, y));
 	TRY(hid_mouse_buttons(HID_BUTTON_LEFT));
-	k_msleep(ms);
+	wait_ms(ms);
 	return hid_mouse_buttons(0);
 }
 

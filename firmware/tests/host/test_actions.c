@@ -11,6 +11,7 @@
 #include "actions.h"
 #include "hid.h"
 #include "test.h"
+#include "watchdog.h"
 
 enum kind {
 	MOVE,
@@ -37,6 +38,9 @@ static uint8_t phone_buttons;
 static int fail_at;
 static int attempts;
 static int64_t now_ms;
+/* The fake clock at the last watchdog feed, and the longest time between two feeds. */
+static int64_t fed_at_ms;
+static int64_t longest_unfed_ms;
 
 static void reset(void)
 {
@@ -47,12 +51,21 @@ static void reset(void)
 	fail_at = 0;
 	attempts = 0;
 	now_ms = 0;
+	/* The worker feeds the watchdog right before it runs a command. */
+	fed_at_ms = 0;
+	longest_unfed_ms = 0;
 }
 
 int32_t k_msleep(int32_t ms)
 {
 	now_ms += ms;
 	return 0;
+}
+
+void watchdog_feed(void)
+{
+	longest_unfed_ms = MAX(longest_unfed_ms, now_ms - fed_at_ms);
+	fed_at_ms = now_ms;
 }
 
 static int send(enum kind kind, int a, int b)
@@ -336,6 +349,30 @@ static void no_failure_leaves_the_button_down(void)
 	}
 }
 
+static int run_longest_longpress(void)
+{
+	return act_longpress(1000, 2000, ACT_LONGPRESS_MAX_MS);
+}
+
+static int run_longest_drag(void)
+{
+	return act_drag(1000, 1000, 30000, 30000, ACT_DRAG_MAX_MS);
+}
+
+/* A gesture longer than the watchdog timeout must not restart the board in its middle. */
+static void long_gestures_keep_the_watchdog_fed(void)
+{
+	static int (*const gestures[])(void) = {run_longest_longpress, run_longest_drag};
+
+	for (size_t g = 0; g < sizeof(gestures) / sizeof(gestures[0]); g++) {
+		reset();
+		CHECK_INT(gestures[g](), 0);
+		/* The gesture outlasts the timeout, so only feeds inside it keep the board up. */
+		CHECK(now_ms > WATCHDOG_TIMEOUT_MS);
+		CHECK(MAX(longest_unfed_ms, now_ms - fed_at_ms) < WATCHDOG_TIMEOUT_MS);
+	}
+}
+
 int main(void)
 {
 	keys_are_pressed_and_released();
@@ -347,6 +384,7 @@ int main(void)
 	a_drag_takes_the_time_it_was_given();
 	a_move_by_stays_on_the_screen();
 	no_failure_leaves_the_button_down();
+	long_gestures_keep_the_watchdog_fed();
 	return test_result("test_actions");
 }
 

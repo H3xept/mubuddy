@@ -10,6 +10,8 @@ script in Safari; the page reports every touch back. The script compares
 where the board aimed with where the touch landed.
 
     uv run tools/bench/bench.py              # full test
+    uv run tools/bench/bench.py --drags 200  # repeat the drag, log the page events of each run
+    uv run tools/bench/bench.py --watchdog   # 60 s longpress; on the hang drill build, the restart
     uv run tools/bench/bench.py --repl       # type board commands by hand
 """
 
@@ -17,7 +19,6 @@ from __future__ import annotations
 
 import argparse
 import glob
-import json
 import queue
 import socket
 import sys
@@ -32,6 +33,9 @@ import serial
 
 ABS_MAX = 32767
 PAGE = Path(__file__).with_name("touchpad.html").read_bytes()
+LOG_DIR = Path(__file__).resolve().parents[2] / "build" / "bench"
+# WATCHDOG_TIMEOUT_MS in firmware/src/watchdog.h.
+WATCHDOG_S = 8.0
 
 
 # --- board -----------------------------------------------------------------
@@ -45,6 +49,7 @@ class Board:
     """Line protocol over USB serial: send '<id> verb args', read '<id> ok|err ...'."""
 
     def __init__(self, port: str):
+        self.port = port
         self.ser = serial.Serial(port, 115200, timeout=0.2)
         self.next_id = 1
         self.buf = b""
@@ -83,6 +88,22 @@ class Board:
 
     def info(self) -> dict[str, str]:
         return dict(kv.split("=", 1) for kv in self.send("info").split())
+
+    def reconnect(self, timeout: float) -> None:
+        """Reopens the port after the board restarted. The port name stays the same."""
+        self.ser.close()
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if Path(self.port).exists():
+                try:
+                    self.ser = serial.Serial(self.port, 115200, timeout=0.2)
+                    self.buf = b""
+                    self.send("ping", timeout=1)
+                    return
+                except (serial.SerialException, BoardError):
+                    self.ser.close()  # The firmware does not read the port yet.
+            time.sleep(0.5)
+        raise BoardError(f"no answer on {self.port} within {timeout:.0f} s of the restart")
 
 
 def find_port() -> str:
@@ -251,9 +272,47 @@ def wait_until(what: str, check, poll: float = 1.0) -> None:
         time.sleep(poll)
 
 
-def run_test(board: Board, page: Page, url: str, tolerance: float) -> int:
-    res = Results()
+DRAG_START, DRAG_END, DRAG_MS = h(0.2, 0.4), h(0.8, 0.7), 400
+# Safari can resize its toolbars, which moves the page origin: the drag runs recalibrate this often.
+RECALIBRATE_EVERY = 25
 
+
+def drag_once(board: Board, page: Page, fit: Fit) -> dict:
+    """Runs the bench drag. Returns its page events in page order, and where the press and the lift landed."""
+    page.clear()
+    board.send(f"drag {DRAG_START[0]} {DRAG_START[1]} {DRAG_END[0]} {DRAG_END[1]} {DRAG_MS}")
+    events = sorted(page.collect(1.0), key=lambda e: e["seq"])
+    downs, ups, cancels = downs_ups(events)
+    run = {"downs": len(downs), "ups": len(ups), "cancels": len(cancels),
+           "moves": sum(e["e"] == "move" for e in events), "events": events}
+    (sx, sy), (ex, ey) = fit.page(*DRAG_START), fit.page(*DRAG_END)
+    if downs:
+        run["press_px"] = dist(downs[0], sx, sy)
+        # The press's distance from the start, measured along the path: a late press lands a glide step on.
+        run["press_along_px"] = (((downs[0]["x"] - sx) * (ex - sx) + (downs[0]["y"] - sy) * (ey - sy))
+                                 / ((ex - sx) ** 2 + (ey - sy) ** 2) ** 0.5)
+    if ups:
+        run["lift_px"] = dist(ups[-1], ex, ey)
+    return run
+
+
+def describe_drag(run: dict) -> str:
+    text = f"{run['downs']} down, {run['ups']} up, {run['cancels']} cancel, {run['moves']} moves"
+    if "press_px" in run:
+        text += f", press {run['press_px']:.1f} px from target ({run['press_along_px']:.1f} px along the path)"
+    if "lift_px" in run:
+        text += f", lift {run['lift_px']:.1f} px from target"
+    return text
+
+
+def print_events(events: list[dict]) -> None:
+    t0 = events[0]["t"] if events else 0
+    for e in events:
+        print(f"        {e['e']:<6} pointer {e.get('id')}  {e['t'] - t0:6.0f} ms  ({e['x']:.1f}, {e['y']:.1f})")
+
+
+def prepare(board: Board, page: Page, url: str, res: Results) -> tuple[dict, dict]:
+    """Checks 1 to 3: the board answers, the phone is paired, the page is loaded. Returns `info` and the page's hello."""
     print("\n1. Board")
     info = board.info()
     print(f"  {info}")
@@ -275,6 +334,12 @@ def run_test(board: Board, page: Page, url: str, tolerance: float) -> int:
     hello = page.hello
     print(f"  screen {hello['sw']}x{hello['sh']} pt, page {hello['vw']}x{hello['vh']} px, "
           f"standalone={hello['standalone']}")
+    return info, hello
+
+
+def run_test(board: Board, page: Page, url: str, tolerance: float) -> int:
+    res = Results()
+    info, hello = prepare(board, page, url, res)
 
     if info["ptr"] != "abs":
         return run_relative(board, page, res)
@@ -330,23 +395,9 @@ def run_test(board: Board, page: Page, url: str, tolerance: float) -> int:
     if cal is None:
         res.add("drag", False, "recalibration tap missed the page")
     else:
-        fit, _ = cal
-        page.clear()
-        start, end = h(0.2, 0.4), h(0.8, 0.7)
-        board.send(f"drag {start[0]} {start[1]} {end[0]} {end[1]} 400")
-        events = page.collect(1.0)
-        downs, ups, cancels = downs_ups(events)
-        moves = [e for e in events if e["e"] == "move"]
-        if downs and ups:
-            (sx, sy), (ex, ey) = fit.page(*start), fit.page(*end)
-            down_err = dist(downs[0], sx, sy)
-            lift_err = dist(ups[-1], ex, ey)
-            res.add("drag", len(downs) == 1 and len(ups) == 1 and len(moves) >= 5
-                    and down_err <= tolerance and lift_err <= tolerance,
-                    f"{len(downs)} down, {len(ups)} up, {len(moves)} moves, "
-                    f"press {down_err:.1f} px and lift {lift_err:.1f} px from target, {len(cancels)} cancel")
-        else:
-            res.add("drag", False, f"{len(downs)} down, {len(ups)} up")
+        run = drag_once(board, page, cal[0])
+        res.add("drag", run["downs"] == 1 and run["ups"] == 1 and run["moves"] >= 5
+                and run["press_px"] <= tolerance and run["lift_px"] <= tolerance, describe_drag(run))
 
     print("\n8. Stuck button safety: press, then nothing for 6 s")
     page.show("idle release")
@@ -400,6 +451,89 @@ def run_relative(board: Board, page: Page, res: Results) -> int:
     return res.report()
 
 
+def run_drags(board: Board, page: Page, url: str, count: int, log_path: Path | None) -> int:
+    """Repeats the bench drag. Each run passes with one press and one lift. Logs every run's page events."""
+    res = Results()
+    info, _ = prepare(board, page, url, res)
+    if info["ptr"] != "abs":
+        sys.exit("The drag runs need the absolute pointer build.")
+    log_path = log_path or LOG_DIR / f"drags-{info['fw']}-{time.strftime('%Y%m%d-%H%M%S')}.jsonl"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    print(f"\n4. Drags: {count} runs, every run's page events in {log_path}")
+    failed, along = [], []
+    with log_path.open("w") as log:
+        for i in range(1, count + 1):
+            if i % RECALIBRATE_EVERY == 1:
+                page.show(f"drag {i} of {count}: calibrating")
+                cal = calibrate(board, page)
+                if cal is None:
+                    res.add("drags", False, f"a calibration tap before run {i} missed the page")
+                    return res.report()
+                fit, _ = cal
+            page.show(f"drag {i} of {count}")
+            run = drag_once(board, page, fit)
+            log.write(json.dumps({"run": i, "fw": info["fw"], **run}) + "\n")
+            ok = run["downs"] == 1 and run["ups"] == 1
+            print(f"  {'ok  ' if ok else 'FAIL'} {i:>4}: {describe_drag(run)}")
+            if ok:
+                along.append(run["press_along_px"])
+            else:
+                failed.append(i)
+                print_events(run["events"])
+    page.show("done")
+    along.sort()
+    res.add("drags", not failed,
+            f"{count - len(failed)}/{count} with one press and one lift; failed runs {failed or 'none'}; "
+            f"press along the path in passing runs: median {along[len(along) // 2] if along else 0:.1f} px, "
+            f"max {max(along, default=0):.1f} px")
+    return res.report()
+
+
+def run_watchdog(board: Board, page: Page, url: str) -> int:
+    """A 60 s longpress to its reply; then, on the hang drill build, the restart by the watchdog."""
+    res = Results()
+    info, _ = prepare(board, page, url, res)
+    if info["ptr"] != "abs":
+        sys.exit("The watchdog checks need the absolute pointer build.")
+    cx, cy = h(0.5, 0.5)
+
+    print("\n4. Longpress of 60 s: the watchdog must not restart the board in its middle")
+    page.show("longpress 60 s")
+    page.clear()
+    t0 = time.monotonic()
+    board.send(f"longpress {cx} {cy} 60000", timeout=65)
+    took = time.monotonic() - t0
+    downs, ups, _ = downs_ups(page.collect(1.0))
+    held = f", held {(ups[0]['t'] - downs[0]['t']) / 1000:.1f} s on the page" if downs and ups else ""
+    res.add("longpress 60 s", len(downs) == 1 and len(ups) == 1,
+            f"ok after {took:.1f} s, {len(downs)} down, {len(ups)} up{held}")
+
+    print("\n5. Hang drill: press, then the worker stops (CONFIG_APP_HANG_DRILL build)")
+    page.show("hang drill")
+    page.clear()
+    board.send(f"move {cx} {cy}")
+    board.send("press")
+    pressed = time.monotonic()
+    while Path(board.port).exists() and time.monotonic() - pressed < WATCHDOG_S + 5:
+        time.sleep(0.05)
+    gone = time.monotonic() - pressed
+    if Path(board.port).exists():
+        res.add("hang restart", False, f"the board still runs {gone:.0f} s after the press: "
+                "flash the hang drill build for this check")
+        return res.report()
+    board.reconnect(timeout=30)
+    up_ms = board.info()["up"]
+    wait_until("the iPhone reconnected", lambda: board.info()["ready"] == "1", poll=0.5)
+    ready = time.monotonic() - pressed
+    downs, ups, cancels = downs_ups(page.collect(0.5))
+    res.add("hang restart", gone <= WATCHDOG_S + 1 and len(downs) == 1 and bool(ups or cancels),
+            f"the port went away {gone:.1f} s after the press (up={up_ms} ms after the restart); "
+            f"page saw {len(downs)} down, {len(ups)} up, {len(cancels)} cancel; "
+            f"the iPhone was ready again {ready:.1f} s after the press")
+    page.show("done")
+    return res.report()
+
+
 def repl(board: Board) -> None:
     print("Board commands (tap X Y, drag X1 Y1 X2 Y2 [MS], home, type TEXT, key COMBO, info...). Ctrl-D to quit.")
     while True:
@@ -422,7 +556,12 @@ def main() -> int:
     ap.add_argument("--port", help="serial port (default: the only /dev/cu.usbmodem*)")
     ap.add_argument("--http", type=int, default=8765, help="page server port")
     ap.add_argument("--tolerance", type=float, default=8.0, help="max tap error in page px")
-    ap.add_argument("--repl", action="store_true", help="send board commands by hand")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--repl", action="store_true", help="send board commands by hand")
+    mode.add_argument("--drags", type=int, metavar="N", help="repeat the bench drag N times")
+    mode.add_argument("--watchdog", action="store_true",
+                      help="a 60 s longpress, then the hang drill (needs the CONFIG_APP_HANG_DRILL build)")
+    ap.add_argument("--log", type=Path, help=f"the drag runs' event log (default: a new file in {LOG_DIR})")
     args = ap.parse_args()
 
     board = Board(args.port or find_port())
@@ -437,6 +576,10 @@ def main() -> int:
     url = f"http://{lan_ip()}:{args.http}/"
     print(f"Page server at {url}")
     try:
+        if args.drags:
+            return run_drags(board, page, url, args.drags, args.log)
+        if args.watchdog:
+            return run_watchdog(board, page, url)
         return run_test(board, page, url, args.tolerance)
     except BoardError as e:
         print(f"\nBoard error: {e}")

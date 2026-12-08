@@ -100,6 +100,8 @@ def enter_bootloader(port_arg: str | None) -> Path:
 
 def check_layout(drive: Path) -> None:
     info = (drive / "INFO_UF2.TXT").read_text(errors="replace")
+    # The first line names the bootloader version, which decides whether it feeds the watchdog.
+    print(f"{drive}: {info.splitlines()[0] if info else 'empty INFO_UF2.TXT'}")
     if not SOFTDEVICE.search(info):
         raise FlashError(
             f"{drive}/INFO_UF2.TXT does not name SoftDevice S140 6.1.1. "

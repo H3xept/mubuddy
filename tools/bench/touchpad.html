@@ -58,7 +58,8 @@ for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'])
       lastMove = ev.timeStamp;
     }
     if (type === 'pointerdown') dot(ev.clientX, ev.clientY, true);
-    post({ e: type.slice(7), x: ev.clientX, y: ev.clientY, kind: ev.pointerType });
+    post({ e: type.slice(7), x: ev.clientX, y: ev.clientY, kind: ev.pointerType, id: ev.pointerId,
+      buttons: ev.buttons });
   });
 }
 

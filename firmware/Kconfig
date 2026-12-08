@@ -7,6 +7,15 @@ config APP_POINTER_RELATIVE
 	  absolute one (buttons, X and Y from 0 to 32767, wheel). iOS caches the report
 	  map per bond: after switching, forget the board on the iPhone and pair again.
 
+config APP_HANG_DRILL
+	bool "Test build: the command worker hangs while a button is held"
+	help
+	  The drill for the watchdog. After a command that leaves the mouse
+	  button held, such as press, the worker sends the reply and then
+	  sleeps forever without feeding the watchdog. The watchdog must restart
+	  the board, and iOS must release the button. Never flash this build for
+	  use.
+
 endmenu
 
 source "Kconfig.zephyr"
