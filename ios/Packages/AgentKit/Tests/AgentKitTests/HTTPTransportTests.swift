@@ -15,8 +15,9 @@ struct HTTPTransportTests {
         #expect(await transport.requests.count == 2)
     }
 
-    @Test func retriesALostConnection() async throws {
-        let transport = FakeTransport([.failure(URLError(.networkConnectionLost)), .http(200, "body")])
+    @Test(arguments: [URLError.Code.networkConnectionLost, .timedOut])
+    func retriesALostConnectionAndATimeout(code: URLError.Code) async throws {
+        let transport = FakeTransport([.failure(URLError(code)), .http(200, "body")])
         _ = try await transport.send(request, retryDelays: noDelay)
         #expect(await transport.requests.count == 2)
     }
@@ -31,7 +32,6 @@ struct HTTPTransportTests {
 
     @Test(arguments: [
         FakeTransport.Reply.http(500, "broken"), .http(401, "bad key"), .failure(URLError(.notConnectedToInternet)),
-        .failure(URLError(.timedOut)),
     ])
     func doesNotRetryOtherFailures(reply: FakeTransport.Reply) async {
         let transport = FakeTransport([reply, .http(200, "body")])
@@ -53,7 +53,7 @@ struct HTTPTransportTests {
 
     /// URLSession's timeout limits only the time between bytes; a request that never ends must still end.
     @Test func aRequestEndsAtItsTimeoutInTotal() async {
-        let transport = FakeTransport([.stall, .http(200, "body")])
+        let transport = FakeTransport([.stall])
         var request = request
         request.timeoutInterval = 0.1
         let start = ContinuousClock.now
@@ -61,6 +61,21 @@ struct HTTPTransportTests {
             try await transport.send(request, retryDelays: noDelay)
         }
         #expect(start.duration(to: .now) < .seconds(5))
-        #expect(await transport.requests.count == 1)
+        #expect(await transport.requests.count == 3)
+    }
+
+    @Test func mapsURLSessionsTimeout() async {
+        let transport = FakeTransport([.failure(URLError(.timedOut))])
+        await #expect(throws: ModelClientError.timeout) {
+            try await transport.send(request, retryDelays: noDelay)
+        }
+    }
+
+    @Test func sendsAStalledRequestAgain() async throws {
+        let transport = FakeTransport([.stall, .http(200, "body")])
+        var request = request
+        request.timeoutInterval = 0.1
+        let data = try await transport.send(request, retryDelays: noDelay)
+        #expect(String(decoding: data, as: UTF8.self) == "body")
     }
 }

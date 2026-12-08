@@ -99,10 +99,13 @@ target, the `visible` score, the box), and the history shows the target, not the
   replies `{"question": ...}`, which becomes `ask_user`. A reply that does not parse (`ActionParser.firstJSONObject`)
   is a skip with `plan error: ...`.
 - A step: one Jev request with the user's goal, the subgoal and its `done_when`. It asks `reached` (is the user's goal
-  done), `done` (is the subgoal done), `operation` (a Choice: tap, type the text, open the app, scroll down, scroll up,
-  home, wait, no way from here; the scrolls are `swipe up` and `swipe down`), and `JevLocator`'s Box and `visible` for the element to tap. `reached` at 0.7 ends the
-  run with `done`. `done` at 0.7 moves to the next subgoal in the same `decide` call. A tap is the box centre with its
-  `Grounding`; a subgoal with an `app` opens it on its first step whatever Jev chose. The reason names the subgoal.
+  done), `done` (is the subgoal done), `operation` (a Choice: tap, type the text, scroll down, scroll up, home, wait,
+  no way from here; the scrolls are `swipe up` and `swipe down`), and `JevLocator`'s Box and `visible` for the
+  element to tap. `done` at 0.7 moves to the next subgoal in the same `decide` call, and on the last subgoal it ends
+  the run with `done` when `reached` is at 0.7 too. `reached` counts only there: Jev saw "add a reminder called Buy
+  bread" done on a list that held "Buy milk". A tap is the box centre with its `Grounding`. A subgoal with an `app`
+  ignores Jev's choice: it opens the app on its first step, then waits 1 s a step until `done`. The reason names the
+  subgoal.
 - A stall: `no way`, a tap target below `visible` 0.7, 4 actions on one subgoal, or the last subgoal done while the
   goal is not. The chat model then writes a new plan from the current screenshot, with the history and the reason in
   its prompt. When the last of 2 new plans stalls too, the decider returns `give_up` with the stall as the reason.

@@ -50,7 +50,8 @@ public enum ActionPlanner {
         case .home:
             return [.command("home")]
         case let .openApp(name):
-            return [.command("key cmd+space"), .pause(milliseconds: 600)]
+            // Home comes first: on the simulator `cmd+space` opens Spotlight only from the home screen.
+            return [.command("home"), .pause(milliseconds: 1000), .command("key cmd+space"), .pause(milliseconds: 600)]
                 + typingSteps(for: name)
                 + [.pause(milliseconds: 400), .command("key return")]
         case let .wait(ms):

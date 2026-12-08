@@ -44,8 +44,8 @@ extension HTTPTransport {
     ///
     /// Each attempt has `request.timeoutInterval` in total, and past it fails with `.timeout`. URLSession's own
     /// timeout limits only the time between two bytes: a server that kept streaming held one request for 227 s.
-    /// A transient failure (a lost connection, HTTP 429, 502, 503 or 529) is sent again after each of `retryDelays`,
-    /// so at most twice by default. A cancelled task gets no retry: its sleep throws.
+    /// A transient failure (a timeout, a lost connection, HTTP 429, 502, 503 or 529) is sent again after each of
+    /// `retryDelays`, so at most twice by default. A cancelled task gets no retry: its sleep throws.
     /// Throws `ModelClientError`, or `CancellationError` when the task or the request is cancelled.
     func send(_ request: URLRequest, retryDelays: [Duration] = [.seconds(1), .seconds(2)]) async throws -> Data {
         var delays = retryDelays[...]
@@ -64,7 +64,7 @@ extension HTTPTransport {
             group.addTask { try await receive(request) }
             group.addTask {
                 try await Task.sleep(for: .seconds(request.timeoutInterval))
-                throw Failure(.timeout)
+                throw Failure(.timeout, transient: true)
             }
             defer { group.cancelAll() }
             return try await group.next()!
@@ -78,7 +78,7 @@ extension HTTPTransport {
             (data, response) = try await self.data(for: request)
         } catch let error as URLError {
             switch error.code {
-            case .timedOut: throw Failure(.timeout)
+            case .timedOut: throw Failure(.timeout, transient: true)
             case .cancelled: throw CancellationError()
             case .networkConnectionLost: throw Failure(.network(error.localizedDescription), transient: true)
             default: throw Failure(.network(error.localizedDescription))

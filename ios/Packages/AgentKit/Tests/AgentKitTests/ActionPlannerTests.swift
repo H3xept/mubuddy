@@ -84,6 +84,8 @@ struct ActionPlannerTests {
 
     @Test func expandsOpenApp() {
         #expect(ActionPlanner.steps(for: .openApp(name: "App Store")) == [
+            .command("home"),
+            .pause(milliseconds: 1000),
             .command("key cmd+space"),
             .pause(milliseconds: 600),
             .command("type App Store"),
@@ -94,6 +96,8 @@ struct ActionPlannerTests {
 
     @Test func opensNonASCIIAppNameThroughTheClipboard() {
         #expect(ActionPlanner.steps(for: .openApp(name: "微信")) == [
+            .command("home"),
+            .pause(milliseconds: 1000),
             .command("key cmd+space"),
             .pause(milliseconds: 600),
             .paste("微信"),

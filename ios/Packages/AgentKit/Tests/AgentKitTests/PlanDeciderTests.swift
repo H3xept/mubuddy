@@ -75,6 +75,13 @@ struct PlanDeciderTests {
         #expect(goals == [input.goal, input.goal])
     }
 
+    /// Jev sees a goal done on a screen that only looks like it, so its answer does not end a plan early.
+    @Test func theGoalSeenDoneBeforeTheLastSubgoalDoesNotEndTheRun() async throws {
+        let (decider, _, _) = decider(plans: [Self.twoSubgoals], answers: [jevBody(done: 0.1, reached: 0.9)])
+        let decision = try await decider.decide(input)
+        #expect(decision == .act(AgentDecision(action: scrollDown, reason: #"subgoal 1 of 2, "Open the General page""#)))
+    }
+
     @Test func aPlanThatEndsShortOfTheGoalIsAStall() async throws {
         let (decider, chat, _) = decider(plans: [Self.twoSubgoals], answers: [jevBody(done: 0.9)])
         let decision = try await decider.decide(input)
@@ -135,14 +142,19 @@ struct PlanDeciderTests {
                 + "Jev sees no way to do it from this screen"))))
     }
 
-    @Test func aSubgoalWithAnAppOpensItFirstWhateverJevChose() async throws {
+    /// Jev's choice, here `noWay`, does not count for a subgoal with an app.
+    @Test func aSubgoalWithAnAppOpensItThenWaitsWhateverJevChose() async throws {
         let plan = #"{"subgoals": [{"goal": "Open the Clock app", "done_when": "The Clock app is open", "app": "Clock"}]}"#
         let (decider, chat, _) = decider(plans: [plan], answers: [jevBody(done: 0.1, operation: .noWay)])
+        let reason = #"subgoal 1 of 1, "Open the Clock app""#
 
-        let first = try await decider.decide(input)
+        var actions: [StepDecision] = []
+        for _ in 0..<PlanDecider.maxStepsPerSubgoal { actions.append(try await decider.decide(input)) }
+        #expect(await chat.requests.count == 1)
         _ = try await decider.decide(input)
 
-        #expect(first == .act(AgentDecision(action: .openApp(name: "Clock"), reason: #"subgoal 1 of 1, "Open the Clock app""#)))
+        let wait = StepDecision.act(AgentDecision(action: .wait(ms: 1000), reason: reason))
+        #expect(actions == [.act(AgentDecision(action: .openApp(name: "Clock"), reason: reason)), wait, wait, wait])
         #expect(await chat.requests.count == 2)
     }
 
@@ -163,7 +175,6 @@ struct PlanDeciderTests {
                 as? [String: Any]
         }
         #expect(options.map { $0?[PlanOperation.type("").option] != nil } == [true, false])
-        #expect(options.map { $0?[PlanOperation.openApp("").option] != nil } == [false, false])
     }
 
     @Test func aReplyThatIsNoPlanIsASkip() async throws {

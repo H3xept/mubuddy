@@ -88,12 +88,6 @@ struct ModelClientTests {
         }
     }
 
-    @Test func mapsTimeout() async {
-        await #expect(throws: ModelClientError.timeout) {
-            try await client(FakeTransport(error: URLError(.timedOut))).complete(prompt: prompt, jpeg: jpeg)
-        }
-    }
-
     @Test func mapsNetworkFailure() async {
         let error = await #expect(throws: ModelClientError.self) {
             try await client(FakeTransport(error: URLError(.notConnectedToInternet))).complete(prompt: prompt, jpeg: jpeg)

@@ -6,8 +6,9 @@ import Foundation
 /// writes the plan from the first screenshot: the subgoals in order, each with a check that tells when it is done
 /// (`done_when`), the text it types and the app it opens. Each step is then one Jev request on the screenshot: is the
 /// user's goal done, is the subgoal done, which operation comes next, and, as `JevLocator` asks it, where the element
-/// to tap is. A done subgoal hands over to the next one in the same step. The run is done when Jev sees the user's
-/// goal done, not when the plan runs out: a plan can stop short of the goal.
+/// to tap is. A done subgoal hands over to the next one in the same step. The run is done when the last subgoal is
+/// done and Jev sees the user's goal done too. Jev's answer about the goal counts only there: for the goal "add a
+/// reminder called Buy bread" it saw the goal done on a list that held "Buy milk".
 ///
 /// A plan stalls when Jev finds no way on, when the element to tap is not visible, after `maxStepsPerSubgoal`
 /// actions on one subgoal, or when its last subgoal is done and the goal is not. Then the chat model writes a new plan
@@ -108,7 +109,6 @@ public actor PlanDecider: Decider {
             let operations = PlanOperation.offered(for: subgoal, typed: typed)
             var state = ["goal": input.goal, "check": subgoal.doneWhen]
             state["text"] = subgoal.text
-            state["app"] = subgoal.app
             let answers = try await locator.ask(
                 subgoal.goal, in: input.screen, with: PlanOperation.questions(operations), state: state)
             guard let reached = answers.noul("reached"), let done = answers.noul("done"),
@@ -116,12 +116,12 @@ public actor PlanDecider: Decider {
                 let chosen = operations.first(where: { $0.option == choice.option })
             else { throw ModelClientError.malformedResponse("no answer to the reached, done or operation question") }
 
-            if reached >= Self.minDone {
-                return .decided(.act(AgentDecision(
-                    action: .done(summary: "The screen shows it done: \(input.goal)"), reason: label)))
-            }
             if done >= Self.minDone {
-                guard index + 1 < plan.count else { return .stalled("the plan is done, and the goal is not") }
+                guard index + 1 < plan.count else {
+                    guard reached >= Self.minDone else { return .stalled("the plan is done, and the goal is not") }
+                    return .decided(.act(AgentDecision(
+                        action: .done(summary: "The screen shows it done: \(input.goal)"), reason: label)))
+                }
                 index += 1
                 steps = 0
                 typed = false
@@ -129,13 +129,18 @@ public actor PlanDecider: Decider {
             }
             guard steps < Self.maxStepsPerSubgoal else { return .stalled("\(steps) actions did not get it done") }
 
-            // A subgoal with an app opens it first, whatever Jev chose: opening by name works from any screen, and
-            // Jev, which judges by what it sees, answered "nothing leads there" about half the time when the app's
-            // icon was not on the screen.
-            let operation = subgoal.app.map { steps == 0 ? .openApp($0) : chosen } ?? chosen
+            // A subgoal with an app is the decider's own, whatever Jev chose: it opens the app by name, which works
+            // from any screen, then waits for `done_when`. Jev judges by what it sees: it answered "nothing leads
+            // there" about half the time when the app's icon was not on the screen, and "go to the home screen" to
+            // the blank screen of an app that was still starting, which closed the app.
+            if let app = subgoal.app {
+                steps += 1
+                let action: AgentAction = steps == 1 ? .openApp(name: app) : .wait(ms: 1000)
+                return .decided(.act(AgentDecision(action: action, reason: label)))
+            }
             var grounding: Grounding?
             let action: AgentAction
-            switch operation {
+            switch chosen {
             case .tap:
                 switch try locator.location(of: subgoal.goal, in: answers) {
                 case .notVisible: return .stalled("the element to tap is not on the screen")
@@ -146,7 +151,6 @@ public actor PlanDecider: Decider {
             case let .type(text):
                 action = .type(text: text)
                 typed = true
-            case let .openApp(name): action = .openApp(name: name)
             case .scrollDown: action = .swipe(.up)
             case .scrollUp: action = .swipe(.down)
             case .home: action = .home
@@ -173,21 +177,20 @@ struct Subgoal: Equatable, Sendable {
 
 /// What Jev can do next on a subgoal: the options of the `operation` Choice.
 enum PlanOperation: Equatable {
-    case tap, type(String), openApp(String), scrollDown, scrollUp, home, wait, noWay
+    case tap, type(String), scrollDown, scrollUp, home, wait, noWay
 
     /// The options for `subgoal`, in the order Jev gets them. Jev leans toward the first option of a Choice
     /// (`docs/research/jev-system-one.md`), so `tap` comes first: it is the most common operation, and a wrong tap
     /// costs least, because the `visible` gate of `JevLocator` refuses an element that is not there. The plan's own
-    /// text and app follow, then the moves that change no state, and last `noWay`, which costs a new plan.
+    /// text follows, then the moves that change no state, and last `noWay`, which costs a new plan.
     static func offered(for subgoal: Subgoal, typed: Bool) -> [PlanOperation] {
         var options: [PlanOperation] = [.tap]
         if let text = subgoal.text, !typed { options.append(.type(text)) }
-        if let app = subgoal.app { options.append(.openApp(app)) }
         return options + [.scrollDown, .scrollUp, .home, .wait, .noWay]
     }
 
     /// The `reached`, `done` and `operation` questions. The state holds `goal` (the user's), `task` (the subgoal),
-    /// `check` (its `done_when`), and `text` and `app` when the subgoal has them.
+    /// `check` (its `done_when`), and `text` when the subgoal has one.
     static func questions(_ options: [PlanOperation]) -> [String: JevQuestion] {
         [
             "reached": .noul(instructions: "Is `goal` done in the phone screenshot `screen`?"),
@@ -202,7 +205,6 @@ enum PlanOperation: Equatable {
         switch self {
         case .tap: "tap the element that does `task`"
         case .type: "type `text` into the text field"
-        case .openApp: "open the app `app` by its name, which works from any screen"
         case .scrollDown: "scroll down to show more of the page"
         case .scrollUp: "scroll up to the top of the page"
         case .home: "go to the home screen"

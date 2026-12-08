@@ -218,7 +218,7 @@ Each step, the model returns one JSON object. Coordinates are integers from 0 to
 | `type` | `text` (1 to 500 characters, counted as grapheme clusters) | See "Typing" |
 | `key` | `combo`: one word with no spaces, e.g. `cmd+space` | `key COMBO` |
 | `home` | none | `home` |
-| `open_app` | `name`, with no line break | `key cmd+space`, pause 600 ms, NAME typed by the Typing rules, pause 400 ms, `key return` |
+| `open_app` | `name`, with no line break | `home`, pause 1000 ms, `key cmd+space`, pause 600 ms, NAME typed by the Typing rules, pause 400 ms, `key return` |
 | `wait` | `ms` (100 to 10000) | pause |
 | `done` | `summary` | none; the run ends |
 | `ask_user` | `question` | none; the run pauses |
