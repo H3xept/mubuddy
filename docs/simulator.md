@@ -105,6 +105,8 @@ the seconds the model took to decide and the simulator to act. The last line is 
 `stopped: <why>`, exit status 1. `done` is the model's claim: look at the screen to know whether the goal was reached.
 A question of the model (`ask_user`) reads its answer from standard input; at the end of the input the run stops.
 `--log DIR` writes the run log of `RunRecorder` into DIR: `run.json`, `steps.jsonl` and the screenshot of each step.
+At the end it adds `report.html` (`RunReport`): each step with its outcome, the screenshot the model saw with the touch
+drawn on it, and the screen after the action. Open it in a browser to find the step where the run went wrong.
 Ctrl+C cancels the run and stops the AXe processes; a second Ctrl+C stops them at once.
 
 The models come from the environment. An unset variable keeps the default of the app's Settings.
