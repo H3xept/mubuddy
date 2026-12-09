@@ -21,9 +21,15 @@ public struct Endpoint: Equatable, Sendable, Codable {
 
     /// A JSON POST to `{baseURL}/{path}` that carries the key. Each client adds its body.
     func jsonPost(path: String, timeout: TimeInterval) -> URLRequest {
-        var request = URLRequest(url: baseURL.appending(path: path), timeoutInterval: timeout)
+        var request = jsonGet(path: path, timeout: timeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        return request
+    }
+
+    /// A GET of `{baseURL}/{path}` that accepts JSON and carries the key.
+    func jsonGet(path: String, timeout: TimeInterval) -> URLRequest {
+        var request = URLRequest(url: baseURL.appending(path: path), timeoutInterval: timeout)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if !apiKey.isEmpty {
             request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")

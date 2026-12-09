@@ -34,11 +34,6 @@ struct EndpointEditor: View {
                     Text("Type the URL with https:// or http://.").foregroundStyle(.red)
                 }
             }
-            Section("Model") {
-                TextField("Name", text: $agent.models[role].model)
-                    .keyboardType(.asciiCapable)
-                    .accessibilityIdentifier("settings.endpoint.model")
-            }
             Section {
                 SecureField(agent.models[role].needsKey ? "Required" : "Optional", text: $agent.models[role].apiKey)
                     .keyboardType(.asciiCapable)
@@ -54,6 +49,20 @@ struct EndpointEditor: View {
                 Text("API key")
             } footer: {
                 Text(role.summary)
+            }
+            Section {
+                NavigationLink {
+                    ModelPicker(role: role)
+                } label: {
+                    Text(agent.models[role].model.isEmpty ? "Choose a model" : agent.models[role].model)
+                        .foregroundStyle(agent.models[role].model.isEmpty ? .secondary : .primary)
+                }
+                .disabled(Self.parse(url) == nil)
+                .accessibilityIdentifier("settings.endpoint.model")
+            } header: {
+                Text("Model")
+            } footer: {
+                Text("The list comes from the server, so set its URL and key first.")
             }
             Section {
                 Button("Test") { Task { await test() } }
