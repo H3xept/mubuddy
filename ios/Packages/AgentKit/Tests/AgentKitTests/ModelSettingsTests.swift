@@ -84,6 +84,70 @@ struct ModelCheckTests {
     }
 }
 
+struct ModelListTests {
+    let chat = Endpoint(baseURL: URL(string: "https://api.example.com/v1")!, model: "", apiKey: "k")
+
+    /// The chat role needs image input and text output; a server that says nothing about either keeps the model.
+    @Test func theChatListKeepsOnlyModelsThatReadImagesAndWriteText() async throws {
+        let body = """
+            {"data": [
+              {"id": "a/vision", "name": "A: Vision", "architecture": {"input_modalities": ["text", "image"], "output_modalities": ["text"]}},
+              {"id": "a/text-only", "name": "A: Text", "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]}},
+              {"id": "a/painter", "name": "A: Painter", "architecture": {"input_modalities": ["text", "image"], "output_modalities": ["image"]}},
+              {"id": "llava:13b", "object": "model"}
+            ]}
+            """
+        let transport = FakeTransport(status: 200, body: body)
+        let models = try await ModelRole.chat.models(at: chat, transport: transport)
+        #expect(models == [ModelOption(id: "a/vision", name: "A: Vision"), ModelOption(id: "llava:13b")])
+        let request = try #require(await transport.requests.first)
+        #expect(request.httpMethod == "GET")
+        #expect(request.url?.absoluteString == "https://api.example.com/v1/models")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer k")
+    }
+
+    /// TypeSafe lists only its aliases, but the pinned default must stay one tap away.
+    @Test func theJevListPutsTheUnlistedDefaultFirst() async throws {
+        let body = """
+            {"models": [
+              {"name": "jev-latest", "description": "The most recent stable release.", "release_date": "2026-10-14"},
+              {"name": "jev-preview", "description": "The most recent release.", "release_date": "2026-10-14"}
+            ]}
+            """
+        var endpoint = ModelRole.jev.defaultEndpoint
+        endpoint.model = "jev-latest"
+        let models = try await ModelRole.jev.models(at: endpoint, transport: FakeTransport(status: 200, body: body))
+        #expect(models.map(\.id) == ["jev-1.14.0", "jev-latest", "jev-preview"])
+        #expect(models[1].detail == "The most recent stable release.")
+    }
+
+    /// The picker shows the current choice even when the server no longer lists it, and never twice.
+    @Test(arguments: [("gone/model", ["gone/model", "a/vision"]), ("a/vision", ["a/vision"])])
+    func theCurrentModelIsAlwaysOffered(current: String, ids: [String]) async throws {
+        var endpoint = chat
+        endpoint.model = current
+        let body = #"{"data": [{"id": "a/vision"}]}"#
+        let models = try await ModelRole.chat.models(at: endpoint, transport: FakeTransport(status: 200, body: body))
+        #expect(models.map(\.id) == ids)
+    }
+
+    @Test func anAnswerWithoutAListIsAnError() async {
+        await #expect(throws: ModelClientError.malformedResponse("no model list in the answer")) {
+            try await ModelRole.jev.models(
+                at: ModelRole.jev.defaultEndpoint, transport: FakeTransport(status: 200, body: #"{"data": []}"#))
+        }
+    }
+
+    /// A busy server shows at once in the picker: one request, no retry.
+    @Test func aBusyServerIsReportedWithoutRetry() async {
+        let transport = FakeTransport([.http(429, "slow down"), .http(200, #"{"data": []}"#)])
+        await #expect(throws: ModelClientError.http(status: 429, message: "slow down")) {
+            try await ModelRole.chat.models(at: chat, transport: transport)
+        }
+        #expect(await transport.requests.count == 1)
+    }
+}
+
 struct ControlMethodTests {
     static let targetTap = #"{"action": "tap", "target": "the Wi-Fi row"}"#
     static let jevBox = """
