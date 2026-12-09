@@ -7,6 +7,9 @@ public enum Location: Sendable, Equatable {
 /// Finds the element that a sentence describes, e.g. `the Wi-Fi row`, on a screenshot.
 public protocol Locator: Sendable {
     func locate(_ target: String, in screen: Screenshot) async throws -> Location
+    /// Whether `screen` shows `text` typed into the element `target`. `ChatDecider` asks it before it sends the
+    /// Return of a `type` with a target, so a tap that missed the field never submits anything.
+    func holds(_ text: String, in target: String, on screen: Screenshot) async throws -> Bool
 }
 
 /// A `Locator` over Jev: one request with a Box question (where the element is) and a Noul `visible` (whether it is
@@ -40,6 +43,29 @@ public struct JevLocator: Locator {
 
     public func locate(_ target: String, in screen: Screenshot) async throws -> Location {
         try location(of: target, in: await ask(target, in: screen))
+    }
+
+    /// The question of `holds` and its threshold. Jev cannot tell whether the cursor is in an element, so the check
+    /// asks for the typed text itself: a text that shows in the element proves that the typing reached it. The
+    /// question allows another case, because the phone capitalises the first letter of a field. The threshold
+    /// favours a wrong "no" over a wrong "yes": a "no" costs one request to the chat model, and a "yes" on the wrong
+    /// field sends a Return. The README gives the measurement.
+    static let typedQuestion = JevQuestion.noul(instructions: """
+        Read the text inside the text field that `task` describes in the phone screenshot `screen`; that field must \
+        be the one `task` names, not another field on the same screen and not a field on a sheet or page that \
+        covers it. Is the text exactly `text`, apart from upper or lower case and spaces that the phone added (a \
+        grey completion after it is fine)?
+        """)
+    static let minTyped = 0.85
+
+    /// One request: the locator's two questions on `target` and `typedQuestion` on `text`. True only when the
+    /// element is visible and holds the text, each at its threshold.
+    public func holds(_ text: String, in target: String, on screen: Screenshot) async throws -> Bool {
+        let answers = try await ask(target, in: screen, with: ["typed": Self.typedQuestion], state: ["text": text])
+        guard let visible = answers.noul("visible"), let typed = answers.noul("typed") else {
+            throw ModelClientError.malformedResponse("no answer to the visible or typed question")
+        }
+        return visible >= minVisible && typed >= Self.minTyped
     }
 
     /// One request with the locator's two questions on `target` (state key `task`), plus `questions` on the same

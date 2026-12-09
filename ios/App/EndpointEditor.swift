@@ -7,6 +7,9 @@ struct EndpointEditor: View {
     @Environment(AgentSettings.self) private var agent
     /// The URL as typed. The endpoint takes it only when it parses, so a half-typed URL never reaches a request.
     @State private var url: String
+    /// The reply limit as typed, or nil before the first edit, when the field shows the stored limit. The endpoint
+    /// takes the text only when it is empty (no limit) or a positive integer.
+    @State private var limit: String?
     /// Nil before a test, and after an edit that makes the last result stale.
     @State private var check: Check?
 
@@ -64,6 +67,36 @@ struct EndpointEditor: View {
             } footer: {
                 Text("The list comes from the server, so set its URL and key first.")
             }
+            if role == .chat {
+                Section {
+                    Picker("Thinking", selection: $agent.models[role].reasoningEffort) {
+                        Text("Server default").tag(ReasoningEffort?.none)
+                        ForEach(ReasoningEffort.allCases) { effort in
+                            Text(effort.rawValue.capitalized).tag(Optional(effort))
+                        }
+                    }
+                    .accessibilityIdentifier("settings.endpoint.effort")
+                    LabeledContent("Reply limit") {
+                        TextField("None", text: limitText)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .accessibilityIdentifier("settings.endpoint.limit")
+                    }
+                    Toggle("JSON replies", isOn: $agent.models[role].jsonMode)
+                        .accessibilityIdentifier("settings.endpoint.json")
+                } header: {
+                    Text("Replies")
+                } footer: {
+                    if let limit, !Self.isLimit(limit) {
+                        Text("Type a whole number above 0, or leave the limit empty.").foregroundStyle(.red)
+                    } else {
+                        Text("""
+                            Some models refuse None: pick Minimal for them. Thinking tokens count against the reply \
+                            limit. A server that refuses JSON replies fails Test.
+                            """)
+                    }
+                }
+            }
             Section {
                 Button("Test") { Task { await test() } }
                     .disabled(check == .running || Self.parse(url) == nil)
@@ -107,6 +140,19 @@ struct EndpointEditor: View {
         }
         // An edit during the test cleared the result; this one belongs to the old endpoint.
         if agent.models[role] == endpoint { check = outcome }
+    }
+
+    private var limitText: Binding<String> {
+        Binding {
+            limit ?? agent.models[role].maxTokens.map(String.init) ?? ""
+        } set: { text in
+            limit = text
+            if Self.isLimit(text) { agent.models[role].maxTokens = Int(text) }
+        }
+    }
+
+    private static func isLimit(_ text: String) -> Bool {
+        text.isEmpty || (Int(text) ?? 0) > 0
     }
 
     private static func parse(_ text: String) -> URL? {

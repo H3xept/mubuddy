@@ -66,7 +66,8 @@ struct RunRecorderTests {
         let grounding = Grounding(target: "the Wi-Fi row", confidence: 0.93, box: [40, 280, 960, 320])
         let screen = Screenshot(jpeg: Data([0xFF, 0xD8]), width: 590, height: 1280)
         try recorder.record(StepRecord(
-            index: 1, screen: screen, decision: .act(AgentDecision(action: .tap(x: 500, y: 300), grounding: grounding)),
+            index: 1, screen: screen,
+            decision: .act(AgentDecision(action: .tap(x: 500, y: 300), grounding: grounding, note: "Total 12 €")),
             result: "ok", decideSeconds: 1.2345, actSeconds: 0.5))
         try recorder.record(StepRecord(
             index: 2, screen: screen, decision: .skip(HistoryEntry(action: "oops", result: "parse error: x")),
@@ -80,6 +81,7 @@ struct RunRecorderTests {
         let action = try #require(lines[0]["action"] as? [String: Any])
         #expect(action["x"] as? Int == 500)
         #expect(action["target"] as? String == "the Wi-Fi row")
+        #expect(action["note"] as? String == "Total 12 €")
         #expect((lines[0]["grounding"] as? [String: Any])?["box"] as? [Int] == [40, 280, 960, 320])
         #expect(lines[0]["decide_s"] as? Double == 1.235)
         #expect(lines[1]["action"] as? String == "oops")

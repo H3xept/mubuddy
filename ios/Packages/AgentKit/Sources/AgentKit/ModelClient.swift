@@ -27,6 +27,8 @@ public struct ModelClient: Sendable {
         return try Self.assistantText(in: data)
     }
 
+    /// The body carries each option that the endpoint sets and no key for one that it leaves unset, so a server
+    /// that does not know an option still gets the request it took before.
     func makeRequest(prompt: Prompt, jpeg: Data) throws -> URLRequest {
         var request = endpoint.jsonPost(path: "chat/completions", timeout: timeout)
         let body = ChatRequest(
@@ -39,7 +41,10 @@ public struct ModelClient: Sendable {
                         .text(prompt.user),
                         .image(url: "data:image/jpeg;base64," + jpeg.base64EncodedString()),
                     ])),
-            ])
+            ],
+            reasoning: endpoint.reasoningEffort.map { .init(effort: $0.rawValue) },
+            maxTokens: endpoint.maxTokens,
+            responseFormat: endpoint.jsonMode ? .init(type: "json_object") : nil)
         let encoder = JSONEncoder()
         encoder.outputFormatting = .withoutEscapingSlashes
         request.httpBody = try encoder.encode(body)
@@ -53,13 +58,19 @@ public struct ModelClient: Sendable {
         } catch {
             throw ModelClientError.malformedResponse("no chat completion in body: \(errorMessage(in: data))")
         }
-        guard let message = decoded.choices.first?.message else {
+        guard let choice = decoded.choices.first else {
             throw ModelClientError.malformedResponse("no choices")
         }
+        let message = choice.message
         let text = message.content?.text ?? ""
         guard !text.isEmpty else {
             if let refusal = message.refusal, !refusal.isEmpty {
                 throw ModelClientError.malformedResponse("the model refused: \(refusal)")
+            }
+            // `max_tokens` counts thinking tokens: a model that thinks past the limit returns no text at all.
+            if choice.finishReason == "length" {
+                throw ModelClientError.malformedResponse(
+                    "the reply limit ended the reply before its text: raise the reply limit or lower the thinking")
             }
             throw ModelClientError.malformedResponse("the assistant message has no text")
         }
@@ -108,13 +119,38 @@ private struct ChatRequest: Encodable {
         }
     }
 
+    struct Reasoning: Encodable {
+        let effort: String
+    }
+
+    struct ResponseFormat: Encodable {
+        let type: String
+    }
+
     let model: String
     let messages: [Message]
+    /// Each nil option is left out of the body.
+    let reasoning: Reasoning?
+    let maxTokens: Int?
+    let responseFormat: ResponseFormat?
+
+    private enum CodingKeys: String, CodingKey {
+        case model, messages, reasoning
+        case maxTokens = "max_tokens"
+        case responseFormat = "response_format"
+    }
 }
 
 private struct ChatResponse: Decodable {
     struct Choice: Decodable {
         let message: Message
+        /// `"length"` when `max_tokens` ended the reply.
+        let finishReason: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case message
+            case finishReason = "finish_reason"
+        }
     }
 
     struct Message: Decodable {

@@ -113,6 +113,9 @@ The models come from the environment. An unset variable keeps the default of the
 | --- | --- |
 | `HIDPHONE_CHAT_URL`, `HIDPHONE_CHAT_MODEL` | `https://openrouter.ai/api/v1`, `z-ai/glm-5.4` |
 | `HIDPHONE_CHAT_KEY` | `OPENROUTER_API_KEY` |
+| `HIDPHONE_CHAT_EFFORT`: `none`, `minimal`, `low`, `medium` or `high` | none sent: the server's default thinking |
+| `HIDPHONE_CHAT_MAX_TOKENS`: a positive integer, thinking tokens included | none sent |
+| `HIDPHONE_CHAT_JSON`: `1` or `0` | `1`: JSON replies |
 | `HIDPHONE_JEV_URL`, `HIDPHONE_JEV_MODEL` | `https://api.typesafe.ai/v1`, `jev-1.14.0` |
 | `HIDPHONE_JEV_KEY` | none: a method that needs Jev refuses to start without it |
 

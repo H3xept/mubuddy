@@ -156,6 +156,68 @@ import Testing
         #expect(ContinuousClock.now - begin >= .milliseconds(300))
     }
 
+    /// The capture sends a still screen again; such frames must neither end the wait as a change nor come back on
+    /// every poll.
+    @Test func framesThatAreNoChangeGiveUnchangedAndAreEachSeenOnce() async throws {
+        let store = FrameStore()
+        let (server, client) = try await start(store)
+        defer { server.stop() }
+        publish(store, 1)
+        let publisher = Task {
+            for n in 2...4 {
+                try await Task.sleep(for: .milliseconds(50))
+                publish(store, n)
+            }
+        }
+        defer { publisher.cancel() }
+        var seen: [UInt64] = []
+        let begin = ContinuousClock.now
+        let outcome = try await client.settle(after: 1, bound: .milliseconds(600)) { frame in
+            seen.append(frame.seq)
+            return false
+        }
+        #expect(outcome == .unchanged)
+        #expect(ContinuousClock.now - begin >= .milliseconds(600))
+        #expect(seen == [2, 3, 4])
+    }
+
+    @Test func aChangeFollowedByFramesThatAreNoChangeSettlesOneQuietTimeAfterTheChange() async throws {
+        let store = FrameStore()
+        let (server, client) = try await start(store)
+        defer { server.stop() }
+        publish(store, 1)
+        let publisher = Task {
+            for n in 2... {
+                try await Task.sleep(for: .milliseconds(30))
+                publish(store, n)
+            }
+        }
+        defer { publisher.cancel() }
+        let begin = ContinuousClock.now
+        let outcome = try await client.settle(after: 1, bound: .seconds(3), quiet: .milliseconds(200)) {
+            $0.jpeg == fakeJPEG(2)
+        }
+        let elapsed = ContinuousClock.now - begin
+        guard case .settled(let frame) = outcome else { Issue.record("got \(outcome)"); return }
+        #expect(frame.seq == 2)
+        #expect(elapsed >= .milliseconds(200))
+        #expect(elapsed < .seconds(1))
+    }
+
+    @Test func aSettleFromAFrameReturnsItAfterTheQuietTimeWhenNoFrameFollows() async throws {
+        let store = FrameStore()
+        let (server, client) = try await start(store)
+        defer { server.stop() }
+        publish(store, 1)
+        let latest = try #require(try await client.frame(after: 0, wait: .zero))
+        let begin = ContinuousClock.now
+        let outcome = try await client.settle(from: latest, bound: .seconds(3), quiet: .milliseconds(200))
+        #expect(outcome == .settled(latest))
+        let elapsed = ContinuousClock.now - begin
+        #expect(elapsed >= .milliseconds(200))
+        #expect(elapsed < .seconds(1))
+    }
+
     @Test func aServerThatStopsDuringTheSettleThrowsInsteadOfGivingUnchanged() async throws {
         let store = FrameStore()
         let (server, client) = try await start(store)

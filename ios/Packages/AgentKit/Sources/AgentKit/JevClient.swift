@@ -66,11 +66,15 @@ public struct JevClient: Sendable {
     /// state key "screen" points at. Always sends `TypeSafe-Danger-Zone-Images: true`, which images and Box need.
     /// Jev takes an image of 280 to 1568 px per side and never resizes one.
     ///
+    /// The state keys go out in alphabetical order, or with "screen" before the others when `screenFirst` is set.
+    /// Jev's scores depend on that order: the same Spotlight frame scored 0.97 on one question with "screen" first
+    /// and 0.22 to 0.86 with "name" first. So a caller sends the order that its thresholds were measured with.
+    ///
     /// Throws `ModelClientError`, or `CancellationError` when the task is cancelled.
     /// Retries a transient failure, as `HTTPTransport.send` describes.
-    public func ask(state: [String: String], screen: Screenshot?, questions: [String: JevQuestion]) async throws
-        -> JevAnswers
-    {
+    public func ask(
+        state: [String: String], screen: Screenshot?, questions: [String: JevQuestion], screenFirst: Bool = false
+    ) async throws -> JevAnswers {
         var request = endpoint.jsonPost(path: "systemone", timeout: timeout)
         request.setValue("true", forHTTPHeaderField: "TypeSafe-Danger-Zone-Images")
         var state = state
@@ -87,7 +91,10 @@ public struct JevClient: Sendable {
             ])
             body.append(("assets", .object([(ref, asset)])))
         }
-        body.append(("state", .object(state.sorted { $0.key < $1.key }.map { ($0.key, .string($0.value)) })))
+        let ordered = state.sorted {
+            screenFirst && ($0.key == "screen") != ($1.key == "screen") ? $0.key == "screen" : $0.key < $1.key
+        }
+        body.append(("state", .object(ordered.map { ($0.key, .string($0.value)) })))
         request.httpBody = Data(WireJSON.object(body).text.utf8)
         let data = try await retries ? transport.send(request) : transport.send(request, retryDelays: [])
         do {

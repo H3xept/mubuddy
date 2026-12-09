@@ -73,6 +73,38 @@ struct JevLocatorTests {
         #expect(location == .found(
             x: 0, y: 1000, grounding: Grounding(target: "the Back button", confidence: 0.9, box: [-100, 950, 50, 1100])))
     }
+
+    func holdsBody(visible: Double, typed: Double) -> String {
+        """
+        {"answers": {
+          "box": {"type": "box", "box": {"left": 0.1, "top": 0.2, "right": 0.3, "bottom": 0.45}, "confidence": 0.8},
+          "visible": {"type": "noul", "noul": \(visible)},
+          "typed": {"type": "noul", "noul": \(typed)}
+        }}
+        """
+    }
+
+    func holds(_ transport: FakeTransport) async throws -> Bool {
+        try await locator(transport)
+            .holds("milk", in: "the search field", on: try makeScreenshot(width: 590, height: 1280))
+    }
+
+    @Test func theTextHoldsOnlyWhenTheElementIsVisibleAndHoldsIt() async throws {
+        #expect(try await holds(FakeTransport(status: 200, body: holdsBody(visible: 0.69, typed: 0.95))) == false)
+        #expect(try await holds(FakeTransport(status: 200, body: holdsBody(visible: 0.9, typed: 0.84))) == false)
+        #expect(try await holds(FakeTransport(status: 200, body: holdsBody(visible: 0.7, typed: 0.85))) == true)
+    }
+
+    @Test func holdsAsksOneRequestWithTheTargetAndTheText() async throws {
+        let transport = FakeTransport(status: 200, body: holdsBody(visible: 0.9, typed: 0.9))
+        _ = try await holds(transport)
+
+        let requests = await transport.requests
+        #expect(requests.count == 1)
+        let state = try #require(requests.first?.jsonBody["state"] as? [String: String])
+        #expect(state["task"] == "the search field")
+        #expect(state["text"] == "milk")
+    }
 }
 
 struct JevClientTests {

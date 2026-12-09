@@ -24,6 +24,10 @@ public struct FramePhone: Phone {
     static let homeQuiet = Duration.milliseconds(500)
     /// How long `screenshot()` waits for a first frame: a capture's first frame arrives a moment after its start.
     static let firstFrameWait = Duration.seconds(5)
+    /// The pause in `open_app` between the typed name and the frame that the app check reads. On the simulator the
+    /// result list stopped changing 0.19 to 0.67 s after the last character. A settle wait cannot find that moment:
+    /// when the app is missing, the screen does not go quiet, because the cursor blinks.
+    static let resultsPause = PlanStep.pause(milliseconds: 1000)
 
     private let frames: FrameClient
     private let noFrames: String
@@ -32,6 +36,12 @@ public struct FramePhone: Phone {
     private let settleQuiet: Duration
     private let homeBound: Duration
     private let homeQuiet: Duration
+
+    /// Asked in `open_app` whether Spotlight shows the app, before Return opens it. Nil: `open_app` runs the steps of
+    /// `ActionPlanner.steps(for:)` without looking.
+    public var appCheck: (any AppCheck)?
+    /// Gets what the app check found. Nil: nothing is recorded.
+    public var apps: KnownApps?
 
     /// - Parameters:
     ///   - noFrames: the text of the `PhoneError` when the frame server does not answer or has no frame. The user
@@ -62,29 +72,91 @@ public struct FramePhone: Phone {
     }
 
     /// Runs the steps of `action` and returns the first result that is not `ok` at once: the next screenshot shows
-    /// what it did. Otherwise waits until the screen is quiet; `.unchanged` when no new frame arrived. A `wait` is
-    /// never `.unchanged`, and it settles only when the screen changed during it: on a still screen the bound would
-    /// only make it longer. Every `home` runs with the check of `home()`.
+    /// what it did. Otherwise waits until the screen is quiet, counting only the frames that `ScreenWatch` counts as
+    /// a change since the frame before the action; `.unchanged` when none arrived within the bound. On the phone a
+    /// tap moves the mouse pointer, so a tap is almost never `.unchanged`.
+    ///
+    /// A `wait` is never `.unchanged`. After its pause it compares the newest frame with the frame before, and waits
+    /// for a quiet screen only when that frame counts as a change: on a still screen the bound would only make it
+    /// longer, and a change that came and went during the pause does not make it longer either.
+    ///
+    /// Every `home` runs with the check of `home()`. A task cancelled during an action sends no further step and
+    /// throws `CancellationError` (AGENTS.md rule 18).
     public func perform(_ action: AgentAction) async throws -> ActionResult {
         if case .home = action { return try await home() }
-        let before = try await sequence()
-        for step in ActionPlanner.steps(for: action) {
+        let before = try await latestFrame()
+        var watch = ScreenWatch(reference: before)
+        if case let .openApp(name) = action, let appCheck {
+            return try await openApp(name, check: appCheck, before: before, watch: &watch)
+        }
+        if let stop = try await run(ActionPlanner.steps(for: action)) { return stop }
+        if case .wait = action {
+            guard let newest = try await latestFrame(), newest.seq != before?.seq, watch.counts(newest) else {
+                return .ok
+            }
+            _ = try await framesCall {
+                try await frames.settle(from: newest, bound: settleBound, quiet: settleQuiet) { watch.counts($0) }
+            }
+            return .ok
+        }
+        return try await settle(after: before, watch: &watch)
+    }
+
+    /// `open_app` with the app check. The search half of `open_app` runs, then `resultsPause`, then the check reads
+    /// the newest frame:
+    /// - `.present`: the app is recorded as found, Return opens it.
+    /// - `.unsure`, or the check threw `ModelClientError`: Return, as without a check; nothing is recorded.
+    /// - `.absent`: `home` closes Spotlight, the name is recorded as missing, and the action fails with a text that
+    ///   tells the model so. Return would have opened a web search or another app.
+    private func openApp(_ name: String, check: any AppCheck, before: JPEGFrame?, watch: inout ScreenWatch)
+        async throws -> ActionResult
+    {
+        if let stop = try await run(ActionPlanner.openAppSearch(for: name) + [Self.resultsPause]) { return stop }
+        guard let results = try await latestFrame() else { throw PhoneError(noFrames) }
+        let presence: AppPresence
+        do {
+            presence = try await check.presence(
+                of: name, in: Screenshot(jpeg: results.jpeg, width: results.width, height: results.height))
+        } catch is ModelClientError {
+            presence = .unsure
+        }
+        try Task.checkCancellation()
+        switch presence {
+        case .absent:
+            let result = try await home()
+            guard result == .ok || result == .unchanged else { return result }
+            await apps?.absent(name)
+            return .failed("Spotlight shows no app named \"\(name)\"")
+        case .present:
+            await apps?.found(name)
+            fallthrough
+        case .unsure:
+            if let stop = try await run([ActionPlanner.openTopHit]) { return stop }
+            return try await settle(after: before, watch: &watch)
+        }
+    }
+
+    /// Runs `steps` in order. The first result that is not `.ok`, or nil when every step ran.
+    private func run(_ steps: [PlanStep]) async throws -> ActionResult? {
+        for step in steps {
             let result = try await run(step)
             guard result == .ok else { return result }
         }
-        if case .wait = action {
-            if try await sequence() != before { _ = try await settle(after: before) }
-            return .ok
-        }
-        return try await settle(after: before) == .unchanged ? .unchanged : .ok
+        return nil
     }
 
     /// One step of a longer action. A `home` that left the screen as it was does not end the action: the phone can
     /// be on the Home Screen already.
     private func run(_ step: PlanStep) async throws -> ActionResult {
-        guard step == ActionPlanner.home else { return try await execute(step) }
+        guard step == ActionPlanner.home else { return try await send(step) }
         let result = try await home()
         return result == .unchanged ? .ok : result
+    }
+
+    /// Hands one step to the executor, unless the task was cancelled.
+    private func send(_ step: PlanStep) async throws -> ActionResult {
+        try Task.checkCancellation()
+        return try await execute(step)
     }
 
     /// The most `home` commands that one `home()` sends.
@@ -96,12 +168,12 @@ public struct FramePhone: Phone {
     /// `SameScreen` compares the frame from before with the quiet one. `.unchanged` when the screen stayed after the
     /// last `home` too: the phone was on the Home Screen already, or every swipe missed.
     private func home() async throws -> ActionResult {
-        let before = try await framesCall { try await frames.frame(after: 0, wait: .zero) }
+        let before = try await latestFrame()
         var seen = before?.seq ?? 0
         for _ in 1...Self.homeTries {
-            let result = try await execute(ActionPlanner.home)
+            let result = try await send(ActionPlanner.home)
             guard result == .ok else { return result }
-            switch try await settle(after: seen, bound: homeBound, quiet: homeQuiet) {
+            switch try await framesCall({ try await frames.settle(after: seen, bound: homeBound, quiet: homeQuiet) }) {
             case .unchanged:
                 continue
             case .settled(let frame), .changing(let frame):
@@ -113,16 +185,20 @@ public struct FramePhone: Phone {
         return .unchanged
     }
 
-    private func sequence() async throws -> UInt64 {
-        try await framesCall { try await frames.status().seq }
+    /// The newest frame without a wait; nil when the server has none yet.
+    private func latestFrame() async throws -> JPEGFrame? {
+        try await framesCall { try await frames.frame(after: 0, wait: .zero) }
     }
 
-    private func settle(after seq: UInt64) async throws -> ScreenChange {
-        try await settle(after: seq, bound: settleBound, quiet: settleQuiet)
-    }
-
-    private func settle(after seq: UInt64, bound: Duration, quiet: Duration) async throws -> ScreenChange {
-        try await framesCall { try await frames.settle(after: seq, bound: bound, quiet: quiet) }
+    /// Waits until the screen is quiet after an action that started at `before`, counting the frames that `watch`
+    /// counts. `.unchanged` when none came within the bound.
+    private func settle(after before: JPEGFrame?, watch: inout ScreenWatch) async throws -> ActionResult {
+        let change = try await framesCall {
+            try await frames.settle(after: before?.seq ?? 0, bound: settleBound, quiet: settleQuiet) {
+                watch.counts($0)
+            }
+        }
+        return change == .unchanged ? .unchanged : .ok
     }
 
     /// A frame server that does not answer, or answers with an error, means that the capture ended: on the phone the
@@ -133,5 +209,42 @@ public struct FramePhone: Phone {
         } catch {
             throw PhoneError(noFrames)
         }
+    }
+}
+
+/// Tells which frames of a settle wait show a change of the screen, by `SameScreen.changedCells` against the frames
+/// that counted before. On a still screen the capture sends the same screen again (ReplayKit about 1 frame/s), and a
+/// text cursor blinks between two states: neither starts or restarts the quiet time.
+struct ScreenWatch {
+    /// The most cells that a change back to the frame before can change and still not count. A text cursor blink
+    /// changed 1 or 2 cells on the phone. A larger change between two states, such as a pulsing placeholder, keeps
+    /// counting, so the wait runs to its bound.
+    static let blinkCells = 2
+
+    private var last: SameScreen.Thumbnail?
+    private var beforeLast: SameScreen.Thumbnail?
+
+    /// `reference` is the frame before the action; nil when the server had none, and then the first frame counts.
+    init(reference: JPEGFrame?) {
+        last = reference.flatMap { SameScreen.Thumbnail(jpeg: $0.jpeg) }
+    }
+
+    /// Whether `frame` counts as a change; a frame that counts becomes the last counted one.
+    /// - A frame that is not an image counts: nothing says that the screen stayed.
+    /// - A frame with no changed cell against the last counted one does not count.
+    /// - A frame with at most `blinkCells` changed cells against the last counted one, and none against the one
+    ///   before it, does not count: the screen went back, as at a cursor blink.
+    mutating func counts(_ frame: JPEGFrame) -> Bool {
+        let thumbnail = SameScreen.Thumbnail(jpeg: frame.jpeg)
+        if let thumbnail, let last {
+            let cells = SameScreen.changedCells(last, thumbnail)
+            if cells == 0 { return false }
+            if cells <= Self.blinkCells, let beforeLast, SameScreen.changedCells(beforeLast, thumbnail) == 0 {
+                return false
+            }
+        }
+        beforeLast = last
+        last = thumbnail
+        return true
     }
 }

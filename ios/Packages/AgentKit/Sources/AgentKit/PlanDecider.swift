@@ -8,11 +8,12 @@ import Foundation
 /// subgoal done, which operation comes next, and, as `JevLocator` asks it, where the element to tap is. A done
 /// subgoal hands over to the next one in the same step.
 ///
-/// A plan ends when its last subgoal is done, when Jev finds no way on, when the element to tap is not visible, or
-/// after `maxStepsPerSubgoal` actions on one subgoal. Then the chat model gets the screen now and the history, and
-/// replies that the goal is reached, or writes a new plan, or gives up. It, not Jev, judges the goal: for "add a
-/// reminder called Buy bread" Jev saw the goal done on a list that held "Buy milk", and not done after it was. A
-/// run has at most `1 + maxReplans` plans: the decider gives up when the chat model writes one more.
+/// A plan ends when its last subgoal is done, when Jev finds no way on, when the element to tap is not visible, when
+/// the `open_app` of a subgoal failed (Spotlight shows no such app), or after `maxStepsPerSubgoal` actions on one
+/// subgoal. Then the chat model gets the screen now and the history, and replies that the goal is reached, or writes
+/// a new plan, or gives up. It, not Jev, judges the goal: for "add a reminder called Buy bread" Jev saw the goal done
+/// on a list that held "Buy milk", and not done after it was. A run has at most `1 + maxReplans` plans: the decider
+/// gives up when the chat model writes one more.
 ///
 /// An answer of either model that holds nothing usable (`ModelClientError.malformedResponse`) is a skip.
 /// The decider holds a `JevLocator` rather than any `Locator`, because it adds its own questions to the request that
@@ -124,6 +125,10 @@ public actor PlanDecider: Decider {
 
     /// One Jev request per subgoal on the screenshot, from the current subgoal on, until one is not done.
     private func follow(_ input: StepInput) async throws -> Outcome {
+        // The phone refused this subgoal's `open_app` (Spotlight shows no such app): waiting cannot open it.
+        if plan[index].app != nil, steps > 0, let last = input.history.last, case .failed = last.outcome {
+            return .ended(last.result)
+        }
         while true {
             let subgoal = plan[index]
             let operations = PlanOperation.offered(for: subgoal, typed: typed)

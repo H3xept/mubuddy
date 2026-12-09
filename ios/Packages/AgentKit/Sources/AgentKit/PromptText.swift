@@ -1,3 +1,5 @@
+import Foundation
+
 // All prompt wording lives in this file, so it can be tuned in one place.
 
 enum PromptText {
@@ -21,8 +23,9 @@ enum PromptText {
         Spotlight finds every app on the phone, also one that is only in the App Library
         """
 
-    /// The two system prompts differ only where the model points: the paragraph on pointing, the fields of
-    /// `tap` and `longpress`, and the example. Every other paragraph is shared.
+    /// The two system prompts differ only where Jev takes part: the paragraph on pointing, the fields of `tap`,
+    /// `longpress` and `type`, the example, and `open_app`, whose app check runs only with Jev. Every other paragraph
+    /// is shared.
     private static func system(_ pointing: Pointing) -> String {
         let c = ActionLimits.coordinate
         let lp = ActionLimits.longpressMs
@@ -39,7 +42,8 @@ enum PromptText {
         let longpressMs = """
             ms is optional, \(lp.lowerBound) to \(lp.upperBound), default \(ActionLimits.longpressDefaultMs).
             """
-        let pointingText, tap, longpress, example: String
+        let typeLength = "\(t.lowerBound) to \(t.upperBound) characters"
+        let pointingText, tap, longpress, type, openApp, example: String
         switch pointing {
         case .coordinates:
             pointingText = """
@@ -53,6 +57,15 @@ enum PromptText {
             longpress = """
                 {"action": "longpress", "x": X, "y": Y, "ms": MS}
                   Touch and hold. \(longpressMs)
+                """
+            openApp = """
+                Open an app by its name through Spotlight, which opens its top hit: check on the next screenshot \
+                that the right app opened.
+                """
+            type = """
+                {"action": "type", "text": TEXT}
+                  Type \(typeLength) into the focused text field. Tap the field first. A "\\n" in the text \
+                presses Return.
                 """
             example = #"{"action": "tap", "x": 512, "y": 88, "reason": "Open the Wi-Fi row"}"#
         case .target:
@@ -73,6 +86,19 @@ enum PromptText {
                 {"action": "longpress", "target": TARGET, "ms": MS}
                   Touch and hold the element. \(longpressMs)
                 """
+            openApp = """
+                Open an app by its name through Spotlight. Another model reads Spotlight's results first: when they \
+                show no app of that name, nothing opens and the result says so. Else Spotlight opens its top hit: \
+                check on the next screenshot that the right app opened.
+                """
+            type = """
+                {"action": "type", "text": TEXT, "target": TARGET}
+                  Type \(typeLength) into a text field. A "\\n" in the text presses Return. target is optional: \
+                the text field, described as for tap. With it, the agent taps the field, types the text up to its \
+                first "\\n", and presses the Return only when the next screenshot shows the text in the field; the \
+                steps so far then list a tap and one or two type steps. Leave target out only when the field \
+                already holds the cursor.
+                """
             example = #"{"action": "tap", "target": "the Wi-Fi row", "reason": "Open the Wi-Fi settings"}"#
         }
         return """
@@ -92,9 +118,7 @@ enum PromptText {
               Press at (x1, y1), glide to (x2, y2) over ms, and lift: a real drag, such as moving a slider or an \
             icon. To scroll, swipe. ms is optional, \(dr.lowerBound) to \(dr.upperBound), default \
             \(ActionLimits.dragDefaultMs).
-            {"action": "type", "text": TEXT}
-              Type \(t.lowerBound) to \(t.upperBound) characters into the focused text field. \
-            Tap the field first. A "\\n" in the text presses Return.
+            \(type)
             {"action": "key", "combo": COMBO}
               Press a key combo: zero or more modifiers and one key, joined by "+", no spaces. \
             Modifiers: cmd, ctrl, alt, shift. Keys: one character, or return, escape, backspace, \
@@ -103,8 +127,7 @@ enum PromptText {
             {"action": "home"}
               Go to the home screen.
             {"action": "open_app", "name": NAME}
-              Open an app by its name through Spotlight, which opens its top hit: check on the next screenshot \
-            that the right app opened.
+              \(openApp)
             {"action": "wait", "ms": MS}
               Wait \(w.lowerBound) to \(w.upperBound) ms, e.g. while something loads.
             {"action": "done", "summary": TEXT}
@@ -115,18 +138,29 @@ enum PromptText {
             {"action": "give_up", "reason": TEXT}
               End the run without reaching the goal, and tell the user why in reason.
 
-            Every action may also have "reason": one short sentence on why you take it.
+            Every action may also have "reason": one short sentence on why you take it. It may also have these two \
+            fields, which each later prompt shows you again. They are fields of an action, never an action of their \
+            own:
+              "plan": the steps to the goal, as a short numbered list. Write it at the first step, and again only \
+            when it changes.
+              "note": a fact that the screenshot shows now, that a later step or the final summary needs, and that \
+            the screen will stop showing, such as a price, a name or a code.
+            Leave each out when it has nothing new.
             Example: \(example)
 
             Rules:
             - \(jsonOnly)
             - Base each action on the screenshot. If the last action did not change the screen as \
             expected, try something different instead of repeating it.
-            - To find an app, prefer open_app.
-            - Some goals cannot be done on this phone: give_up at once when you see it. \(spotlight), so when \
-            open_app opened another app or a Settings page, the phone does not have the app: do not search the \
-            home screen pages for it. Also give_up when three different attempts made no progress, as the steps \
-            so far show.
+            - To open an app, use open_app with its name, also when its icon is not on the screen. When the goal \
+            names a service, a shop or a brand (Amazon, Spotify), open its app first.
+            - When an open_app result says that Spotlight shows no app of that name, try the app's exact name once \
+            if it can differ from the name you wrote; else the phone does not have the app. \(spotlight), so also \
+            when open_app opened another app, a Settings page or a search, the phone does not have the app: do not \
+            search the home screen pages for it.
+            - Use Safari when the phone does not have the app, or when the goal asks for the website.
+            - Some goals cannot be done on this phone: give_up at once when you see it. Also give_up when three \
+            different attempts made no progress, as the steps so far show.
             - \(permission): ask_user, unless the goal already decides it.
             - \(ownApp)
             - If a step result is a parse error, send a corrected JSON object.
@@ -205,10 +239,31 @@ enum PromptText {
     /// to parse) is cut and ends in "...".
     static let maxHistoryActionLength = 300
 
-    /// The goal, the last `historyLimit` steps, and the request for one JSON object. `note`, when given, goes on its
-    /// own line before the last one, e.g. why the plan must change.
-    static func user(goal: String, history: [HistoryEntry], note: String? = nil) -> String {
+    /// The goal; the model's plan and notes and the app list, each only when it holds something; the last
+    /// `historyLimit` steps; and the request for one JSON object. `note`, when given, goes on its own line before the
+    /// last one, e.g. why the plan must change. `PlanDecider` passes no memory and no apps.
+    static func user(
+        goal: String, history: [HistoryEntry], memory: RunMemory = RunMemory(), apps: AppList = AppList(),
+        note: String? = nil
+    ) -> String {
         var lines = ["Goal: \(goal)", ""]
+        var known: [String] = []
+        if let plan = memory.plan {
+            known.append("Your plan: \(plan)")
+        }
+        if !memory.notes.isEmpty {
+            known.append("Your notes:")
+            known += memory.notes.map { "- \($0)" }
+        }
+        if !apps.installed.isEmpty {
+            known.append("Apps that open_app found on this phone before: \(quoted(apps.installed))")
+        }
+        if !apps.missing.isEmpty {
+            known.append("No such app, as open_app found in this run: \(quoted(apps.missing))")
+        }
+        if !known.isEmpty {
+            lines += known + [""]
+        }
         let shown = history.suffix(historyLimit)
         if shown.isEmpty {
             lines.append("Steps so far: none. This is the first step.")
@@ -231,5 +286,26 @@ enum PromptText {
         }
         lines.append("The screenshot shows the screen now. Reply with exactly one JSON object.")
         return lines.joined(separator: "\n")
+    }
+
+    /// The note of the step after a `type` with a target whose rest was not sent. The check also says no to some
+    /// fields that hold the text, so the note tells the model how to go on without typing the text again.
+    static func restNotSent(target: String, rest: String) -> String {
+        "You asked to type into \"\(target)\". The text up to its first line break was typed, but a check could not "
+            + "confirm that the screenshot shows it in that element, so the rest was not sent: \(jsonString(rest)). "
+            + "If the screenshot shows the text in the right field, send the rest with a type without target. Do "
+            + "not type the text again."
+    }
+
+    /// The names as JSON strings, joined by ", ". A name is text that a model wrote in an earlier step or run, so a
+    /// quote or a line break in it stays inside its string.
+    private static func quoted(_ names: [String]) -> String {
+        names.map(jsonString).joined(separator: ", ")
+    }
+
+    private static func jsonString(_ text: String) -> String {
+        let data = try! JSONSerialization.data(
+            withJSONObject: text, options: [.fragmentsAllowed, .withoutEscapingSlashes])
+        return String(decoding: data, as: UTF8.self)
     }
 }

@@ -190,6 +190,29 @@ struct PlanDeciderTests {
         #expect(await chat.requests.count == 2)
     }
 
+    /// Waiting cannot open an app that Spotlight does not show, so the chat model hears of it at once.
+    @Test func aFailedOpenAppEndsThePlanWithItsResult() async throws {
+        let plan = #"{"subgoals": [{"goal": "Open the Spotify app", "done_when": "Spotify is open", "#
+            + #""app": "Spotify"}]}"#
+        let (decider, chat, jev) = decider(
+            plans: [plan, #"{"give_up": "This phone has no Spotify app."}"#], answers: [jevBody(done: 0.1)])
+        guard case let .act(opened) = try await decider.decide(input) else {
+            Issue.record("expected an action")
+            return
+        }
+        let failed = ActionResult.failed(#"Spotlight shows no app named "Spotify""#)
+        var next = input
+        next.history = [HistoryEntry(decision: opened, result: failed.text, outcome: failed)]
+
+        let decision = try await decider.decide(next)
+
+        #expect(decision == .act(AgentDecision(action: .giveUp(reason: "This phone has no Spotify app."))))
+        #expect(await jev.requests.count == 1)
+        #expect(try await newestPlanRequest(chat).contains(
+            #"The plan ended at subgoal 1 of 1, "Open the Spotify app": failed: Spotlight shows no app named "#
+                + #""Spotify"."#))
+    }
+
     @Test func typesThePlansTextOnce() async throws {
         let plan = #"""
             {"subgoals": [{"goal": "Search for cats", "done_when": "Results for cats are on the screen", "text": "cats\n",

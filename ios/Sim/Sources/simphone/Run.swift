@@ -3,44 +3,15 @@ import Foundation
 import os
 import SimRig
 
-/// The environment variables of one role's endpoint: its server, its model and its key.
-struct EndpointVariables {
-    let url: String
-    let model: String
-    let key: String
-    /// Read when `key` is unset: the chat role's default server is OpenRouter.
-    let fallbackKey: String?
-
-    init(_ role: ModelRole) {
-        let prefix = "HIDPHONE_\(role.rawValue.uppercased())_"
-        url = prefix + "URL"
-        model = prefix + "MODEL"
-        key = prefix + "KEY"
-        fallbackKey = role == .chat ? "OPENROUTER_API_KEY" : nil
-    }
-
-    /// One line of the usage text.
-    var usage: String {
-        "\(url), \(model), \(key)" + (fallbackKey.map { " (else \($0))" } ?? "")
-    }
-}
-
 /// `simphone run`: the agent loop on simulator `udid`, one line per step on standard output. Returns the exit status:
 /// 0 when the model said the goal is done, 1 when the run stopped, 2 when it could not start.
 func run(goal: String, udid: String, method: ControlMethod, stepLimit: Int?, log directory: String?) async -> Int32 {
-    let environment = ProcessInfo.processInfo.environment
-    var models = ModelSettings()
-    for role in ModelRole.allCases {
-        let names = EndpointVariables(role)
-        if let url = environment[names.url] {
-            guard let url = URL(string: url) else {
-                log("\(names.url) is not a URL")
-                return 2
-            }
-            models[role].baseURL = url
-        }
-        models[role].model = environment[names.model] ?? models[role].model
-        models[role].apiKey = environment[names.key] ?? names.fallbackKey.flatMap { environment[$0] } ?? ""
+    let models: ModelSettings
+    do {
+        models = try ModelSettings(environment: ProcessInfo.processInfo.environment)
+    } catch {
+        log("\(error)")
+        return 2
     }
     let missing = models.missing(for: method)
     guard missing.isEmpty else {
@@ -51,7 +22,7 @@ func run(goal: String, udid: String, method: ControlMethod, stepLimit: Int?, log
         return 2
     }
 
-    let phone: FramePhone
+    var phone: FramePhone
     let recorder: RunRecorder?
     do {
         phone = try await SimPhone.start(axe: AXe.locate(), udid: udid)
@@ -66,7 +37,12 @@ func run(goal: String, udid: String, method: ControlMethod, stepLimit: Int?, log
     }
     log("running \(method.rawValue) on \(udid): \(method.needs.map { "\($0.rawValue) \(models[$0].model)" }.joined(separator: ", "))")
 
-    var loop = AgentLoop(phone: phone, decider: method.makeDecider(models))
+    // The found apps live for this run only: each simulator has its own apps, and a run should not depend on the one
+    // before it.
+    let apps = KnownApps()
+    phone.appCheck = method.makeAppCheck(models)
+    phone.apps = apps
+    var loop = AgentLoop(phone: phone, decider: method.makeDecider(models), apps: apps)
     if let stepLimit { loop.stepLimit = stepLimit }
     let end = await loop.run(goal: goal, ask: answer) { event in
         guard case let .step(record) = event else { return }

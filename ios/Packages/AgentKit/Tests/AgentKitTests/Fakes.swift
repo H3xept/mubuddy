@@ -114,19 +114,30 @@ actor FakeDecider: Decider {
 /// A locator with one fixed answer, or one error, that records each target.
 actor FakeLocator: Locator {
     private let answer: Result<Location, ModelClientError>
+    private let holdsAnswer: Result<Bool, ModelClientError>
     private(set) var targets: [String] = []
+    /// The text and the target of each `holds` call.
+    private(set) var checks: [[String]] = []
 
-    init(_ location: Location) {
+    /// `holds` answers whether the text shows in the target.
+    init(_ location: Location, holds: Result<Bool, ModelClientError> = .success(true)) {
         answer = .success(location)
+        holdsAnswer = holds
     }
 
     init(error: ModelClientError) {
         answer = .failure(error)
+        holdsAnswer = .failure(error)
     }
 
     func locate(_ target: String, in screen: Screenshot) throws -> Location {
         targets.append(target)
         return try answer.get()
+    }
+
+    func holds(_ text: String, in target: String, on screen: Screenshot) throws -> Bool {
+        checks.append([text, target])
+        return try holdsAnswer.get()
     }
 }
 
