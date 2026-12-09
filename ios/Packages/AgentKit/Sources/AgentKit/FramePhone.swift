@@ -54,11 +54,12 @@ public struct FramePhone: Phone {
     /// Runs the steps of `action` and returns the first result that is not `ok` at once: the next screenshot shows
     /// what it did. Otherwise waits until the screen is quiet; `.unchanged` when no new frame arrived. A `wait` is
     /// never `.unchanged`, and it settles only when the screen changed during it: on a still screen the bound would
-    /// only make it longer.
+    /// only make it longer. Every `home` runs with the check of `home()`.
     public func perform(_ action: AgentAction) async throws -> ActionResult {
+        if case .home = action { return try await home() }
         let before = try await sequence()
         for step in ActionPlanner.steps(for: action) {
-            let result = try await execute(step)
+            let result = try await run(step)
             guard result == .ok else { return result }
         }
         if case .wait = action {
@@ -66,6 +67,40 @@ public struct FramePhone: Phone {
             return .ok
         }
         return try await settle(after: before) == .unchanged ? .unchanged : .ok
+    }
+
+    /// One step of a longer action. A `home` that left the screen as it was does not end the action: the phone can
+    /// be on the Home Screen already.
+    private func run(_ step: PlanStep) async throws -> ActionResult {
+        guard step == ActionPlanner.home else { return try await execute(step) }
+        let result = try await home()
+        return result == .unchanged ? .ok : result
+    }
+
+    /// The most `home` commands that one `home()` sends.
+    static let homeTries = 2
+
+    /// Sends `home` and waits until the screen is quiet. The board's swipe does not always leave the app
+    /// (docs/spikes.md), so `home` goes out once more when the screen still shows what it showed before. A new frame
+    /// does not prove that the app left: the app in front can redraw by itself, as HIDPhone does during a run. So
+    /// `SameScreen` compares the frame from before with the quiet one. `.unchanged` when the screen stayed after the
+    /// last `home` too: the phone was on the Home Screen already, or every swipe missed.
+    private func home() async throws -> ActionResult {
+        let before = try await framesCall { try await frames.frame(after: 0, wait: .zero) }
+        var seen = before?.seq ?? 0
+        for _ in 1...Self.homeTries {
+            let result = try await execute(ActionPlanner.home)
+            guard result == .ok else { return result }
+            switch try await settle(after: seen) {
+            case .unchanged:
+                continue
+            case .settled(let frame), .changing(let frame):
+                // With no frame from before, nothing says that the screen stayed.
+                guard let before, SameScreen.holds(before.jpeg, frame.jpeg) else { return .ok }
+                seen = frame.seq
+            }
+        }
+        return .unchanged
     }
 
     private func sequence() async throws -> UInt64 {

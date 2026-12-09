@@ -12,6 +12,7 @@
 #define SETTLE_MS     60 /* move -> press: iOS ignores X/Y in a report that changes a button */
 #define CLICK_HOLD_MS 60
 #define PRESS_MS      30   /* press -> first drag step: more than one connection interval (15 ms) */
+#define LIFT_MS       20   /* last flick step -> lift: with STEP_MS, more than one interval */
 #define STEP_MS       8    /* one report per step while gliding */
 #define GLIDE_STEP    245  /* of 32767 per step: a list scrolls as far as it is dragged */
 #define FLICK_STEP    2000 /* a fast stroke for system gestures (Home) */
@@ -242,13 +243,26 @@ int act_drag(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, uint32_t ms)
 	return hid_mouse_buttons(0);
 }
 
+/* The press, a fast stroke from where the pointer is to (x, y), and the lift. */
+static int flick_to(uint16_t x, uint16_t y)
+{
+	TRY(hid_mouse_buttons(HID_BUTTON_LEFT));
+	/* As in a drag, the press travels alone. */
+	wait_ms(PRESS_MS);
+	TRY_PRESSED(glide(x, y, FLICK_STEP));
+	/* The lift travels alone too. It came STEP_MS after the last step, so both could share a
+	 * connection event, and after 1 of 7 Home swipes iOS kept the touch down where the stroke
+	 * ended. The pause stays short: a lingering stroke opens the App Switcher.
+	 */
+	wait_ms(LIFT_MS);
+	return hid_mouse_buttons(0);
+}
+
 int act_flick(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2)
 {
 	TRY(ready());
 	TRY(point(x1, y1));
-	TRY(hid_mouse_buttons(HID_BUTTON_LEFT));
-	TRY_PRESSED(glide(x2, y2, FLICK_STEP));
-	return hid_mouse_buttons(0);
+	return flick_to(x2, y2);
 }
 
 int act_home(void)
@@ -261,10 +275,7 @@ int act_home(void)
 	 */
 	TRY(point(mid, HID_ABS_MAX * 995 / 1000));
 	TRY(point(mid, HID_ABS_MAX));
-	TRY(hid_mouse_buttons(HID_BUTTON_LEFT));
-	/* A fast stroke with no pause before the lift: a lingering one opens the App Switcher. */
-	TRY_PRESSED(glide(mid, HID_ABS_MAX * 15 / 100, FLICK_STEP));
-	return hid_mouse_buttons(0);
+	return flick_to(mid, HID_ABS_MAX * 15 / 100);
 }
 
 #endif

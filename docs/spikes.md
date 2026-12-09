@@ -364,3 +364,89 @@ board touches are both open.
 **Decision.** `BoardLink` has no CoreBluetooth restore identifier yet, although PLAN §6 asks for one. **Reason.** State
 restoration helps only when iOS ends the app in the background, and no run has measured that. The background run
 above decides.
+
+## The agent run on the phone: leaving the app in front
+
+Runs on 9 December 2026 with the iPhone 16 and the board on the Mac's USB port. The app sent its commands over
+Bluetooth; the Mac sent the others over the serial port. For the runs before 12:00 the phone was on the Mac's USB cable,
+and `idevicesyslog` recorded its log. In that log, SpringBoard writes `beginning transition to mode: 1` when the Home
+Screen comes to the front. A build with a file log, which is not in the code, wrote one line per second with the app's
+state and `backgroundTimeRemaining`.
+
+### The run goes on in the background
+
+**Expected.** The plan held that the board's `status` notifications keep the app running after the agent leaves it.
+The 10-minute run that would test this was skipped on 8 December (see "Not run" above).
+
+**Observed.** In the run from 11:27:52 the app was in the state `background` from 11:27:53 to 11:29:24, for 91 s. The
+file log has a line for each of these seconds, each with an unlimited `backgroundTimeRemaining`. The run opened Safari,
+searched, and ended with `done` while the app was still in the background. On the simulator, iOS suspended the app
+after about 30 s. Not shown: a run longer than 91 s, and whether the "Done" notification arrived, which Leo did not
+confirm.
+
+### The `home` swipe stayed held once
+
+**Observed on firmware 0.3.1.** After 1 of 7 `home` commands the card of the app in front stopped at 15 % of the
+screen height, where the stroke of `act_home` ends, and stayed there. `info` showed `buttons=0`. `reset` changed
+nothing. `xcrun devicectl device process launch` did not return while the card was held. The card went away when the
+board was unplugged.
+
+**Inference.** `act_home` sent the press and the first step 0 ms apart, and the lift 8 ms after the last step. A
+connection event comes every 11.25 to 15 ms, so the press or the lift could arrive together with a move. The same
+pattern gave a second press in a drag on 0.3.0 (`docs/firmware.md`, "Known gaps"). No log shows which reports iOS
+got in the held swipe.
+
+**Decision.** Since 0.3.2, `act_home` and `act_flick` wait 30 ms after the press, and 20 ms more before the lift, which
+then comes 28 ms after the last step. The upstream agent sends the press, each step and the lift as separate Bluetooth
+commands, so its press and lift never share a connection event with a move.
+
+**Measured on 0.3.2.** The bench page was in front in Safari, changed for this run to report when it leaves the
+screen. The Mac opened the page with `devicectl device process launch --payload-url` before each swipe. 10 of 10
+`home` commands left Safari, 0.78 to 0.90 s after the board's reply, and the launch before the next swipe returned each
+time. Leo watched the phone and saw the swipes work. At a rate of 1 in 7, 10 good swipes in a row have a chance of
+about 21 %, so the runs do not prove that the held swipe is gone.
+
+The bench on 0.3.2 passed 7 of its 8 checks: 20 of 20 rapid taps, the drag with its press 0.3 px and its lift 0.1 px
+from the targets, the idle release and the keyboard. The accuracy check missed 2 of 9 taps. The two points are
+(0.85, 0.30) and, right after it, (0.15, 0.55) of the screen: in 6 of 6 more pairs both taps did not reach the page,
+and 6 of 6 taps at (0.50, 0.55) did. Inference, not checked on the screen: the first tap hits the AssistiveTouch
+button, and the second tap closes its menu. The `tap` code is the same in 0.3.1 and 0.3.2.
+
+### `key cmd+h` stopped working within one board boot
+
+**Observed.** At 11:25, `key cmd+h` from the serial port brought the Home Screen to the front 5 times of 5. From
+11:42:53 it did so 0 times of 11, and Leo saw `key cmd+h` and `key cmd+space` do nothing in Settings. The board ran
+from 11:24:20 to 11:49:10 without a restart, so one boot has both results. For each of the 11 commands the phone's log
+shows the four key events (Cmd down, H down, Cmd up, H up) in `backboardd`, the keyboard focus on the app in front,
+and "Keyboard receives keyEvent" from UIKit in that app. It shows no transition of SpringBoard. So the keys reached
+the phone, and iOS gave them to the app. A board that was unplugged and plugged in again, and a text field with the
+focus, did not change the result. The cause is not established.
+
+The upstream agent records the same over Bluetooth: "cmd+h with an app in front did nothing six times out of six
+(Settings, Weather; 2026-11-26)". It leaves an app with a flick from the home bar and checks the screen after it.
+
+**Decision.** The `home` action stays the board's `home` swipe. `open_app` still sends `key cmd+space`, which was dead
+in the same minutes; that is open.
+
+### The app checks the screen after `home`
+
+**Observed.** While HIDPhone is in front during a run, it redraws its step list, so a new frame arrives after a `home`
+that did nothing, and the result of the action was `ok`. In the run from 11:42:50 the model sent `home` four times,
+each time with the result `ok` and HIDPhone still in front, and then gave up.
+
+**Decision.** `FramePhone` compares the frame from before `home` with the quiet frame after it and sends `home` once
+more when the screen stayed (`docs/protocol.md` section 3). The limit of the comparison is 0.05. In the runs from
+11:17:45 and 11:42:50, where HIDPhone stayed in front, the 17 pairs of frames from one step to the next differ by 0.000
+to 0.023. In the run from 11:27:52, Safari opening, its address bar opening, and a text typed into the bar differ by
+0.63, 0.69 and 0.12.
+
+Not built: the upstream rule that sends no flick on the Home Screen, where upstream saw a flick open the App Switcher.
+It needs text recognition to know the Home Screen. Here a `home` on the Home Screen that changes nothing is followed
+by a second `home`.
+
+### Other values from the same runs
+
+- One `type` lost its last four characters, `rona`.
+- `z-ai/glm-5.4` answered with prose in place of the JSON object once or twice per run. The run from 11:17:45 ended as
+  `stuck` after three steps in a row with no action: two taps whose target Jev did not find, and one prose answer.
+- One `make ios-install` stayed in its CodeSign step for 400 s.

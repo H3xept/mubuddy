@@ -16,6 +16,9 @@ public enum ActionPlanner {
     /// The most text bytes one `type` command carries.
     public static let maxTypeChunkBytes = 200
 
+    /// The step that leaves the app in front. `FramePhone` checks the screen after it.
+    public static let home = PlanStep.command("home")
+
     /// A swipe is a drag across the middle of the screen over this length, 0...1000 on the screenshot, and time. On
     /// the rig a drag of 500 up (`drag 16384 26214 16384 9830 400`) scrolled a list by about a page.
     static let swipeLength = 500
@@ -48,10 +51,10 @@ public enum ActionPlanner {
         case let .key(combo):
             return [.command("key \(combo)")]
         case .home:
-            return [.command("home")]
+            return [home]
         case let .openApp(name):
             // Home comes first: on the simulator `cmd+space` opens Spotlight only from the home screen.
-            return [.command("home"), .pause(milliseconds: 1000), .command("key cmd+space"), .pause(milliseconds: 600)]
+            return [home, .pause(milliseconds: 1000), .command("key cmd+space"), .pause(milliseconds: 600)]
                 + typingSteps(for: name)
                 + [.pause(milliseconds: 400), .command("key return")]
         case let .wait(ms):

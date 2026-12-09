@@ -308,6 +308,34 @@ static void a_drag_sends_its_press_alone(void)
 	}
 }
 
+/* A flick's press and lift each have more than a connection event to themselves. */
+static void check_press_and_lift_travel_alone(void)
+{
+	const struct report *press = first_of(BUTTONS, HID_BUTTON_LEFT);
+	const struct report *lift = &reports[report_count - 1];
+
+	CHECK(press != NULL && press + 1 < lift);
+	if (press == NULL || press + 1 >= lift) {
+		return;
+	}
+	check_report(report_count - 1, BUTTONS, 0, 0);
+	CHECK(press[1].kind == MOVE);
+	CHECK(press[1].at_ms - press->at_ms > 15);
+	CHECK(lift[-1].kind == MOVE);
+	CHECK(lift->at_ms - lift[-1].at_ms > 15);
+}
+
+static void a_flick_and_a_home_send_press_and_lift_alone(void)
+{
+	reset();
+	CHECK_INT(act_flick(1000, 30000, 1000, 2000), 0);
+	check_press_and_lift_travel_alone();
+
+	reset();
+	CHECK_INT(act_home(), 0);
+	check_press_and_lift_travel_alone();
+}
+
 static void a_move_by_stays_on_the_screen(void)
 {
 	reset();
@@ -397,6 +425,7 @@ int main(void)
 	a_tap_moves_then_presses_then_releases();
 	a_drag_takes_the_time_it_was_given();
 	a_drag_sends_its_press_alone();
+	a_flick_and_a_home_send_press_and_lift_alone();
 	a_move_by_stays_on_the_screen();
 	no_failure_leaves_the_button_down();
 	long_gestures_keep_the_watchdog_fed();
