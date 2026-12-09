@@ -19,6 +19,7 @@ ControlMethod  the methods, their names, the model roles each needs, and makeDec
 ModelClient    OpenAI-compatible chat/completions with one image     } both send through HTTPTransport.send:
 JevClient      TypeSafe's question-answering API (Choice, Noul, Box) } one error type, one retry rule
 RunRecorder    one directory per run: run.json, steps.jsonl, NNN.jpg
+RunStatus      the run in a few words for the Dynamic Island and the notifications: thinking, trouble, a question, the end
 ```
 
 A new control method is one new `Decider` and one new `ControlMethod` case. The loop, the phone and the settings
@@ -136,6 +137,7 @@ cannot press keys, so `text` ends with `\n` to submit.
 - `ModelRole.check(_:)`: the settings screen's Test button. It sends a 320 x 320 red JPEG and asks its colour, in one word (chat) or as a Choice of four colours (Jev), and passes only when the answer is red. That proves the server, the key, the model name and image input: a server that drops the image cannot know the colour. It sends one request with no retry, so it takes at most the client's timeout (60 s chat, 30 s Jev).
 - `Screenshot.fitted(maxSide:quality:)`: shrinks the long side with ImageIO and re-encodes the JPEG. A screenshot that already fits comes back unchanged.
 - `RunRecorder`: `run.json` holds the `info` it was given (never a key) and, at the end, `end` and `text`. Each line of `steps.jsonl` holds the step, its `title`, the decision's fields (`x`, `y` and `target` for a located tap), the grounding's `confidence` and `box`, the result, and the seconds of the decision and of the action. `NNN.jpg` is the screenshot of step NNN.
+- `RunStatus`: what the app shows of a run outside the app, in its Live Activity and its notifications. `after(record)` gives the next step `trouble` when `record` gave no action, or its action failed or left the screen unchanged (a `wait` excepted, as in the stuck rule), and `thinking` otherwise. `ended(end, steps:)` gives `done`, `stopped` for the user's Stop, and `failed` with a title for every other reason (`Stuck`, `Gave up`, `No answer`, `Out of steps`, `Phone error`, `Model error`). `needsUser` is true for a question, `done` and `failed`: the app alerts only for these. A `detail` is one line of at most 200 characters, because ActivityKit refuses a state above 4 KB.
 
 ## Test
 

@@ -1,4 +1,4 @@
-# XcodeGen spec. `make ios-generate` writes HIDPhone.xcodeproj and both Info.plist files from it; git ignores them.
+# XcodeGen spec. `make ios-generate` writes HIDPhone.xcodeproj and the three Info.plist files from it; git ignores them.
 name: HIDPhone
 options:
   deploymentTarget:
@@ -13,7 +13,7 @@ packages:
     path: Packages/AgentKit
 settings:
   base:
-    # Free Personal Team: 10 new App IDs per 7 days. Keep exactly the two bundle IDs below.
+    # Free Personal Team: 10 new App IDs per 7 days. Keep exactly the three bundle IDs below.
     DEVELOPMENT_TEAM: A25CNQ56VR
     CODE_SIGN_STYLE: Automatic
     SWIFT_VERSION: "6.0"
@@ -26,9 +26,10 @@ targets:
   HIDPhone:
     type: application
     platform: iOS
-    sources: [App]
+    sources: [App, Shared]
     dependencies:
       - target: HIDPhoneBroadcast
+      - target: HIDPhoneActivity
       - package: FrameKit
       - package: BoardKit
       - package: AgentKit
@@ -62,6 +63,8 @@ targets:
         # Keeps BoardKit's link to the board in the background. Whether the app keeps running there is not measured yet (docs/spikes.md, "The board link from the app").
         UIBackgroundModes:
           - bluetooth-central
+        # The Dynamic Island and the Lock Screen show the agent run (RunActivity). The app updates it itself, without push.
+        NSSupportsLiveActivities: true
   HIDPhoneBroadcast:
     type: app-extension
     platform: iOS
@@ -86,3 +89,20 @@ targets:
           NSExtensionPointIdentifier: com.apple.broadcast-services-upload
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SampleHandler
           RPBroadcastProcessMode: RPBroadcastProcessModeSampleBuffer
+  HIDPhoneActivity:
+    type: app-extension
+    platform: iOS
+    sources: [ActivityWidget, Shared]
+    dependencies:
+      - package: AgentKit
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.leonardocascianelli.hidphone.activity
+    info:
+      path: ActivityWidget/Info.plist
+      properties:
+        CFBundleDisplayName: HIDPhone
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension

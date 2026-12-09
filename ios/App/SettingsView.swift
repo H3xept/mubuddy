@@ -44,6 +44,7 @@ struct SettingsView: View {
                 } footer: {
                     Text("Keys stay in this iPhone's keychain.")
                 }
+                RunAlertsSection()
                 Section {
                     choice("Frame rate cap", $capture.config.fpsCap, [1, 2, 5, 10, 15, 30]) { "\($0.formatted()) fps" }
                     choice("Long side", $capture.config.maxEdge, [640, 960, 1280, 1920, 2560]) { "\($0) px" }

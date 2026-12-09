@@ -3,8 +3,9 @@ import UIKit
 import UserNotifications
 
 /// Tells the user about the run while HIDPhone is not in front, as on the phone once the agent leaves the app: a
-/// question, whose reply field answers it, and the end of the run. In front the Agent tab shows both, so nothing is
-/// posted then.
+/// question, whose reply field answers it, and the end of the run, titled by its `RunStatus` (Done, Stuck, Gave up).
+/// In front the Agent tab shows both, so nothing is posted then. While the broadcast runs, iOS shows no banner unless
+/// Settings › Notifications › Screen Sharing allows it; `RunActivity` alerts in the Dynamic Island either way.
 @MainActor
 final class RunNotifier: NSObject, @preconcurrency UNUserNotificationCenterDelegate {
     /// Gets the reply to the open question.
@@ -33,12 +34,13 @@ final class RunNotifier: NSObject, @preconcurrency UNUserNotificationCenterDeleg
         _ = try? await center.requestAuthorization(options: [.alert, .sound])
     }
 
-    func ask(_ question: String) {
+    func ask(_ question: String, goal: String) {
         guard isAway else { return }
         let id = UUID().uuidString
         self.question = id
         let content = UNMutableNotificationContent()
         content.title = "The agent asks"
+        content.subtitle = goal
         content.body = question
         content.categoryIdentifier = Self.questionCategory
         content.sound = .default
@@ -53,18 +55,13 @@ final class RunNotifier: NSObject, @preconcurrency UNUserNotificationCenterDeleg
     }
 
     /// Returns once iOS has the notification, so that the app may be suspended after it.
-    func ended(_ end: RunEnd) async {
+    func ended(_ status: RunStatus, goal: String) async {
         clearQuestion()
         guard isAway else { return }
         let content = UNMutableNotificationContent()
-        switch end {
-        case let .done(summary):
-            content.title = "Done"
-            content.body = summary
-        case let .stopped(reason):
-            content.title = "Stopped"
-            content.body = reason.text
-        }
+        content.title = status.title
+        content.subtitle = goal
+        content.body = status.detail.isEmpty ? "The run ended after \(status.step) steps." : status.detail
         content.sound = .default
         try? await center.add(UNNotificationRequest(identifier: "end", content: content, trigger: nil))
     }

@@ -33,6 +33,10 @@ struct HIDPhoneApp: App {
             .task(id: scenePhase) {
                 if scenePhase == .active { await capture.poll() }
             }
+            // Back in the app, the Agent tab shows the end of the last run, so its Live Activity goes.
+            .onChange(of: scenePhase, initial: true) {
+                if scenePhase == .active { run.dismissActivity() }
+            }
         }
     }
 }

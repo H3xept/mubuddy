@@ -10,7 +10,8 @@ import UIKit
 ///
 /// On the phone the agent's first action leaves the app. A background task keeps the run going from Run to its end,
 /// for as long as iOS grants it; whether the board's `status` notifications (`bluetooth-central`) keep the app running
-/// past that is not measured (docs/spikes.md). Meanwhile `RunNotifier` brings a question and the end to the user.
+/// past that is not measured (docs/spikes.md). Meanwhile `RunActivity` shows the run in the Dynamic Island, and
+/// `RunNotifier` brings a question and the end to the user.
 @MainActor @Observable
 final class RunModel {
     enum Phase: Equatable {
@@ -52,6 +53,7 @@ final class RunModel {
     private var pending: (answer: CheckedContinuation<String?, Never>, limit: Task<Void, Never>)?
     private var background = UIBackgroundTaskIdentifier.invalid
     private let notifier = RunNotifier()
+    private let activity = RunActivity()
 
     init(settings: AgentSettings, frames: FrameClient, board: BoardSession) {
         self.settings = settings
@@ -89,6 +91,7 @@ final class RunModel {
         steps = []
         phase = .looking(step: 1)
         started = .now
+        activity.start(goal: goal)
         // A phone lock ends the broadcast, and with it the run. This keeps the phone awake only while HIDPhone is in
         // front; once the agent leaves the app, Auto-Lock counts again.
         UIApplication.shared.isIdleTimerDisabled = true
@@ -114,7 +117,9 @@ final class RunModel {
                     }
                 })
             try? recorder?.finish(end)
-            await notifier.ended(end)
+            let status = RunStatus.ended(end, steps: steps.count)
+            await notifier.ended(status, goal: goal)
+            await activity.finish(status)
             finish(end)
         }
     }
@@ -125,6 +130,7 @@ final class RunModel {
         if let task {
             task.cancel()
             phase = .stopping
+            activity.show(.stopping(step: steps.count + 1))
         }
         reply(nil)
         Task { await board.abort() }
@@ -142,6 +148,13 @@ final class RunModel {
         pending.answer.resume(returning: answer)
     }
 
+    /// Removes the Live Activity of an ended run: the user is back in the app, whose Agent tab shows the end. Does
+    /// nothing during a run.
+    func dismissActivity() {
+        guard task == nil else { return }
+        activity.dismiss()
+    }
+
     private func ask(_ question: String) async -> String? {
         // Stop runs on the main actor too: before this point it cancelled the task, after it, it resumes the answer.
         guard !Task.isCancelled else { return nil }
@@ -152,7 +165,8 @@ final class RunModel {
                 reply(nil)
             }
             pending = (answer, limit)
-            notifier.ask(question)
+            activity.show(.asking(question, step: steps.count + 1))
+            notifier.ask(question, goal: goal)
         }
     }
 
@@ -163,6 +177,7 @@ final class RunModel {
     private func add(_ step: Step) {
         steps.append(step)
         show(.looking(step: step.id + 1))
+        if phase != .stopping { activity.show(.after(step.record)) }
     }
 
     private func finish(_ end: RunEnd) {

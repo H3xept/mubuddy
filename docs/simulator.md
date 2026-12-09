@@ -152,6 +152,11 @@ AXe.stopAll()                                                     // before the 
   background task lasted, and then iOS suspended the app; a reply to the question notification woke it, and the run
   went on to its end and its notification. Whether the board's `status` notifications keep the app running on the
   phone is not shown.
+- **The Dynamic Island and the notification banners during a broadcast.** `simctl io screenshot` leaves the island out,
+  so a check of the run's Live Activity on the simulator reads the Lock Screen or Notification Centre (`axe swipe` down
+  from the top-left corner) and the `com.apple.activitykit` log, whose `alert` category records each alert. The
+  simulator has no broadcast, so it shows the notifications that the phone silences while one runs (Settings ›
+  Notifications › Screen Sharing).
 - **Paste with a hardware key.** `key cmd+v` reached the simulator, but the Reminders title field did not paste with it
   in our test on iOS 27.2, also when AXe sent the keys alone. A goal that types emoji or other non-ASCII text through
   the clipboard may not complete on the rig.

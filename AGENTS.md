@@ -66,7 +66,7 @@ A change under `ios/` is done when steps 1 and 2 pass, step 3 shows the behaviou
 6. **`cmd.c`, `keys.c`, and `actions.c` stay free of Bluetooth and driver headers.** The host tests compile them against `firmware/tests/host/stubs/`. A new Zephyr macro in these files needs a stub.
 7. **Every gesture that presses also releases, on every error path.** `test_actions.c` fails each report of each gesture in turn to prove it. Add a new gesture to that list.
 8. **`firmware/VERSION` is the firmware version.** `info` reports it as `fw=`. Raise it when the command protocol changes.
-9. **The iOS project has exactly two bundle IDs.** They are `com.leonardocascianelli.hidphone` and `com.leonardocascianelli.hidphone.broadcast`. The free Personal Team allows 10 new App IDs per 7 days, so a new target reuses one of the two.
+9. **The iOS project has exactly three bundle IDs.** They are `com.leonardocascianelli.hidphone`, `com.leonardocascianelli.hidphone.broadcast` and `com.leonardocascianelli.hidphone.activity`. The free Personal Team allows 10 new App IDs per 7 days, so new code goes into one of the three targets.
 10. **`xcodebuild` cannot create a provisioning profile.** After a change to an entitlement or a capability in `ios/project.yml`, run `make ios-provision`, which builds once in the Xcode app. A free-team profile expires after 7 days; the same command renews it.
 11. **`codesign` can wait for a macOS dialog that only the owner can answer.** When a build stays in its CodeSign step for more than 60 s, tell the owner and wait for the answer.
 12. **A phone lock ends the broadcast.** A check that needs frames needs an unlocked phone for its whole length, and an automatic lock counts. `devicectl device process launch` also fails on a locked phone.
