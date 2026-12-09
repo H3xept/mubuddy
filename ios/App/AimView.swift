@@ -49,7 +49,7 @@ struct AimView: View {
             layout {
                 LivePreview { point, frameSize in aim(at: point, frameSize: frameSize) }
                 VStack(alignment: .leading, spacing: 8) {
-                    StatusPill(board)
+                    StatusRow(name: "Board", systemImage: "cpu", status: StatusSummary(board))
                     Text(note ?? "Tap the preview. The board taps the same point of this screen.")
                         .font(.footnote)
                     ScrollView {

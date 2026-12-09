@@ -5,6 +5,8 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(CaptureModel.self) private var capture
     @Environment(AgentSettings.self) private var agent
+    /// True for 2 s after Copy, as the button's confirmation.
+    @State private var copied = false
 
     var body: some View {
         @Bindable var capture = capture
@@ -26,10 +28,14 @@ struct SettingsView: View {
                 }
                 Section {
                     ForEach(agent.method.needs) { role in
+                        let ready = !agent.models.missing(for: agent.method).contains(role)
                         NavigationLink {
                             EndpointEditor(role: role, baseURL: agent.models[role].baseURL)
                         } label: {
-                            LabeledContent(role.title, value: modelState(role))
+                            LabeledContent(role.title) {
+                                Text(ready ? agent.models[role].model : "Not set up")
+                                    .foregroundStyle(ready ? Color.secondary : .orange)
+                            }
                         }
                         .accessibilityIdentifier("settings.model.\(role.rawValue)")
                     }
@@ -50,11 +56,19 @@ struct SettingsView: View {
                 Section {
                     Toggle("Serve on LAN", isOn: $capture.config.lan)
                     if let error = capture.configError {
-                        Text(error).foregroundStyle(.red)
+                        Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
                     }
                     if capture.config.lan, let url = lanURL {
                         Text(url).font(.footnote.monospaced()).textSelection(.enabled)
-                        Button("Copy") { UIPasteboard.general.string = url }
+                        Button(copied ? "Copied" : "Copy Address", systemImage: copied ? "checkmark" : "doc.on.doc") {
+                            UIPasteboard.general.string = url
+                            copied = true
+                        }
+                        .task(id: copied) {
+                            guard copied else { return }
+                            try? await Task.sleep(for: .seconds(2))
+                            copied = false
+                        }
                     }
                 } header: {
                     Text("Network")
@@ -64,11 +78,6 @@ struct SettingsView: View {
             }
             .navigationTitle("Settings")
         }
-    }
-
-    /// The model name, or "Not set up" while the role cannot work.
-    private func modelState(_ role: ModelRole) -> String {
-        agent.models.missing(for: agent.method).contains(role) ? "Not set up" : agent.models[role].model
     }
 
     private func choice<Value: Hashable>(_ title: String, _ value: Binding<Value>, _ options: [Value], label: @escaping (Value) -> String) -> some View {

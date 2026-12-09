@@ -24,6 +24,8 @@ struct LivePreview: View {
                             }
                         }
                     }
+                    .clipShape(.rect(cornerRadius: 10))
+                    .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.separator).allowsHitTesting(false) }
             } else {
                 ContentUnavailableView("No preview", systemImage: "rectangle.dashed", description: Text("The screen shows here while the broadcast runs."))
             }

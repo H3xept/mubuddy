@@ -5,7 +5,8 @@ import Observation
 import UIKit
 
 /// Hosts one agent run at a time: its state for the Agent tab, Stop, and the answer to a question. The steps and the end
-/// of the last run stay until the next run starts. Each run is logged to `Application Support/Runs/<yyyyMMdd-HHmmss-SSS>/`.
+/// of the last run stay until the next run starts or the user clears them. Each run is logged to
+/// `Application Support/Runs/<yyyyMMdd-HHmmss-SSS>/`.
 ///
 /// On the phone the agent's first action leaves the app. A background task keeps the run going from Run to its end,
 /// for as long as iOS grants it; whether the board's `status` notifications (`bluetooth-central`) keep the app running
@@ -61,6 +62,14 @@ final class RunModel {
 
     /// True from Run until the run's task ends, Stop included.
     var isActive: Bool { task != nil }
+
+    /// Forgets the last run and its goal, so that the Agent tab is empty again. Does nothing during a run.
+    func clear() {
+        guard task == nil else { return }
+        steps = []
+        phase = .idle
+        goal = ""
+    }
 
     func start() {
         guard task == nil else { return }
