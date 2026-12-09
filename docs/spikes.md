@@ -409,8 +409,9 @@ about 21 %, so the runs do not prove that the held swipe is gone.
 The bench on 0.3.2 passed 7 of its 8 checks: 20 of 20 rapid taps, the drag with its press 0.3 px and its lift 0.1 px
 from the targets, the idle release and the keyboard. The accuracy check missed 2 of 9 taps. The two points are
 (0.85, 0.30) and, right after it, (0.15, 0.55) of the screen: in 6 of 6 more pairs both taps did not reach the page,
-and 6 of 6 taps at (0.50, 0.55) did. Inference, not checked on the screen: the first tap hits the AssistiveTouch
-button, and the second tap closes its menu. The `tap` code is the same in 0.3.1 and 0.3.2.
+and 6 of 6 taps at (0.50, 0.55) did. Inference: the first tap hits the AssistiveTouch button, and the second tap closes
+its menu. The frames of the agent run 12 minutes later show that button at about (0.90, 0.28) of the screen; at 12:27
+it was at (0.88, 0.78). The `tap` code is the same in 0.3.1 and 0.3.2.
 
 ### `key cmd+h` stopped working within one board boot
 
@@ -443,6 +444,14 @@ to 0.023. In the run from 11:27:52, Safari opening, its address bar opening, and
 Not built: the upstream rule that sends no flick on the Home Screen, where upstream saw a flick open the App Switcher.
 It needs text recognition to know the Home Screen. Here a `home` on the Home Screen that changes nothing is followed
 by a second `home`.
+
+**Measured with the check.** One run from 13:24:29 on firmware 0.3.2, with the goal "Download the top trending app
+from App Store and open it". Leo pressed Run with HIDPhone in front, and the frame of step 1 shows the Home Screen, so
+the `home` at the start of the run left the app. The run log does not say whether one `home` or two went out.
+`open_app` then brought the App Store to the front, so `key cmd+space` worked in this run. It took 8.9 s from the
+Home Screen, where both `home` commands of the check go out. At 12:27, without the check, an `open_app` from the Home
+Screen took 3.7 s. Leo stopped the run at step 4. Not shown on the phone: a first `home` that misses and a second one
+that leaves the app.
 
 ### Other values from the same runs
 
