@@ -6,7 +6,7 @@ import UIKit
 
 /// Hosts one agent run at a time: its state for the Agent tab, Stop, and the answer to a question. The steps and the end
 /// of the last run stay until the next run starts or the user clears them. Each run is logged to
-/// `Application Support/Runs/<yyyyMMdd-HHmmss-SSS>/`.
+/// `runsDirectory/<yyyyMMdd-HHmmss-SSS>/`, where the Past Runs sheet reads it.
 ///
 /// On the phone the agent's first action leaves the app. A background task keeps the run going from Run to its end,
 /// for as long as iOS grants it; whether the board's `status` notifications (`bluetooth-central`) keep the app running
@@ -37,6 +37,8 @@ final class RunModel {
     static let answerLimit = Duration.seconds(5 * 60)
     /// The run directories kept on the phone, the newest included. Each holds up to 30 screenshots of the phone.
     static let keptRuns = 20
+    /// `Application Support/Runs`. An export adds report.html to each run and index.html beside them.
+    nonisolated static let runsDirectory = URL.applicationSupportDirectory.appending(path: "Runs")
 
     var goal = ""
     private(set) var phase = Phase.idle
@@ -210,15 +212,17 @@ final class RunModel {
 
     /// A name for the new run's directory, after the older runs beyond `keptRuns` are deleted. Backups skip `Runs`:
     /// the screenshots show the user's phone. The names sort by time, and the milliseconds keep two runs in one second
-    /// apart.
+    /// apart. The index.html of an export is not a run, so it neither counts nor goes.
     private static func newRunDirectory() throws -> URL {
         let files = FileManager.default
-        var runs = URL.applicationSupportDirectory.appending(path: "Runs")
+        var runs = runsDirectory
         try files.createDirectory(at: runs, withIntermediateDirectories: true)
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try runs.setResourceValues(values)
-        let old = try files.contentsOfDirectory(at: runs, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
+        let old = try files.contentsOfDirectory(
+            at: runs, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)
+            .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
         for run in old.dropLast(keptRuns - 1) {
             try files.removeItem(at: run)

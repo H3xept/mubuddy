@@ -11,6 +11,7 @@ struct AgentView: View {
     @Environment(AgentSettings.self) private var settings
     @State private var answer = ""
     @State private var opened: RunModel.Step?
+    @State private var showsPastRuns = false
     @FocusState private var typing: Bool
     @FocusState private var answering: Bool
 
@@ -74,6 +75,10 @@ struct AgentView: View {
             .bottomBar { composer }
             .navigationTitle("Agent")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Past Runs", systemImage: "clock.arrow.circlepath") { showsPastRuns = true }
+                        .accessibilityIdentifier("agent.pastRuns")
+                }
                 if case .ended = run.phase {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("New Run", systemImage: "square.and.pencil") {
@@ -86,6 +91,7 @@ struct AgentView: View {
             }
         }
         .sheet(item: $opened) { StepDetail(step: $0) }
+        .sheet(isPresented: $showsPastRuns) { PastRunsView() }
         .sensoryFeedback(trigger: run.phase) { _, phase in
             guard case let .ended(end) = phase else { return nil }
             return end.isDone ? .success : .warning
