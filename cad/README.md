@@ -12,7 +12,8 @@ Four bought parts sit in pockets of the tray: the Pro Micro nRF52840 module, a 3
 |Path|Content|
 |---|---|
 |`shell.py`|The parametric CadQuery model: tray, lid, stand-ins of the bought parts, and the checks.|
-|`out/`|Written by `shell.py`: `tray.step`, `lid.step`, `assembly.step`, `tray.stl`, `lid.stl`, `print_plate.stl`, `params.json`, `checks.md`.|
+|`fdm_plate.py`|Turns `out/print_plate.stl` into a Bambu Studio project with supports in the ring groove only, slices it with the Bambu Studio command line, and checks the G-code.|
+|`out/`|Written by `shell.py`: `tray.step`, `lid.step`, `assembly.step`, `tray.stl`, `lid.stl`, `print_plate.stl`, `params.json`, `checks.md`. Written by `fdm_plate.py`: `print_plate.3mf`, `fdm_slice.md`.|
 |`out/render/`|Written by `shell.py`: one STL for each body and `manifest.json`, the input of the Blender scene. Git ignores it.|
 |`render/scene.py`|The Blender scene. It writes the images to `render/out/`, which git ignores.|
 |`deck/`|The presentation: `src/showcase.html`, the build scripts, `showcase.html` and `showcase.pdf`.|
@@ -21,12 +22,14 @@ Four bought parts sit in pockets of the tray: the Pro Micro nRF52840 module, a 3
 
 ```
 uv run cad/shell.py                                   # the model and the checks, 10 s
+uv run cad/fdm_plate.py                               # the print project and its slice checks, needs Bambu Studio
 /Applications/Blender.app/Contents/MacOS/Blender -b -P cad/render/scene.py -- --final \
     hero hero_bone ring_side exploded exploded_dark open macro mic top phone        # the images
 uv run cad/deck/build.py                              # the deck, needs Google Chrome
 ```
 
-`shell.py` exits with status 1 when a check fails.
+`shell.py` and `fdm_plate.py` exit with status 1 when a check fails.
+`fdm_plate.py` finds Bambu Studio in `/Applications`; set `BAMBU_STUDIO` to the binary when it lies elsewhere.
 Without `--final`, `scene.py` renders drafts at half size in a few seconds for each image.
 `deck/build.py` needs all ten images.
 
@@ -118,9 +121,10 @@ The microphone input is a proposal. Firmware 0.3.0 has no code that reads it.
 
 ## Print
 
-- FDM, 0.4 mm nozzle, 0.2 mm layers, PETG. `print_plate.stl` holds both parts in their print position.
+- FDM, 0.4 mm nozzle, 0.2 mm layers, PETG. Print `out/print_plate.3mf` in Bambu Studio: it holds both parts in their print position on a P2S with Bambu PETG Basic, and its supports are set. Another printer: change the printer in Bambu Studio; the painted supports stay. `print_plate.stl` holds the same plate without supports.
 - The tray prints with the phone face on the bed. The lid prints with the lid face on the bed.
-- The model needs no supports: the groove ceiling and the USB window are bridges.
+- The ring groove needs supports. It opens toward the bed, and its ceiling is a ring 4.6 mm wide. A slicer bridges that ring in one direction, so where the bridge lines run along the ring they cross the groove as chords: up to 28 mm in a Bambu Studio slice. A sagging ceiling pushes the ring out of the phone face, and the design allows 0.1 mm for that. `print_plate.3mf` paints the groove ceiling as a support enforcer and sets the supports to manual, so the groove is the only place with supports. `out/fdm_slice.md` proves this from the G-code. Pick the supports out of the groove before you fit the ring; the adhesive takes the rough ceiling.
+- The USB window needs no supports: it is a short bridge.
 - The grille holes lie in the first two layers of the lid. Open a hole that has closed with a 1.2 mm drill.
 - Both parts together are 18.9 cm³, about 24 g of solid PETG.
 - A clear or smoke filament shows the LED through the lid window. An opaque filament shows it through the 0.4 mm skin only when the filament is light.
