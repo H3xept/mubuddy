@@ -16,6 +16,12 @@ public struct FramePhone: Phone {
     /// action that changed nothing costs.
     static let settleBound = Duration.seconds(3)
     static let settleQuiet = Duration.seconds(1)
+    /// The wait of the check after a `home`. On the iPhone 16, Safari left the screen 0.78 to 0.90 s after the board's
+    /// reply (docs/spikes.md), so the bound of 1.5 s covers the swipe's animation, and the Home Screen does not load
+    /// in bursts as an app does: a quiet time of 0.5 s, 2.5 frame intervals at the 5 fps cap, ends the animation.
+    /// Twice the bound is what a `home` on the Home Screen costs.
+    static let homeBound = Duration.milliseconds(1500)
+    static let homeQuiet = Duration.milliseconds(500)
     /// How long `screenshot()` waits for a first frame: a capture's first frame arrives a moment after its start.
     static let firstFrameWait = Duration.seconds(5)
 
@@ -24,6 +30,8 @@ public struct FramePhone: Phone {
     private let execute: Executor
     private let settleBound: Duration
     private let settleQuiet: Duration
+    private let homeBound: Duration
+    private let homeQuiet: Duration
 
     /// - Parameters:
     ///   - noFrames: the text of the `PhoneError` when the frame server does not answer or has no frame. The user
@@ -31,17 +39,19 @@ public struct FramePhone: Phone {
     ///   - execute: runs each step of an action, in order.
     public init(frames: FrameClient, noFrames: String, execute: @escaping Executor) {
         self.init(frames: frames, noFrames: noFrames, settleBound: Self.settleBound, settleQuiet: Self.settleQuiet,
-                  execute: execute)
+                  homeBound: Self.homeBound, homeQuiet: Self.homeQuiet, execute: execute)
     }
 
     /// Shorter waits keep the tests fast.
-    init(frames: FrameClient, noFrames: String, settleBound: Duration, settleQuiet: Duration,
-         execute: @escaping Executor) {
+    init(frames: FrameClient, noFrames: String, settleBound: Duration, settleQuiet: Duration, homeBound: Duration,
+         homeQuiet: Duration, execute: @escaping Executor) {
         self.frames = frames
         self.noFrames = noFrames
         self.execute = execute
         self.settleBound = settleBound
         self.settleQuiet = settleQuiet
+        self.homeBound = homeBound
+        self.homeQuiet = homeQuiet
     }
 
     public func screenshot() async throws -> Screenshot {
@@ -91,7 +101,7 @@ public struct FramePhone: Phone {
         for _ in 1...Self.homeTries {
             let result = try await execute(ActionPlanner.home)
             guard result == .ok else { return result }
-            switch try await settle(after: seen) {
+            switch try await settle(after: seen, bound: homeBound, quiet: homeQuiet) {
             case .unchanged:
                 continue
             case .settled(let frame), .changing(let frame):
@@ -108,7 +118,11 @@ public struct FramePhone: Phone {
     }
 
     private func settle(after seq: UInt64) async throws -> ScreenChange {
-        try await framesCall { try await frames.settle(after: seq, bound: settleBound, quiet: settleQuiet) }
+        try await settle(after: seq, bound: settleBound, quiet: settleQuiet)
+    }
+
+    private func settle(after seq: UInt64, bound: Duration, quiet: Duration) async throws -> ScreenChange {
+        try await framesCall { try await frames.settle(after: seq, bound: bound, quiet: quiet) }
     }
 
     /// A frame server that does not answer, or answers with an error, means that the capture ended: on the phone the

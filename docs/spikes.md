@@ -453,6 +453,13 @@ Home Screen, where both `home` commands of the check go out. At 12:27, without t
 Screen took 3.7 s. Leo stopped the run at step 4. Not shown on the phone: a first `home` that misses and a second one
 that leaves the app.
 
+**After that run.** `open_app` lost its pause of 1 s after `home`, because the check already waits for the quiet
+screen. The wait of the check went from 1 s of quiet and at most 3 s to 0.5 s of quiet and at most 1.5 s: Safari left
+the screen 0.78 to 0.90 s after the board's reply in the 10 swipes above. On the simulator rig a `home` that changed
+nothing then took 3.5 s for its two commands, a `home` that left an app 1.6 s, and `open_app` 6.2 to 6.5 s from an app
+in front and 8.3 s from the home screen; each of the three `open_app` runs opened its app. No phone run has measured
+the new values.
+
 ### Other values from the same runs
 
 - One `type` lost its last four characters, `rona`.

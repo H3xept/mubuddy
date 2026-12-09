@@ -29,7 +29,8 @@ import Testing
     /// A phone with waits short enough for a test.
     private func phone(_ frames: FrameClient, execute: @escaping FramePhone.Executor) -> FramePhone {
         FramePhone(frames: frames, noFrames: Self.noFrames, settleBound: .milliseconds(300),
-                   settleQuiet: .milliseconds(100), execute: execute)
+                   settleQuiet: .milliseconds(100), homeBound: .milliseconds(300), homeQuiet: .milliseconds(100),
+                   execute: execute)
     }
 
     @Test func anActionAfterWhichNoFrameArrivesIsUnchanged() async throws {

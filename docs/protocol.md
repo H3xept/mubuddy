@@ -218,13 +218,13 @@ Each step, the model returns one JSON object. Coordinates are integers from 0 to
 | `type` | `text` (1 to 500 characters, counted as grapheme clusters) | See "Typing" |
 | `key` | `combo`: one word with no spaces, e.g. `cmd+space` | `key COMBO` |
 | `home` | none | `home`, then the check below |
-| `open_app` | `name`, with no line break | `home` with its check, pause 1000 ms, `key cmd+space`, pause 600 ms, NAME typed by the Typing rules, pause 400 ms, `key return` |
+| `open_app` | `name`, with no line break | `home` with its check, `key cmd+space`, pause 600 ms, NAME typed by the Typing rules, pause 400 ms, `key return` |
 | `wait` | `ms` (100 to 10000) | pause |
 | `done` | `summary` | none; the run ends |
 | `ask_user` | `question` | none; the run pauses |
 | `give_up` | `reason` | none; the run ends without the goal |
 
-**The check after `home`.** The board's swipe does not always leave the app in front. So after each `home` the app waits until the screen is quiet and compares that frame with the frame from before the command. Each frame becomes a grey thumbnail of 32 × 32 pixels, and the difference is the mean distance of the pixels, from 0 to 1. A difference of at most 0.05, or no new frame at all, means that the screen stayed, and the app sends `home` once more. One action sends at most two `home` commands. When the screen stayed after the second one too, the result of a `home` action is `ok, but the screen did not change`, and an `open_app` goes on, because the phone can be on the Home Screen already.
+**The check after `home`.** The board's swipe does not always leave the app in front. So after each `home` the app waits until the screen is quiet, for no new frame within 0.5 s and at most 1.5 s in all, and compares that frame with the frame from before the command. Each frame becomes a grey thumbnail of 32 × 32 pixels, and the difference is the mean distance of the pixels, from 0 to 1. A difference of at most 0.05, or no new frame at all, means that the screen stayed, and the app sends `home` once more. One action sends at most two `home` commands. When the screen stayed after the second one too, the result of a `home` action is `ok, but the screen did not change`, and an `open_app` goes on, because the phone can be on the Home Screen already. The wait of the check is also the pause between `home` and `key cmd+space` in `open_app`.
 
 Every object may also carry `reason`, a short string the run log stores; in `give_up` it is required and tells the user why. A model gives up when the goal cannot be done on the phone, or when several different attempts made no progress. The string fields `combo`, `name`, `summary`, `question`, `target`, and the `reason` of `give_up` must not be empty or blank. `text` must not be empty, but it may be only whitespace: a `type` of `"\n"` presses Return, which submits a field. The parser ignores unknown fields.
 
