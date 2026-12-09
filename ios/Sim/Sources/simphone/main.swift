@@ -19,7 +19,7 @@ let usage = """
         --steps: the step limit; default 30.
         --log: writes the run log into DIR: run.json, steps.jsonl and the screenshot of each step.
         The models come from the environment; an unset variable keeps the app's default:
-          \(ModelRole.allCases.map { EndpointVariables($0).usage }.joined(separator: "\n      "))
+          \(ModelRole.allCases.flatMap { EndpointVariables($0).usage }.joined(separator: "\n      "))
       Finds AXe through $AXE, else $PATH. Ctrl+C stops it, with every AXe process it started; a second Ctrl+C
         stops the AXe processes at once and exits with status 130.
     """

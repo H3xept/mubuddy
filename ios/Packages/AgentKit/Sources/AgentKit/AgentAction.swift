@@ -72,17 +72,27 @@ public struct Grounding: Equatable, Sendable {
     }
 }
 
-/// A parsed model reply: the action plus the optional `reason` the run log stores.
+/// A parsed model reply: the action plus the optional `reason` the run log stores, and the `plan` and `note` that
+/// `AgentLoop` keeps in its `RunMemory`.
 public struct AgentDecision: Equatable, Sendable {
     public var action: AgentAction
     public var reason: String?
     /// Set when the model named a `target` and a `Locator` found the tap point.
     public var grounding: Grounding?
+    /// The model's plan for the rest of the run; nil keeps the plan it wrote before.
+    public var plan: String?
+    /// A fact for a later step.
+    public var note: String?
 
-    public init(action: AgentAction, reason: String? = nil, grounding: Grounding? = nil) {
+    public init(
+        action: AgentAction, reason: String? = nil, grounding: Grounding? = nil, plan: String? = nil,
+        note: String? = nil
+    ) {
         self.action = action
         self.reason = reason
         self.grounding = grounding
+        self.plan = plan
+        self.note = note
     }
 
     /// A short sentence for the UI, e.g. `Tap "the Wi-Fi row"`, `Open Settings`, `Swipe up`, `Wait 1.5 s`.
@@ -112,22 +122,27 @@ public struct AgentDecision: Equatable, Sendable {
 
     /// The decision as a compact contract JSON object with sorted keys, so `action` comes first.
     /// Defaults are written out (`ms` is always present). With a grounding it writes `target` instead of `x` and `y`,
-    /// as the model wrote it. Used for history lines.
+    /// as the model wrote it. Used for history lines and the stuck rule, so it leaves out `plan` and `note`: the
+    /// prompt shows them on their own, and a new note does not make an action another one.
     public var jsonText: String {
         var object = fields
         if grounding != nil {
             object["x"] = nil
             object["y"] = nil
         }
+        object["plan"] = nil
+        object["note"] = nil
         return compactJSON(object)
     }
 
-    /// Every field of the decision: the contract fields, `target` when grounded, and `reason`. The `reason` of
-    /// `give_up` is its contract field, which replaces the decision's own.
+    /// Every field of the decision: the contract fields, `target` when grounded, `reason`, `plan` and `note`. The
+    /// `reason` of `give_up` is its contract field, which replaces the decision's own.
     var fields: [String: Any] {
         var object: [String: Any] = ["action": action.name]
         object["target"] = grounding?.target
         object["reason"] = reason
+        object["plan"] = plan
+        object["note"] = note
         switch action {
         case let .tap(x, y):
             object["x"] = x

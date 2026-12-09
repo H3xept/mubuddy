@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where one model is served.
+/// Where one model is served, and how the chat role asks it.
 public struct Endpoint: Equatable, Sendable, Codable {
     /// The API root, e.g. `https://openrouter.ai/api/v1`. A client appends its own path.
     public var baseURL: URL
@@ -8,15 +8,39 @@ public struct Endpoint: Equatable, Sendable, Codable {
     /// Sent as `Authorization: Bearer <apiKey>`; an empty key sends no such header.
     /// It is not encoded: the app keeps keys in the Keychain.
     public var apiKey = ""
+    /// Sent as `"reasoning": {"effort": ...}`; nil sends nothing and keeps the server's default.
+    /// A model that does not think ignores it.
+    public var reasoningEffort: ReasoningEffort?
+    /// Sent as `"max_tokens"`; nil sends nothing. Thinking tokens count against it.
+    public var maxTokens: Int?
+    /// Sends `"response_format": {"type": "json_object"}`. It stops a model from answering in prose, but some
+    /// servers refuse it (404), so an endpoint stored without the field decodes with it off.
+    public var jsonMode: Bool
 
-    public init(baseURL: URL, model: String, apiKey: String = "") {
+    public init(
+        baseURL: URL, model: String, apiKey: String = "", reasoningEffort: ReasoningEffort? = nil,
+        maxTokens: Int? = nil, jsonMode: Bool = false
+    ) {
         self.baseURL = baseURL
         self.model = model
         self.apiKey = apiKey
+        self.reasoningEffort = reasoningEffort
+        self.maxTokens = maxTokens
+        self.jsonMode = jsonMode
     }
 
     private enum CodingKeys: String, CodingKey {
-        case baseURL, model
+        case baseURL, model, reasoningEffort, maxTokens, jsonMode
+    }
+
+    /// An endpoint that the app stored before the model options existed holds only `baseURL` and `model`.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        baseURL = try c.decode(URL.self, forKey: .baseURL)
+        model = try c.decode(String.self, forKey: .model)
+        reasoningEffort = try c.decodeIfPresent(ReasoningEffort.self, forKey: .reasoningEffort)
+        maxTokens = try c.decodeIfPresent(Int.self, forKey: .maxTokens)
+        jsonMode = try c.decodeIfPresent(Bool.self, forKey: .jsonMode) ?? false
     }
 
     /// A JSON POST to `{baseURL}/{path}` that carries the key. Each client adds its body.
@@ -52,18 +76,35 @@ public struct Endpoint: Equatable, Sendable, Codable {
     }
 }
 
+/// How long a reasoning model thinks before it answers. The raw value is the wire value.
+/// Some models refuse `off` with 400 "Reasoning is mandatory"; `minimal` works on every model that was measured.
+public enum ReasoningEffort: String, CaseIterable, Codable, Sendable, Identifiable {
+    /// Not named `none`: `.none` on an optional effort would mean nil.
+    case off = "none"
+    case minimal, low, medium, high
+
+    public var id: Self { self }
+}
+
 // The key never shows in a description, a debug description, or a dump: a log line must not leak it.
 extension Endpoint: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
     private var shownKey: String { apiKey.isEmpty ? "none" : "<redacted>" }
 
     public var description: String {
-        "Endpoint(baseURL: \(baseURL.absoluteString), model: \(model), apiKey: \(shownKey))"
+        "Endpoint(baseURL: \(baseURL.absoluteString), model: \(model), apiKey: \(shownKey), "
+            + "reasoningEffort: \(reasoningEffort?.rawValue ?? "nil"), "
+            + "maxTokens: \(maxTokens.map(String.init) ?? "nil"), jsonMode: \(jsonMode))"
     }
 
     public var debugDescription: String { description }
 
     public var customMirror: Mirror {
-        Mirror(self, children: ["baseURL": baseURL, "model": model, "apiKey": shownKey])
+        Mirror(
+            self,
+            children: [
+                "baseURL": baseURL, "model": model, "apiKey": shownKey, "reasoningEffort": reasoningEffort as Any,
+                "maxTokens": maxTokens as Any, "jsonMode": jsonMode,
+            ])
     }
 }
 
@@ -91,10 +132,12 @@ public enum ModelRole: String, CaseIterable, Codable, Sendable, Identifiable {
         }
     }
 
-    /// What a fresh install shows. The key is empty.
+    /// What a fresh install shows. The key is empty. OpenRouter takes JSON replies with an image for every model
+    /// that was measured but one, and they stop the prose replies of glm-5.4. Jev takes none of the chat options.
     public var defaultEndpoint: Endpoint {
         switch self {
-        case .chat: Endpoint(baseURL: URL(string: "https://openrouter.ai/api/v1")!, model: "z-ai/glm-5.4")
+        case .chat:
+            Endpoint(baseURL: URL(string: "https://openrouter.ai/api/v1")!, model: "z-ai/glm-5.4", jsonMode: true)
         case .jev: Endpoint(baseURL: URL(string: "https://api.typesafe.ai/v1")!, model: "jev-1.14.0")
         }
     }

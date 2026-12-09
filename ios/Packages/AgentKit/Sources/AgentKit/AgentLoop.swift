@@ -84,21 +84,27 @@ public struct AgentLoop: Sendable {
 
     private let phone: any Phone
     private let decider: any Decider
+    private let apps: KnownApps?
 
-    public init(phone: any Phone, decider: any Decider, stepLimit: Int = 30) {
+    /// - Parameter apps: what `open_app` found; the phone writes it, and each step shows it to the decider.
+    public init(phone: any Phone, decider: any Decider, stepLimit: Int = 30, apps: KnownApps? = nil) {
         self.phone = phone
         self.decider = decider
         self.stepLimit = stepLimit
+        self.apps = apps
     }
 
     /// Each step takes a screenshot, emits `.deciding`, asks the decider, acts, adds a `HistoryEntry`, and emits `.step`.
+    /// - The decider gets the goal, the screenshot, the history, the run's `RunMemory` and the `AppList` of `apps`,
+    ///   read at the start of the step. Every `.act` updates the memory with its `plan` and `note` before it acts.
     /// - `done` ends the run with its summary, `give_up` as `.gaveUp`. `ask_user` calls `ask`: the answer becomes the
     ///   step's result, and nil ends the run as `.unanswered` after a step with the result `no answer`. Every other
-    ///   action goes to the phone. An action that went to the phone is always emitted as a step, also when the phone
-    ///   threw or the task was cancelled while it ran (result `unknown: ...`); then the run ends.
+    ///   action goes to the phone, and its `HistoryEntry` carries the `ActionResult` as its `outcome`. An action that
+    ///   went to the phone is always emitted as a step, also when the phone threw or the task was cancelled while it
+    ///   ran (outcome `unknown: ...`); then the run ends.
     /// - The run is stuck after 3 skips in a row, or after 3 identical actions in a row that each left the screen
-    ///   unchanged or failed (`wait` does not count). Identical means the same action without its `reason`, and the
-    ///   same target for a located tap: a locator can place one target a few units apart.
+    ///   unchanged or failed (`wait` does not count). Identical means the same action without its `reason`, `plan`
+    ///   and `note`, and the same target for a located tap: a locator can place one target a few units apart.
     /// - A cancelled task ends the run as `.cancelled`, and no action follows: the loop checks before each step,
     ///   after each await, and first after any throw. Otherwise an error of the phone ends it as `.phone`, and an
     ///   error of the decider as `.model`.
@@ -109,18 +115,21 @@ public struct AgentLoop: Sendable {
         onEvent: @escaping @Sendable (RunEvent) async -> Void
     ) async -> RunEnd {
         var history: [HistoryEntry] = []
+        var memory = RunMemory()
         var skips = 0
         var unchanged = UnchangedStreak()
         do throws(Stop) {
             for index in 1...max(stepLimit, 1) {
                 try checkCancellation()
+                let apps = await self.apps?.list ?? AppList()
                 let screen = try await attempt(StopReason.phone) { try await phone.screenshot() }
                 await onEvent(.deciding(step: index, screen: screen))
                 try checkCancellation()
 
                 let decideStart = ContinuousClock.now
                 let decision = try await attempt(StopReason.model) {
-                    try await decider.decide(StepInput(goal: goal, screen: screen, history: history))
+                    try await decider.decide(
+                        StepInput(goal: goal, screen: screen, history: history, memory: memory, apps: apps))
                 }
                 let decideSeconds = decideStart.duration(to: .now).seconds
 
@@ -134,6 +143,8 @@ public struct AgentLoop: Sendable {
                     history.append(entry)
                 case let .act(chosen):
                     skips = 0
+                    memory.update(plan: chosen.plan, note: chosen.note)
+                    var outcome: ActionResult?
                     switch chosen.action {
                     case let .done(summary):
                         result = summary
@@ -149,16 +160,18 @@ public struct AgentLoop: Sendable {
                             end = .stopped(.unanswered(question: question))
                         }
                     default:
+                        let performed: ActionResult
                         do {
-                            let outcome = try await phone.perform(chosen.action)
-                            result = outcome.text
-                            unchanged.add(chosen, outcome)
+                            performed = try await phone.perform(chosen.action)
+                            unchanged.add(chosen, performed)
                         } catch {
-                            result = ActionResult.unknown(Task.isCancelled ? "the run was stopped" : "\(error)").text
+                            performed = .unknown(Task.isCancelled ? "the run was stopped" : "\(error)")
                             end = .stopped(.phone(String(describing: error)))
                         }
+                        result = performed.text
+                        outcome = performed
                     }
-                    history.append(HistoryEntry(decision: chosen, result: result))
+                    history.append(HistoryEntry(decision: chosen, result: result, outcome: outcome))
                 }
                 await onEvent(.step(StepRecord(
                     index: index, screen: screen, decision: decision, result: result, decideSeconds: decideSeconds,

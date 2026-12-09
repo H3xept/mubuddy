@@ -27,10 +27,37 @@ import Testing
     }
 
     /// A phone with waits short enough for a test.
-    private func phone(_ frames: FrameClient, execute: @escaping FramePhone.Executor) -> FramePhone {
-        FramePhone(frames: frames, noFrames: Self.noFrames, settleBound: .milliseconds(300),
-                   settleQuiet: .milliseconds(100), homeBound: .milliseconds(300), homeQuiet: .milliseconds(100),
-                   execute: execute)
+    private func phone(
+        _ frames: FrameClient, settleBound: Duration = .milliseconds(300), settleQuiet: Duration = .milliseconds(100),
+        execute: @escaping FramePhone.Executor
+    ) -> FramePhone {
+        FramePhone(frames: frames, noFrames: Self.noFrames, settleBound: settleBound, settleQuiet: settleQuiet,
+                   homeBound: .milliseconds(300), homeQuiet: .milliseconds(100), execute: execute)
+    }
+
+    /// Publishes `jpegs` in turn, one every 25 ms, until the task is cancelled.
+    private func cycle(_ jpegs: [Data]) -> Task<Void, any Error> {
+        Task {
+            for index in 0... {
+                try await Task.sleep(for: .milliseconds(25))
+                publish(jpegs[index % jpegs.count])
+            }
+        }
+    }
+
+    /// A phone with the app check whose executor records each step and shows a new screen after it.
+    private func openAppPhone(_ frames: FrameClient, check: ScriptedAppCheck, apps: KnownApps, ran: Steps)
+        -> FramePhone
+    {
+        var phone = phone(frames) { step in
+            await ran.append(step)
+            let count = await ran.steps.count
+            publish(Data("after-\(count)".utf8))
+            return .ok
+        }
+        phone.appCheck = check
+        phone.apps = apps
+        return phone
     }
 
     @Test func anActionAfterWhichNoFrameArrivesIsUnchanged() async throws {
@@ -146,6 +173,120 @@ import Testing
         #expect(try await phone.perform(action) == .unchanged)
         #expect(await ran.steps == [ActionPlanner.home] + ActionPlanner.steps(for: action))
     }
+
+    /// A text cursor blinks in one cell: the wait ends one quiet time after the first change, not at the bound.
+    @Test func aCursorBlinkSettlesAfterOneQuietTime() async throws {
+        let frames = try await start()
+        defer { server.stop() }
+        let field = try makeCellScreen(), cursor = try makeCellScreen(cells: [(12, 20)], ink: 0.4)
+        publish(field)
+        let blink = cycle([cursor, field])
+        defer { blink.cancel() }
+        let phone = phone(frames, settleBound: .seconds(2), settleQuiet: .milliseconds(200)) { _ in .ok }
+        let begin = ContinuousClock.now
+        #expect(try await phone.perform(.tap(x: 500, y: 500)) == .ok)
+        #expect(ContinuousClock.now - begin < .milliseconds(800))
+    }
+
+    /// A placeholder that pulses between two states over many cells is a change that goes on.
+    @Test func aLargeChangeBetweenTwoStatesRunsToTheBound() async throws {
+        let frames = try await start()
+        defer { server.stop() }
+        let dim = try makeCellScreen()
+        let bright = try makeCellScreen(cells: (8..<24).flatMap { column in (10..<14).map { (column, $0) } }, ink: 0.9)
+        publish(dim)
+        let pulse = cycle([bright, dim])
+        defer { pulse.cancel() }
+        let phone = phone(frames, settleBound: .milliseconds(600), settleQuiet: .milliseconds(200)) { _ in .ok }
+        let begin = ContinuousClock.now
+        #expect(try await phone.perform(.tap(x: 500, y: 500)) == .ok)
+        #expect(ContinuousClock.now - begin >= .milliseconds(600))
+    }
+
+    /// The capture sends the still screen again during the pause; the wait ends with its pause.
+    @Test func aWaitOnAScreenThatOnlyRepeatsEndsAfterThePause() async throws {
+        let frames = try await start()
+        defer { server.stop() }
+        let field = try makeCellScreen()
+        publish(field)
+        let repeats = cycle([field])
+        defer { repeats.cancel() }
+        let phone = phone(
+            frames, settleBound: .milliseconds(1500), settleQuiet: .milliseconds(500), execute: sleepingThroughPauses)
+        let begin = ContinuousClock.now
+        #expect(try await phone.perform(.wait(ms: 100)) == .ok)
+        #expect(ContinuousClock.now - begin < .milliseconds(500))
+    }
+
+    @Test func aWaitWhoseScreenChangedWaitsForTheQuietScreen() async throws {
+        let frames = try await start()
+        defer { server.stop() }
+        publish(try makeCellScreen())
+        let changed = try makeCellScreen(cells: [(5, 5), (6, 5), (7, 5)])
+        let phone = phone(frames, settleBound: .milliseconds(1500), settleQuiet: .milliseconds(300)) { step in
+            _ = try await sleepingThroughPauses(step)
+            publish(changed)
+            return .ok
+        }
+        let begin = ContinuousClock.now
+        #expect(try await phone.perform(.wait(ms: 100)) == .ok)
+        #expect(ContinuousClock.now - begin >= .milliseconds(400))
+    }
+
+    @Test func anOpenAppOfAMissingAppGoesHomeInsteadOfPressingReturnAndFails() async throws {
+        let frames = try await start()
+        defer { server.stop() }
+        let ran = Steps(), apps = KnownApps()
+        let phone = openAppPhone(frames, check: ScriptedAppCheck(.success(.absent)), apps: apps, ran: ran)
+        #expect(try await phone.perform(.openApp(name: "Notes")) == .failed("Spotlight shows no app named \"Notes\""))
+        #expect(await ran.steps
+            == ActionPlanner.openAppSearch(for: "Notes") + [FramePhone.resultsPause, ActionPlanner.home])
+        #expect(await apps.list == AppList(missing: ["Notes"]))
+    }
+
+    @Test func anOpenAppOfAnAppThatSpotlightShowsPressesReturnAndRecordsIt() async throws {
+        let frames = try await start()
+        defer { server.stop() }
+        let ran = Steps(), apps = KnownApps(), check = ScriptedAppCheck(.success(.present))
+        let phone = openAppPhone(frames, check: check, apps: apps, ran: ran)
+        let search = ActionPlanner.openAppSearch(for: "Notes")
+        #expect(try await phone.perform(.openApp(name: "Notes")) == .ok)
+        #expect(await ran.steps == search + [FramePhone.resultsPause, ActionPlanner.openTopHit])
+        #expect(await apps.list == AppList(installed: ["Notes"]))
+        // The check reads the screen that the pause after the typed name ended on.
+        #expect(await check.screens.map(\.jpeg) == [Data("after-\(search.count + 1)".utf8)])
+    }
+
+    /// Without a sure answer `open_app` does what it does without a check.
+    @Test(arguments: [Result<AppPresence, ModelClientError>.success(.unsure), .failure(.timeout)])
+    func anOpenAppWithoutASureAnswerPressesReturnAndRecordsNothing(answer: Result<AppPresence, ModelClientError>)
+        async throws
+    {
+        let frames = try await start()
+        defer { server.stop() }
+        let ran = Steps(), apps = KnownApps()
+        let phone = openAppPhone(frames, check: ScriptedAppCheck(answer), apps: apps, ran: ran)
+        #expect(try await phone.perform(.openApp(name: "Notes")) == .ok)
+        #expect(await ran.steps
+            == ActionPlanner.openAppSearch(for: "Notes") + [FramePhone.resultsPause, ActionPlanner.openTopHit])
+        #expect(await apps.list == AppList())
+    }
+
+    /// Stop holds between the commands of one action (AGENTS.md rule 18).
+    @Test func aCancelledActionSendsNoFurtherStep() async throws {
+        let frames = try await start()
+        defer { server.stop() }
+        let ran = Steps()
+        let phone = phone(frames) { step in
+            await ran.append(step)
+            cancelCurrentTask()
+            return .ok
+        }
+        let action = AgentAction.type(text: "a\nb")
+        let task = Task { try await phone.perform(action) }
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(await ran.steps == Array(ActionPlanner.steps(for: action).prefix(1)))
+    }
 }
 
 private actor Steps {
@@ -153,5 +294,26 @@ private actor Steps {
 
     func append(_ step: PlanStep) {
         steps.append(step)
+    }
+}
+
+/// An executor that sleeps through a pause and runs every other step at once.
+private func sleepingThroughPauses(_ step: PlanStep) async throws -> ActionResult {
+    if case let .pause(milliseconds) = step { try await Task.sleep(for: .milliseconds(milliseconds)) }
+    return .ok
+}
+
+/// An app check with one fixed answer that records each screen it got.
+private actor ScriptedAppCheck: AppCheck {
+    private let answer: Result<AppPresence, ModelClientError>
+    private(set) var screens: [Screenshot] = []
+
+    init(_ answer: Result<AppPresence, ModelClientError>) {
+        self.answer = answer
+    }
+
+    func presence(of name: String, in screen: Screenshot) throws -> AppPresence {
+        screens.append(screen)
+        return try answer.get()
     }
 }

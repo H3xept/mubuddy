@@ -4,8 +4,8 @@ import Foundation
 /// - `run.json`: `info` as it was given, and, once the run ended, `end` (`done` or `stopped`), `text`, and for a
 ///   stopped run `reason`, the `StopReason.code`.
 /// - `steps.jsonl`: one JSON object per step: `step`, `title` (for an action), `action` (the decision's fields,
-///   with `x`, `y` and `target` for a located tap; the raw reply for a skip), `grounding` (`confidence`, `box`),
-///   `result`, `decide_s`, `act_s`, and `screen`, the name of its screenshot.
+///   with `x`, `y` and `target` for a located tap and the reply's `plan` and `note`; the raw reply for a skip),
+///   `grounding` (`confidence`, `box`), `result`, `decide_s`, `act_s`, and `screen`, the name of its screenshot.
 /// - `NNN.jpg`: the screenshot that the decider saw at step NNN. With the grounding it is the record of each Box answer.
 public struct RunRecorder: Sendable {
     public let directory: URL

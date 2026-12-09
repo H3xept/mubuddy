@@ -27,9 +27,10 @@ struct AgentLoopTests {
     /// Runs the loop in its own task, so a test can cancel it without cancelling the test.
     func run(
         _ phone: FakePhone, _ decider: FakeDecider, stepLimit: Int = 30, events: EventLog = EventLog(),
-        ask: @escaping @Sendable (String) async -> String? = { _ in nil }, cancelFirst: Bool = false
+        ask: @escaping @Sendable (String) async -> String? = { _ in nil }, cancelFirst: Bool = false,
+        apps: KnownApps? = nil
     ) async -> RunEnd {
-        let loop = AgentLoop(phone: phone, decider: decider, stepLimit: stepLimit)
+        let loop = AgentLoop(phone: phone, decider: decider, stepLimit: stepLimit, apps: apps)
         return await Task {
             if cancelFirst { cancelCurrentTask() }
             return await loop.run(goal: "Turn on Wi-Fi", ask: ask, onEvent: { await events.add($0) })
@@ -55,9 +56,61 @@ struct AgentLoopTests {
         #expect(inputs.map(\.goal) == ["Turn on Wi-Fi", "Turn on Wi-Fi", "Turn on Wi-Fi"])
         #expect(inputs.map(\.screen.jpeg) == [Data([1]), Data([2]), Data([3])])
         #expect(inputs[2].history == [
-            HistoryEntry(action: #"{"action":"tap","x":100,"y":200}"#, result: "ok, but the screen did not change"),
+            HistoryEntry(
+                action: #"{"action":"tap","x":100,"y":200}"#, result: "ok, but the screen did not change",
+                outcome: .unchanged),
             HistoryEntry(action: "nonsense", result: "parse error: No JSON object found."),
         ])
+    }
+
+    /// A decider reads how an action ended from `outcome`; a step that sent nothing to the phone has none.
+    @Test func aPhoneActionsHistoryEntryCarriesItsOutcome() async {
+        let missing = ActionResult.failed(#"Spotlight shows no app named "Spotify""#)
+        let decider = FakeDecider(
+            act(.openApp(name: "Spotify")), act(.askUser(question: "Which app?")), act(.done(summary: "ok")))
+        _ = await run(FakePhone(results: [missing]), decider, ask: { _ in "Music" })
+        #expect(await decider.inputs[2].history.map(\.outcome) == [missing, nil])
+    }
+
+    @Test func thePlanAndTheNotesOfAStepReachTheStepsAfterIt() async {
+        let decider = FakeDecider(
+            .act(AgentDecision(action: .home, plan: "1. Go home 2. Open Maps", note: "The battery is at 40 %")),
+            .act(AgentDecision(action: tap, note: "Maps shows Rome")),
+            act(.done(summary: "ok")))
+        _ = await run(FakePhone(), decider)
+        #expect(await decider.inputs.map(\.memory) == [
+            RunMemory(),
+            RunMemory(plan: "1. Go home 2. Open Maps", notes: ["The battery is at 40 %"]),
+            RunMemory(plan: "1. Go home 2. Open Maps", notes: ["The battery is at 40 %", "Maps shows Rome"]),
+        ])
+    }
+
+    /// The phone writes the app list while it acts, so each step reads it anew.
+    @Test func eachStepSeesTheAppListAsItIsThen() async {
+        let apps = KnownApps(installed: ["Maps"])
+        let decider = FakeDecider([
+            { _ in
+                await apps.absent("Spotify")
+                return .act(AgentDecision(action: .openApp(name: "Spotify")))
+            },
+            { _ in .act(AgentDecision(action: .done(summary: "ok"))) },
+        ])
+        _ = await run(FakePhone(), decider, apps: apps)
+        #expect(await decider.inputs.map(\.apps) == [
+            AppList(installed: ["Maps"]), AppList(installed: ["Maps"], missing: ["Spotify"]),
+        ])
+    }
+
+    /// A new note each step does not make the same action another one.
+    @Test func theSameActionWithOtherNotesIsStuck() async {
+        let decisions = ["a", "b", "c"].map { StepDecision.act(AgentDecision(action: tap, note: "note \($0)")) }
+        let phone = FakePhone(results: Array(repeating: .unchanged, count: 3))
+        let end = await run(phone, FakeDecider(decisions[0], decisions[1], decisions[2], act(.home)))
+        guard case .stopped(.stuck) = end else {
+            Issue.record("expected stuck, got \(end)")
+            return
+        }
+        #expect(await phone.performed.count == 3)
     }
 
     @Test func anAnswerBecomesTheResultOfTheQuestion() async {

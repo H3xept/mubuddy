@@ -53,17 +53,26 @@ public enum ActionPlanner {
         case .home:
             return [home]
         case let .openApp(name):
-            // Home comes first: on the simulator `cmd+space` opens Spotlight only from the home screen, and not
-            // sooner than 0.6 s after `home`. `FramePhone` waits for the quiet screen after `home`, so no pause follows.
-            return [home, .command("key cmd+space"), .pause(milliseconds: 600)]
-                + typingSteps(for: name)
-                + [.pause(milliseconds: 400), .command("key return")]
+            return openAppSearch(for: name) + openAppSubmit
         case let .wait(ms):
             return [.pause(milliseconds: ms)]
         case .done, .askUser, .giveUp:
             return []
         }
     }
+
+    /// The first half of `open_app`: Spotlight with `name` typed in its field. Home comes first: on the simulator
+    /// `cmd+space` opens Spotlight only from the home screen, and not sooner than 0.6 s after `home`. `FramePhone`
+    /// waits for the quiet screen after `home`, so no pause follows.
+    public static func openAppSearch(for name: String) -> [PlanStep] {
+        [home, .command("key cmd+space"), .pause(milliseconds: 600)] + typingSteps(for: name)
+    }
+
+    /// The key that opens Spotlight's top hit.
+    public static let openTopHit = PlanStep.command("key return")
+
+    /// The second half of `open_app`: a pause for the results to appear, then their top hit.
+    public static let openAppSubmit: [PlanStep] = [.pause(milliseconds: 400), openTopHit]
 
     /// Maps a screenshot coordinate (0...1000) to board units (0...32767):
     /// `round(v * 32767 / 1000)`, halves rounded up, in exact integer math.

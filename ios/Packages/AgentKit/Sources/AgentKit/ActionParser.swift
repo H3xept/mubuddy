@@ -15,10 +15,13 @@ public enum ActionParseError: Error, Equatable, Sendable, CustomStringConvertibl
     case outOfRange(field: String, allowed: String, got: String)
     /// `action` names no contract action.
     case unknownAction(String)
-    /// A `tap` or `longpress` gave `x` or `y` where the control method asks for `target`.
+    /// A `tap`, a `longpress`, or a `type` with `target` gave `x` or `y` where the control method asks for `target`.
     case coordinatesInsteadOfTarget(action: String)
     /// A coordinate of `action` is not one integer from 0 to 1000, e.g. an array or a pixel value.
     case badCoordinate(field: String, action: String, got: String)
+    /// A `type` with `target` whose text starts with a line break: no text comes before the Return, so nothing can
+    /// show that the typing reached the element before the Return goes out.
+    case lineBreakBeforeTargetText
 
     public var message: String {
         let actions = AgentAction.names.joined(separator: ", ")
@@ -40,8 +43,14 @@ public enum ActionParseError: Error, Equatable, Sendable, CustomStringConvertibl
         case let .unknownAction(name):
             return "Unknown action \"\(name)\". Use one of: \(actions)."
         case let .coordinatesInsteadOfTarget(action):
-            return "Action \"\(action)\" takes \"target\", not \"x\" and \"y\". Describe the element, like "
-                + #"{"action": "\#(action)", "target": "the Wi-Fi row"}."#
+            let example = action == "type"
+                ? #"{"action": "type", "target": "the search field", "text": "milk"}"#
+                : #"{"action": "\#(action)", "target": "the Wi-Fi row"}"#
+            return "Action \"\(action)\" takes \"target\", not \"x\" and \"y\". Describe the element, like \(example)."
+        case .lineBreakBeforeTargetText:
+            return #"A "type" with "target" must not start its text with a line break: the text before the "#
+                + "line break is what shows that the typing reached the element. To press Return in the field "
+                + #"that holds the cursor, leave "target" out, like {"action": "type", "text": "\n"}."#
         case let .badCoordinate(field, action, got):
             let c = ActionLimits.coordinate
             let example = action == "drag"
@@ -60,7 +69,7 @@ public enum ActionParseError: Error, Equatable, Sendable, CustomStringConvertibl
 public enum ActionParser {
     /// Parses the first balanced top-level `{...}` in `text` that is valid JSON.
     /// The text may be a bare object, a ```json fence, or prose around the object.
-    /// Unknown extra fields are ignored. A `null` optional field (`ms`, `reason`) counts as absent.
+    /// Unknown extra fields are ignored. A `null` optional field (`ms`, `reason`, `plan`, `note`) counts as absent.
     public static func parse(_ text: String) throws(ActionParseError) -> AgentDecision {
         try decision(from: firstJSONObject(in: text))
     }
@@ -118,10 +127,22 @@ public enum ActionParser {
         throw .invalidJSON
     }
 
-    /// The `target` of a `tap` or `longpress`, for a control method where a `Locator` finds the tap point; nil for
-    /// every other action. It rejects `x` and `y`: a model that sends coordinates must not get past the locator.
+    /// The `target` of a `tap`, a `longpress` or a `type`, for a control method where a `Locator` finds the tap
+    /// point; nil for every other action and for a `type` without one. It rejects `x` and `y`: a model that sends
+    /// coordinates must not get past the locator.
     static func target(in object: [String: JSONValue]) throws(ActionParseError) -> String? {
-        guard case let .string(name)? = object["action"], name == "tap" || name == "longpress" else { return nil }
+        guard case let .string(name)? = object["action"] else { return nil }
+        switch name {
+        case "tap", "longpress":
+            break
+        case "type":
+            guard let target = object["target"], target != .null else { return nil }
+            if case let .string(text)? = object["text"], text.first?.isNewline == true {
+                throw .lineBreakBeforeTargetText
+            }
+        default:
+            return nil
+        }
         guard object["x"] == nil, object["y"] == nil else { throw .coordinatesInsteadOfTarget(action: name) }
         return try Fields(object: object, action: name).nonEmpty("target")
     }
@@ -176,9 +197,13 @@ public enum ActionParser {
             action = .askUser(question: try f.nonEmpty("question"))
         case .giveUp:
             // `reason` is the action's own field here, not the optional one.
-            return AgentDecision(action: .giveUp(reason: try f.nonEmpty("reason")))
+            return AgentDecision(
+                action: .giveUp(reason: try f.nonEmpty("reason")), plan: try f.optionalString("plan"),
+                note: try f.optionalString("note"))
         }
-        return AgentDecision(action: action, reason: try f.optionalString("reason"))
+        return AgentDecision(
+            action: action, reason: try f.optionalString("reason"), plan: try f.optionalString("plan"),
+            note: try f.optionalString("note"))
     }
 
     /// The checks of one object's fields; an error names `action`. `PlanReply` checks the plan's fields with them.

@@ -29,6 +29,51 @@ struct ActionParserTests {
         #expect(decision == AgentDecision(action: .tap(x: 512, y: 88), reason: "Open the Wi-Fi row"))
     }
 
+    /// `give_up` has its own `reason`, but it carries `plan` and `note` as every other action does.
+    @Test(arguments: [
+        (#"{"action": "home", "plan": "1. Open Amazon\n2. Search", "note": "Order 112-7"}"#, AgentAction.home),
+        (#"{"action": "give_up", "reason": "No app", "plan": "1. Open Amazon\n2. Search", "note": "Order 112-7"}"#,
+         .giveUp(reason: "No app")),
+    ])
+    func parsesPlanAndNote(json: String, action: AgentAction) throws {
+        #expect(try ActionParser.parse(json)
+            == AgentDecision(action: action, plan: "1. Open Amazon\n2. Search", note: "Order 112-7"))
+    }
+
+    @Test func aNullPlanOrNoteIsAbsent() throws {
+        #expect(try ActionParser.parse(#"{"action": "home", "plan": null, "note": null}"#)
+            == AgentDecision(action: .home))
+    }
+
+    /// The prompt shows the plan and the notes on their own, so a history line would only repeat them.
+    @Test func planAndNoteStayOutOfTheHistoryLine() {
+        let decision = AgentDecision(action: .tap(x: 1, y: 2), plan: "1. Tap", note: "Total 12 €")
+        #expect(decision.jsonText == #"{"action":"tap","x":1,"y":2}"#)
+    }
+
+    func target(_ reply: String) throws -> String? {
+        try ActionParser.target(in: ActionParser.firstJSONObject(in: reply))
+    }
+
+    @Test func typeTakesAnOptionalTarget() throws {
+        #expect(try target(#"{"action": "type", "text": "milk", "target": "the search field"}"#) == "the search field")
+        #expect(try target(#"{"action": "type", "text": "milk"}"#) == nil)
+        #expect(try target(#"{"action": "type", "text": "milk", "target": null}"#) == nil)
+    }
+
+    @Test func typeWithATargetRefusesCoordinates() {
+        #expect(throws: ActionParseError.coordinatesInsteadOfTarget(action: "type")) {
+            try target(#"{"action": "type", "text": "milk", "target": "the field", "x": 5, "y": 9}"#)
+        }
+    }
+
+    /// The text before the first line break is what the decider checks before it sends the Return.
+    @Test func typeWithATargetRefusesATextThatStartsWithALineBreak() {
+        #expect(throws: ActionParseError.lineBreakBeforeTargetText) {
+            try target(#"{"action": "type", "text": "\nmilk", "target": "the field"}"#)
+        }
+    }
+
     @Test func appliesDefaultsForOptionalMs() throws {
         #expect(try ActionParser.parse(#"{"action": "longpress", "x": 1, "y": 2}"#).action
             == .longpress(x: 1, y: 2, ms: 800))
@@ -90,6 +135,8 @@ struct ActionParserTests {
          .badCoordinate(field: "x1", action: "drag", got: "an array")),
         (#"{"action": "type", "text": 42}"#, .wrongType(field: "text", expected: "a string", got: "an integer")),
         (#"{"action": "home", "reason": ["a"]}"#, .wrongType(field: "reason", expected: "a string", got: "an array")),
+        (#"{"action": "home", "plan": 3}"#, .wrongType(field: "plan", expected: "a string", got: "an integer")),
+        (#"{"action": "home", "note": {"a": 1}}"#, .wrongType(field: "note", expected: "a string", got: "an object")),
         (#"{"action": "tap", "x": 5, "y": 1181}"#, .badCoordinate(field: "y", action: "tap", got: "1181")),
         (#"{"action": "drag", "x1": 0, "y1": -1, "x2": 0, "y2": 0}"#,
          .badCoordinate(field: "y1", action: "drag", got: "-1")),

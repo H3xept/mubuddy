@@ -45,6 +45,28 @@ struct ModelClientTests {
         #expect(imageURL["url"] as? String == "data:image/jpeg;base64,/9j/4AAQ+//Z")
     }
 
+    @Test func sendsTheOptionsThatTheEndpointSets() async throws {
+        let transport = FakeTransport(status: 200, body: okBody)
+        let endpoint = Endpoint(
+            baseURL: URL(string: "https://api.example.com/v1")!, model: "gpt-test", reasoningEffort: .off,
+            maxTokens: 900, jsonMode: true)
+        _ = try await ModelClient(endpoint: endpoint, transport: transport).complete(prompt: prompt, jpeg: jpeg)
+
+        let body = try #require(await transport.requests.first).jsonBody
+        #expect((body["reasoning"] as? [String: Any])?["effort"] as? String == "none")
+        #expect(body["max_tokens"] as? Int == 900)
+        #expect((body["response_format"] as? [String: Any])?["type"] as? String == "json_object")
+    }
+
+    /// A server that does not know an option may refuse the request, so an unset option sends no key at all.
+    @Test func omitsTheOptionsThatTheEndpointLeavesUnset() async throws {
+        let transport = FakeTransport(status: 200, body: okBody)
+        _ = try await client(transport).complete(prompt: prompt, jpeg: jpeg)
+
+        let body = try #require(await transport.requests.first).jsonBody
+        #expect(Set(body.keys) == ["model", "messages"])
+    }
+
     @Test func joinsBaseURLWithTrailingSlash() async throws {
         let transport = FakeTransport(status: 200, body: okBody)
         _ = try await client(transport, baseURL: "http://192.168.1.5:8080/v1/").complete(prompt: prompt, jpeg: jpeg)
@@ -108,6 +130,10 @@ struct ModelClientTests {
         (#"{"choices": [{"message": {"content": null, "refusal": "I can't help with that."}}]}"#,
          "the model refused: I can't help with that."),
         (#"{"choices": [{"message": {"content": ""}}]}"#, "the assistant message has no text"),
+        (#"{"choices": [{"message": {"content": ""}, "finish_reason": "length"}]}"#,
+         "the reply limit ended the reply before its text: raise the reply limit or lower the thinking"),
+        (#"{"choices": [{"message": {"content": null}, "finish_reason": "length"}]}"#,
+         "the reply limit ended the reply before its text: raise the reply limit or lower the thinking"),
     ])
     func mapsMalformedResponses(body: String, message: String) async {
         await #expect(throws: ModelClientError.malformedResponse(message)) {

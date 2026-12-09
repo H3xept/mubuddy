@@ -30,6 +30,25 @@ struct ModelSettingsTests {
         #expect(settings.missing(for: .modelWithJev) == [])
     }
 
+    /// The app keeps an endpoint that fails to decode as the default, so a record of an older app must decode: a
+    /// custom server that worked keeps its URL and model, and gets no option that it may refuse.
+    @Test func anEndpointStoredWithoutOptionsDecodesWithNone() throws {
+        let stored = #"{"baseURL":"http:\/\/192.168.1.5:8080\/v1","model":"qwen"}"#
+        let endpoint = try JSONDecoder().decode(Endpoint.self, from: Data(stored.utf8))
+        #expect(endpoint == Endpoint(baseURL: URL(string: "http://192.168.1.5:8080/v1")!, model: "qwen"))
+        #expect(!endpoint.jsonMode && endpoint.reasoningEffort == nil && endpoint.maxTokens == nil)
+    }
+
+    @Test func theOptionsSurviveAStoreButTheKeyDoesNot() throws {
+        let endpoint = Endpoint(
+            baseURL: URL(string: "https://openrouter.ai/api/v1")!, model: "m", apiKey: "sk-secret-123",
+            reasoningEffort: .low, maxTokens: 4000, jsonMode: true)
+        let decoded = try JSONDecoder().decode(Endpoint.self, from: JSONEncoder().encode(endpoint))
+        var keyless = endpoint
+        keyless.apiKey = ""
+        #expect(decoded == keyless)
+    }
+
     /// A log line, an error text or a dump must never carry a key.
     @Test func noTextOfTheSettingsShowsAKey() {
         let settings = ModelSettings([.chat: Endpoint(baseURL: URL(string: "https://openrouter.ai/api/v1")!, model: "m",
@@ -59,6 +78,29 @@ struct ModelCheckTests {
     func aChatModelThatDoesNotNameTheColourFails(reply: String) async {
         await #expect(throws: ModelClientError.self) {
             try await ModelRole.chat.check(chat, transport: FakeTransport(status: 200, body: chatBody(reply)))
+        }
+    }
+
+    /// With JSON replies on, a run parses JSON; a model that answers in prose would fail every step.
+    @Test(arguments: [#"{"colour": "red"}"#, "```json\n{\"colour\": \"Red\"}\n```"])
+    func aJSONReplyThatNamesTheColourPasses(reply: String) async throws {
+        var endpoint = chat
+        endpoint.jsonMode = true
+        let transport = FakeTransport(status: 200, body: chatBody(reply))
+        try await ModelRole.chat.check(endpoint, transport: transport)
+        // OpenAI-compatible servers refuse `json_object` unless a message names JSON.
+        let body = try #require(await transport.requests.first).jsonBody
+        #expect(body["response_format"] != nil)
+        #expect(String(decoding: try JSONSerialization.data(withJSONObject: body["messages"]!), as: UTF8.self)
+            .contains("JSON"))
+    }
+
+    @Test(arguments: ["Red", #"{"color": "red"}"#, #"{"colour": "blue"}"#, #"{"colour": ["red"]}"#])
+    func aJSONReplyWithoutARedColourFails(reply: String) async {
+        var endpoint = chat
+        endpoint.jsonMode = true
+        await #expect(throws: ModelClientError.self) {
+            try await ModelRole.chat.check(endpoint, transport: FakeTransport(status: 200, body: chatBody(reply)))
         }
     }
 

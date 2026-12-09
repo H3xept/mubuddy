@@ -52,4 +52,15 @@ extension ControlMethod {
             return PlanDecider(client: chat, jev: JevClient(endpoint: models[.jev], transport: transport))
         }
     }
+
+    /// The check that `FramePhone` asks in `open_app`, or nil for a method without Jev: the chat model would take
+    /// seconds where Jev takes a third of one. Set it as the phone's `appCheck`.
+    public func makeAppCheck(_ models: ModelSettings, transport: any HTTPTransport = URLSessionTransport())
+        -> (any AppCheck)?
+    {
+        switch self {
+        case .model: nil
+        case .modelWithJev, .jevWithPlan: JevAppCheck(client: JevClient(endpoint: models[.jev], transport: transport))
+        }
+    }
 }

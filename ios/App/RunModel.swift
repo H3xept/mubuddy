@@ -86,8 +86,11 @@ final class RunModel {
         }
         // A run without its log is still a run: the log is for later study, not for the user now.
         let recorder = try? RunRecorder(directory: Self.newRunDirectory(), info: info)
-        let phone = FramePhone.board(frames: frames, session: board)
-        let loop = AgentLoop(phone: phone, decider: method.makeDecider(models))
+        let apps = Self.knownApps()
+        var phone = FramePhone.board(frames: frames, session: board)
+        phone.appCheck = method.makeAppCheck(models)
+        phone.apps = apps
+        let loop = AgentLoop(phone: phone, decider: method.makeDecider(models), apps: apps)
 
         self.method = method
         steps = []
@@ -208,6 +211,19 @@ final class RunModel {
     private nonisolated static func thumbnail(_ screen: Screenshot) -> UIImage {
         let image = UIImage(data: screen.jpeg) ?? UIImage()
         return image.preparingThumbnail(of: CGSize(width: 120, height: 120 * screen.height / screen.width)) ?? image
+    }
+
+    /// The app names that `open_app` found in Spotlight, kept for the next run in `apps.json`: the model then knows
+    /// an app's name from the first step. A file that is missing or does not decode gives an empty list, and a save
+    /// that fails loses only that: `open_app` finds each app again.
+    private static func knownApps() -> KnownApps {
+        let file = URL.applicationSupportDirectory.appending(path: "apps.json")
+        let stored = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([String].self, from: $0) }
+        return KnownApps(installed: stored ?? []) { names in
+            try? FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? JSONEncoder().encode(names).write(to: file, options: .atomic)
+        }
     }
 
     /// A name for the new run's directory, after the older runs beyond `keptRuns` are deleted. Backups skip `Runs`:

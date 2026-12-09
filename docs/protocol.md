@@ -215,23 +215,50 @@ Each step, the model returns one JSON object. Coordinates are integers from 0 to
 | `longpress` | `x`, `y`; or `target`. `ms` (optional, 300 to 5000, default 800) | `longpress X Y MS` |
 | `drag` | `x1`, `y1`, `x2`, `y2`, `ms` (optional, 100 to 5000, default 400), in both modes | `drag X1 Y1 X2 Y2 MS` |
 | `swipe` | `direction`: `up`, `down`, `left` or `right`, the way the finger moves (`up` shows what is below) | One `drag` of 500 across the centre in 400 ms, e.g. `up`: `drag 16384 24575 16384 8192 400` |
-| `type` | `text` (1 to 500 characters, counted as grapheme clusters) | See "Typing" |
+| `type` | `text` (1 to 500 characters, counted as grapheme clusters); by target also `target` (optional) | See "Typing"; with `target`, see below |
 | `key` | `combo`: one word with no spaces, e.g. `cmd+space` | `key COMBO` |
 | `home` | none | `home`, then the check below |
-| `open_app` | `name`, with no line break | `home` with its check, `key cmd+space`, pause 600 ms, NAME typed by the Typing rules, pause 400 ms, `key return` |
+| `open_app` | `name`, with no line break | `home` with its check, `key cmd+space`, pause 600 ms, NAME typed by the Typing rules, pause 400 ms, `key return`. With the app check: see below |
 | `wait` | `ms` (100 to 10000) | pause |
 | `done` | `summary` | none; the run ends |
 | `ask_user` | `question` | none; the run pauses |
 | `give_up` | `reason` | none; the run ends without the goal |
 
+**The wait after an action.** After each action that sends commands, except `home` and `wait`, the app waits until the screen is quiet: 1 s without a frame that counts as a change, at most 3 s in all. A new frame alone is no change: ReplayKit sends about one frame a second on a still screen. Each frame becomes a grey thumbnail of 32 × 32 pixels, without rows 0 and 1 (the status bar and the Dynamic Island, which change by themselves). A cell changed when it differs by more than 4 grey levels: two captures of one screen differed by at most 1, a re-encoded JPEG by at most 3, and the smallest real changes measured on the phone by 5 to 30. The first reference is the frame from before the action. A frame counts, and becomes the reference, when it has a changed cell against the reference, unless it changes at most 2 cells and has none against the reference before: a blinking text cursor. A frame that is not an image counts. With no counted frame within the 3 s, the result is `ok, but the screen did not change`. On the phone a tap moves the mouse pointer, so a tap almost never reports `unchanged`; the measure shortens the wait, not the result. A `wait` pauses, then compares the newest frame with the frame from before: without a changed cell it ends at once, else it waits as above, up to 3 s more, from that frame on. It looks at the state after the pause only: a change that came and went during the pause does not make it longer. The app checks for Stop before each command of an action.
+
 **The check after `home`.** The board's swipe does not always leave the app in front. So after each `home` the app waits until the screen is quiet, for no new frame within 0.5 s and at most 1.5 s in all, and compares that frame with the frame from before the command. Each frame becomes a grey thumbnail of 32 × 32 pixels, and the difference is the mean distance of the pixels, from 0 to 1. A difference of at most 0.05, or no new frame at all, means that the screen stayed, and the app sends `home` once more. One action sends at most two `home` commands. When the screen stayed after the second one too, the result of a `home` action is `ok, but the screen did not change`, and an `open_app` goes on, because the phone can be on the Home Screen already. The wait of the check is also the pause between `home` and `key cmd+space` in `open_app`.
 
+**`type` with a target.** In the methods with Jev, `type` may carry `target`, the field to type into. Absent or `null`, the text goes to the field that holds the cursor, as in method `model`, which ignores the field. With a target, `x` or `y` is a parse error, as for `tap`, and so is a text that starts with a line break: the text before it is what shows that the typing reached the field. The app splits the action into up to three steps, each with its own record, its own Stop check, and the stuck rule:
+
+1. The tap on the target, located as for `tap`. A target that is not visible is the same skip, and nothing follows.
+2. When the tap's result is `ok` or `ok, but the screen did not change` (a tap on a field that holds the cursor already changes nothing): the text up to its first line break, without asking the model. Any other result: the model decides, and nothing is typed.
+3. When the text has a line break and step 2 went as planned: Jev checks, in one request, that the screenshot shows the typed text in the target. Yes: the rest, from the line break on, so a `"\n"` presses Return. No, or an answer without the fields: the model decides, and its prompt says that the rest was not sent and shows it. A tap that hit another element, such as a conversation row instead of the field, thus never gets a Return.
+
+**The app check.** In the methods with Jev, `open_app` reads Spotlight's results before it presses Return. After the name it pauses 1 s instead of 400 ms (on the simulator the result list stopped changing 0.19 to 0.67 s after the last character), takes the newest frame, and asks Jev three questions in one request, with no retry and a timeout of 5 s:
+
+- `app`: do the results have a section headed "Top Hit" or "Apps" that holds the app, also under a misspelled or shortened name?
+- `search`: does the screenshot show the search of the phone with the name in its field? The key that opens Spotlight sometimes does nothing, and a Home Screen must not read as a missing app.
+- `top`: is the "Top Hit" the app itself, drawn as an app icon with its name under it? A page inside Settings with the app's name is also a "Top Hit", and Return opens that page.
+
+With `search` below 0.7 the check is unsure. Else the app is present when `app` scores 0.70 or more and `top` 0.5 or more, absent when `app` scores 0.25 or less, and unsure otherwise. On the iPhone 17 simulator, over 196 requests, no installed app was called absent (44 of 44 exact names present, 14 near-miss names unsure or present), no frame without Spotlight was called absent (34 of 34 unsure), no name whose top hit is another app or a Settings page was called present (14 of 14 unsure), and the missing apps gave 58 absent and 4 unsure.
+
+- Present: `key return`, then the wait after an action. The app records the name as installed, also for later runs; `simphone run` keeps it for the run only.
+- Unsure, or Jev gives no usable answer: `key return`, then the wait after an action, as without the check. Nothing is recorded.
+- Absent: `home` with its check, which closes Spotlight, and no `key return`. The result is `failed: Spotlight shows no app named "NAME"`. The name counts as missing for the rest of the run, and leaves the installed names.
+
+Each later prompt lists the installed names and the missing ones. Without Jev (method `model`) no check runs, and `open_app` always presses Return.
+
 Every object may also carry `reason`, a short string the run log stores; in `give_up` it is required and tells the user why. A model gives up when the goal cannot be done on the phone, or when several different attempts made no progress. The string fields `combo`, `name`, `summary`, `question`, `target`, and the `reason` of `give_up` must not be empty or blank. `text` must not be empty, but it may be only whitespace: a `type` of `"\n"` presses Return, which submits a field. The parser ignores unknown fields.
+
+Every object, `give_up` and `done` included, may also carry `plan` and `note`, two strings that the model writes for its own later steps. `plan` replaces the plan it wrote before; `note` adds one fact to its notes. An absent, `null` or blank field changes nothing. The app keeps the plan to 600 characters, each note to 200 characters, and the 8 newest notes, each once, and shows them in each later prompt. The history line of a step leaves both out, so two actions that differ only in them are the same action for the stuck rule.
 
 ```json
 {"action": "tap", "x": 512, "y": 88, "reason": "Open the Wi-Fi row"}
 {"action": "tap", "target": "the Wi-Fi row", "reason": "Open the Wi-Fi settings"}
+{"action": "type", "target": "the search field", "text": "AA batteries\n", "reason": "Search for the batteries"}
 {"action": "swipe", "direction": "up", "reason": "About is below the fold"}
+{"action": "open_app", "name": "Amazon", "plan": "1. Open Amazon 2. Search for AA batteries 3. Report the cheapest price"}
+{"action": "swipe", "direction": "up", "note": "The first result costs 9.99 €"}
 {"action": "give_up", "reason": "This phone has no Camera app."}
 ```
 
