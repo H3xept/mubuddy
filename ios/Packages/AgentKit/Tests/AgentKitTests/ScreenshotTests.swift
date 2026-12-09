@@ -90,5 +90,6 @@ struct RunRecorderTests {
         #expect(run["goal"] == "Turn on Wi-Fi")
         #expect(run["end"] == "stopped")
         #expect(run["text"] == StopReason.stepLimit(2).text)
+        #expect(run["reason"] == "step_limit")
     }
 }

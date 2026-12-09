@@ -52,6 +52,19 @@ public enum StopReason: Sendable, Equatable {
         case let .model(message): "The model cannot go on: \(message)"
         }
     }
+
+    /// A stable name for the run log: `cancelled`, `step_limit`, `stuck`, `unanswered`, `gave_up`, `phone`, `model`.
+    public var code: String {
+        switch self {
+        case .cancelled: "cancelled"
+        case .stepLimit: "step_limit"
+        case .stuck: "stuck"
+        case .unanswered: "unanswered"
+        case .gaveUp: "gave_up"
+        case .phone: "phone"
+        case .model: "model"
+        }
+    }
 }
 
 public enum RunEnd: Sendable, Equatable {
@@ -66,6 +79,8 @@ public struct AgentLoop: Sendable {
     public var stepLimit: Int
     /// How many skips in a row, or identical actions in a row that changed nothing, end the run as stuck.
     static let stuckCount = 3
+    /// The result of an `ask_user` step that got no answer.
+    static let noAnswer = "no answer"
 
     private let phone: any Phone
     private let decider: any Decider
@@ -130,7 +145,7 @@ public struct AgentLoop: Sendable {
                         if let answer = await ask(question) {
                             result = "the user answered: \(answer)"
                         } else {
-                            result = "no answer"
+                            result = Self.noAnswer
                             end = .stopped(.unanswered(question: question))
                         }
                     default:

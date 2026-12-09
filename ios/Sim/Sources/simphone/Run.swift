@@ -78,7 +78,11 @@ func run(goal: String, udid: String, method: ControlMethod, stepLimit: Int?, log
         }
     }
     do {
-        try recorder?.finish(end)
+        if let recorder {
+            try recorder.finish(end)
+            let report = try RunReport.write(RunLog(directory: recorder.directory))
+            log("report: \(report.path)")
+        }
     } catch {
         log("cannot record the end: \(error)")
     }

@@ -1,7 +1,8 @@
 import Foundation
 
 /// Writes the log of one run into one directory:
-/// - `run.json`: `info` as it was given, and, once the run ended, `end` (`done` or `stopped`) and `text`.
+/// - `run.json`: `info` as it was given, and, once the run ended, `end` (`done` or `stopped`), `text`, and for a
+///   stopped run `reason`, the `StopReason.code`.
 /// - `steps.jsonl`: one JSON object per step: `step`, `title` (for an action), `action` (the decision's fields,
 ///   with `x`, `y` and `target` for a located tap; the raw reply for a skip), `grounding` (`confidence`, `box`),
 ///   `result`, `decide_s`, `act_s`, and `screen`, the name of its screenshot.
@@ -55,6 +56,7 @@ public struct RunRecorder: Sendable {
         case let .stopped(reason):
             object["end"] = "stopped"
             object["text"] = reason.text
+            object["reason"] = reason.code
         }
         try write(object, to: "run.json")
     }
