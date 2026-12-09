@@ -1,5 +1,6 @@
 import BoardKit
 import Foundation
+import FrameKit
 import Observation
 
 /// What the app knows about the board. It owns the only `BoardSession` of the app (BoardKit README, "Use").
@@ -13,13 +14,21 @@ final class BoardModel {
     private(set) var firmware: String?
 
     init() {
-        let key = "boardIdentifier"
-        let link = BoardLink(storedIdentifier: UserDefaults.standard.string(forKey: key).flatMap(UUID.init)) { id, _ in
-            UserDefaults.standard.set(id.uuidString, forKey: key)
-        }
-        session = BoardSession(transport: link)
+        session = BoardSession(transport: Self.transport())
         Task { await watchLink() }
         Task { await watchStatus() }
+    }
+
+    /// A simulator has no Bluetooth: there the board is the simulator rig's emulation on TCP.
+    private static func transport() -> any BoardTransport {
+        #if targetEnvironment(simulator)
+        TCPBoardTransport(host: "127.0.0.1", port: SimulatorRig.boardPort)
+        #else
+        let key = "boardIdentifier"
+        return BoardLink(storedIdentifier: UserDefaults.standard.string(forKey: key).flatMap(UUID.init)) { id, _ in
+            UserDefaults.standard.set(id.uuidString, forKey: key)
+        }
+        #endif
     }
 
     private func watchLink() async {

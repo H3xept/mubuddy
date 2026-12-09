@@ -2,31 +2,20 @@ import BoardKit
 import FrameKit
 import SwiftUI
 
-/// A coloured title with one line of detail below it.
-struct StatusPill: View {
+/// The state of the broadcast or of the board in words: a short title with its colour, and one line that gives the
+/// facts of a good state or the remedy of a bad one.
+struct StatusSummary {
     let title: String
     let color: Color
     let detail: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.subheadline.bold())
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .foregroundStyle(color)
-                .background(color.opacity(0.2), in: Capsule())
-            Text(detail).font(.footnote).monospacedDigit().foregroundStyle(.secondary)
-        }
-    }
 }
 
-extension StatusPill {
+extension StatusSummary {
     /// Live, Paused, Stopped or No access, with the rate, the size and the age of the latest frame.
     init(_ phase: CaptureModel.Phase) {
         switch phase {
         case .stopped:
-            self.init(title: "Stopped", color: .gray, detail: "Tap the round button, then Start Broadcast. A phone lock ends the broadcast.")
+            self.init(title: "Stopped", color: .gray, detail: Hint.startFrames)
         case .failed(let reason):
             self.init(title: "No access", color: .red, detail: reason)
         case .running(let status) where status.seq == 0:
@@ -42,8 +31,8 @@ extension StatusPill {
         }
     }
 
-    /// The link state, and on a ready link the board's status and firmware.
-    init(_ board: BoardModel) {
+    /// The link state, and on a ready link whether the phone takes the board's reports.
+    @MainActor init(_ board: BoardModel) {
         let pairAgain = "Forget the board in Settings › Bluetooth, then pair it again in Settings › Accessibility › Touch › AssistiveTouch › Devices"
         switch board.link {
         case .ready:
@@ -51,20 +40,13 @@ extension StatusPill {
                 self.init(title: "Connected", color: .gray, detail: "Waiting for the board's status.")
                 return
             }
-            let detail = [
-                status.hidReady ? "HID ready" : "HID not ready: turn on AssistiveTouch",
-                status.bonds == 1 ? "1 bond" : "\(status.bonds) bonds",
-                status.pairingOpen ? "pairing window open" : "pairing window closed",
-                status.buttonHeld ? "button held" : "no button held",
-                "firmware \(board.firmware ?? "not read")",
-            ]
             self.init(
                 title: status.hidReady ? "Ready" : "Not ready",
                 color: status.hidReady ? .green : .orange,
-                detail: detail.joined(separator: " · ")
+                detail: status.hidReady ? "The phone takes the board's taps and keys." : Hint.readyBoard
             )
         case .searching:
-            self.init(title: "Searching", color: .gray, detail: "The iPhone is not connected to the board. Pair it in Settings › Accessibility › Touch › AssistiveTouch › Devices.")
+            self.init(title: "Searching", color: .gray, detail: "The iPhone is not connected to the board. \(Hint.connectBoard)")
         case .connecting:
             self.init(title: "Connecting", color: .gray, detail: "The app attaches to the board's command service.")
         case .poweredOff:
@@ -80,5 +62,39 @@ extension StatusPill {
         case .unavailable(.subscribeRefused):
             self.init(title: "Pair again", color: .red, detail: "The board refused a subscription. \(pairAgain).")
         }
+    }
+}
+
+/// The title of a status in its colour, as a capsule.
+struct StatusBadge: View {
+    let status: StatusSummary
+
+    var body: some View {
+        Text(status.title)
+            .font(.subheadline.weight(.semibold))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .foregroundStyle(status.color)
+            .background(status.color.opacity(0.15), in: .capsule)
+    }
+}
+
+/// What a status is about, its badge, and its detail below them.
+struct StatusRow: View {
+    let name: String
+    let systemImage: String
+    let status: StatusSummary
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label(name, systemImage: systemImage).font(.headline)
+                Spacer()
+                StatusBadge(status: status)
+            }
+            Text(status.detail).font(.footnote).monospacedDigit().foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
     }
 }

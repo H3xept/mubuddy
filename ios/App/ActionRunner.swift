@@ -1,53 +1,26 @@
 import AgentKit
 import BoardKit
 import UIKit
+import UniformTypeIdentifiers
 
-/// How the steps of one agent action ended.
-enum ActionOutcome: Equatable {
-    case ok
-    /// The board refused a command or did not run it. The text goes to the model and the log.
-    case failed(String)
-    /// A command may have run: `outcomeUnknown`, `protocolError`, or `cancelled`. Read the screen before the next action.
-    case unknown(String)
-    case finished(summary: String)
-    case needsUser(question: String)
-}
-
-extension ActionOutcome {
-    /// The table "Errors" of the BoardKit README: an error that says what happened to the command is `failed`;
-    /// an error after which the command may have run is `unknown`. A `cancelled` command may have been in flight.
-    init(_ error: BoardError) {
-        switch error {
-        case .invalidCommand, .notConnected, .notRun, .board:
-            self = .failed(error.description)
-        case .outcomeUnknown, .protocolError, .cancelled:
-            self = .unknown(error.description)
-        }
-    }
-}
-
-/// Runs the steps that `ActionPlanner.steps(for:)` makes of an agent action.
+/// Runs one step that `ActionPlanner.steps(for:)` makes of an agent action: the executor of the app's `FramePhone`.
 @MainActor
 struct ActionRunner {
     let session: BoardSession
 
-    /// Runs the steps of one action in order and stops at the first step that is not `ok`.
-    func run(_ steps: [PlanStep]) async -> ActionOutcome {
-        for step in steps {
-            let outcome = await run(step)
-            guard outcome == .ok else { return outcome }
-        }
-        return .ok
-    }
+    /// How long a text that the agent pastes stays on the pasteboard.
+    static let pasteLifetime: TimeInterval = 60
 
-    private func run(_ step: PlanStep) async -> ActionOutcome {
+    /// Throws `PhoneError` when no later action can work either: the board is not connected, or the phone does not
+    /// take its reports.
+    func run(_ step: PlanStep) async throws -> ActionResult {
         switch step {
         case .command(let line):
             do {
                 _ = try await session.send(line)
                 return .ok
             } catch {
-                return ActionOutcome(error)
+                return try Self.result(of: error)
             }
         case .pause(let milliseconds):
             do {
@@ -55,15 +28,33 @@ struct ActionRunner {
                 return .ok
             } catch {
                 // Only cancellation ends a sleep early. The steps before it ran.
-                return ActionOutcome(.cancelled)
+                return try Self.result(of: .cancelled)
             }
         case .paste(let text):
-            UIPasteboard.general.string = text
-            return .ok
-        case .finish(let summary):
-            return .finished(summary: summary)
-        case .askUser(let question):
-            return .needsUser(question: question)
+            // Local only, so Universal Clipboard does not send the text to the user's other devices, and gone after
+            // a minute, so it does not stay in place of the user's own clipboard. iOS can refuse a write from the
+            // background; the `key cmd+v` that follows would then paste the user's clipboard into the app in front.
+            let before = UIPasteboard.general.changeCount
+            UIPasteboard.general.setItems(
+                [[UTType.utf8PlainText.identifier: text]],
+                options: [.localOnly: true, .expirationDate: Date.now.addingTimeInterval(Self.pasteLifetime)])
+            return UIPasteboard.general.changeCount == before ? .failed("iOS refused the pasteboard write") : .ok
+        }
+    }
+
+    /// The table "Errors" of the BoardKit README: an error that says what happened to the command is `failed`;
+    /// an error after which the command may have run is `unknown`. A `cancelled` command may have been in flight.
+    /// The two errors that end the run throw the user's hint, as the user reads them.
+    private static func result(of error: BoardError) throws -> ActionResult {
+        switch error {
+        case .notConnected:
+            throw PhoneError("\(Hint.noBoard). \(Hint.connectBoard)")
+        case .board(.notReady, _):
+            throw PhoneError("\(Hint.boardNotReady). \(Hint.readyBoard)")
+        case .invalidCommand, .notRun, .board:
+            return .failed(error.description)
+        case .outcomeUnknown, .protocolError, .cancelled:
+            return .unknown(error.description)
         }
     }
 }

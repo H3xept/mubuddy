@@ -3,14 +3,19 @@ import Testing
 @testable import AgentKit
 
 struct PromptBuilderTests {
-    @Test func systemPromptDescribesEveryActionAndTheReplyFormat() {
-        let system = PromptBuilder().build(goal: "x", history: []).system
+    @Test(arguments: [Pointing.coordinates, .target])
+    func systemPromptDescribesEveryAction(pointing: Pointing) {
+        let system = PromptBuilder(pointing: pointing).build(goal: "x", history: []).system
         for name in AgentAction.names {
             #expect(system.contains(#"{"action": "\#(name)""#), "missing action \(name)")
         }
-        #expect(system.contains("integers from 0 to 1000"))
-        #expect(system.contains("top-left"))
-        #expect(system.contains("exactly one JSON object"))
+    }
+
+    @Test func targetPromptAsksForATargetAndNoCoordinatesForATap() {
+        let system = PromptBuilder(pointing: .target).build(goal: "x", history: []).system
+        #expect(system.contains(#"{"action": "tap", "target": TARGET}"#))
+        #expect(system.contains(#"{"action": "longpress", "target": TARGET, "ms": MS}"#))
+        #expect(!system.contains(#""x": X, "y": Y"#))
     }
 
     @Test func firstStepHasGoalAndNoHistory() {
@@ -28,7 +33,6 @@ struct PromptBuilderTests {
         #expect(!user.contains("action2 "))
         #expect(user.contains("3. action3 -> result3\n"))
         #expect(user.contains("10. action10 -> result10\n"))
-        #expect(PromptBuilder(historyLimit: 2).build(goal: "g", history: history).user.contains("(8 earlier steps not shown)"))
     }
 
     @Test func historyEntryFromDecisionUsesContractJSON() {

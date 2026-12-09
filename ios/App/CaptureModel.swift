@@ -36,7 +36,7 @@ final class CaptureModel {
 
     init() {
         do {
-            client = FrameClient(token: try SharedToken.loadOrCreate())
+            client = FrameClient(token: try Self.token())
             tokenError = nil
         } catch {
             client = FrameClient()
@@ -91,5 +91,14 @@ final class CaptureModel {
 
     private static func savedConfig() -> FrameConfig {
         UserDefaults.standard.data(forKey: configKey).flatMap { try? JSONDecoder().decode(FrameConfig.self, from: $0) } ?? FrameConfig()
+    }
+
+    /// The token the extension also reads from the keychain. The simulator rig's frame server takes a fixed one.
+    private static func token() throws -> String {
+        #if targetEnvironment(simulator)
+        SimulatorRig.token
+        #else
+        try SharedToken.loadOrCreate()
+        #endif
     }
 }

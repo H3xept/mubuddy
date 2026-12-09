@@ -1,23 +1,39 @@
-/// One step the agent loop runs, in order.
+/// One step that carries out part of an action on the phone, in order.
 public enum PlanStep: Equatable, Sendable {
     /// A board command line without the id and without `\n`, e.g. `tap 16384 2883`.
-    /// The loop prefixes an id, sends it, and waits for the reply.
+    /// The runner sends it and waits for the reply.
     case command(String)
-    /// The loop sleeps this long before the next step.
+    /// The runner sleeps this long before the next step.
     case pause(milliseconds: Int)
-    /// The loop writes this text to the pasteboard. It does not send anything to the board:
+    /// The runner writes this text to the pasteboard. It does not send anything to the board:
     /// the planner always follows it with `.command("key cmd+v")`.
     case paste(String)
-    /// The run ends with this summary for the user.
-    case finish(summary: String)
-    /// The run pauses until the user answers this question.
-    case askUser(question: String)
 }
 
 /// Expands an `AgentAction` into board commands per docs/protocol.md sections 1 and 3.
+/// `done`, `ask_user` and `give_up` expand to no step: the agent loop handles them and the phone never sees them.
 public enum ActionPlanner {
     /// The most text bytes one `type` command carries.
     public static let maxTypeChunkBytes = 200
+
+    /// The step that leaves the app in front. `FramePhone` checks the screen after it.
+    public static let home = PlanStep.command("home")
+
+    /// A swipe is a drag across the middle of the screen over this length, 0...1000 on the screenshot, and time. On
+    /// the rig a drag of 500 up (`drag 16384 26214 16384 9830 400`) scrolled a list by about a page.
+    static let swipeLength = 500
+    static let swipeMs = 400
+
+    /// The drag of a swipe: centred on the screen, in the finger's direction.
+    public static func drag(for direction: SwipeDirection) -> AgentAction {
+        let near = 500 - swipeLength / 2, far = 500 + swipeLength / 2
+        switch direction {
+        case .up: return .drag(x1: 500, y1: far, x2: 500, y2: near, ms: swipeMs)
+        case .down: return .drag(x1: 500, y1: near, x2: 500, y2: far, ms: swipeMs)
+        case .left: return .drag(x1: far, y1: 500, x2: near, y2: 500, ms: swipeMs)
+        case .right: return .drag(x1: near, y1: 500, x2: far, y2: 500, ms: swipeMs)
+        }
+    }
 
     public static func steps(for action: AgentAction) -> [PlanStep] {
         let u = boardUnits
@@ -28,22 +44,24 @@ public enum ActionPlanner {
             return [.command("longpress \(u(x)) \(u(y)) \(ms)")]
         case let .drag(x1, y1, x2, y2, ms):
             return [.command("drag \(u(x1)) \(u(y1)) \(u(x2)) \(u(y2)) \(ms)")]
+        case let .swipe(direction):
+            return steps(for: drag(for: direction))
         case let .type(text):
             return typingSteps(for: text)
         case let .key(combo):
             return [.command("key \(combo)")]
         case .home:
-            return [.command("home")]
+            return [home]
         case let .openApp(name):
-            return [.command("key cmd+space"), .pause(milliseconds: 600)]
+            // Home comes first: on the simulator `cmd+space` opens Spotlight only from the home screen, and not
+            // sooner than 0.6 s after `home`. `FramePhone` waits for the quiet screen after `home`, so no pause follows.
+            return [home, .command("key cmd+space"), .pause(milliseconds: 600)]
                 + typingSteps(for: name)
                 + [.pause(milliseconds: 400), .command("key return")]
         case let .wait(ms):
             return [.pause(milliseconds: ms)]
-        case let .done(summary):
-            return [.finish(summary: summary)]
-        case let .askUser(question):
-            return [.askUser(question: question)]
+        case .done, .askUser, .giveUp:
+            return []
         }
     }
 

@@ -16,8 +16,13 @@ struct ActionPlannerTests {
         (.key(combo: "cmd+space"), [.command("key cmd+space")]),
         (.home, [.command("home")]),
         (.wait(ms: 1500), [.pause(milliseconds: 1500)]),
-        (.done(summary: "Wi-Fi is on."), [.finish(summary: "Wi-Fi is on.")]),
-        (.askUser(question: "Which network?"), [.askUser(question: "Which network?")]),
+        (.done(summary: "Wi-Fi is on."), []),
+        (.askUser(question: "Which network?"), []),
+        (.giveUp(reason: "No Camera app"), []),
+        (.swipe(.up), [.command("drag 16384 24575 16384 8192 400")]),
+        (.swipe(.down), [.command("drag 16384 8192 16384 24575 400")]),
+        (.swipe(.left), [.command("drag 24575 16384 8192 16384 400")]),
+        (.swipe(.right), [.command("drag 8192 16384 24575 16384 400")]),
     ])
     func plansSingleStepActions(action: AgentAction, steps: [PlanStep]) {
         #expect(ActionPlanner.steps(for: action) == steps)
@@ -79,6 +84,7 @@ struct ActionPlannerTests {
 
     @Test func expandsOpenApp() {
         #expect(ActionPlanner.steps(for: .openApp(name: "App Store")) == [
+            .command("home"),
             .command("key cmd+space"),
             .pause(milliseconds: 600),
             .command("type App Store"),
@@ -89,6 +95,7 @@ struct ActionPlannerTests {
 
     @Test func opensNonASCIIAppNameThroughTheClipboard() {
         #expect(ActionPlanner.steps(for: .openApp(name: "微信")) == [
+            .command("home"),
             .command("key cmd+space"),
             .pause(milliseconds: 600),
             .paste("微信"),

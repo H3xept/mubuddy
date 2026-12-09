@@ -6,6 +6,8 @@ public enum AgentAction: Equatable, Sendable {
     case tap(x: Int, y: Int)
     case longpress(x: Int, y: Int, ms: Int)
     case drag(x1: Int, y1: Int, x2: Int, y2: Int, ms: Int)
+    /// One finger across the middle of the screen; `ActionPlanner.drag(for:)` gives the drag.
+    case swipe(SwipeDirection)
     case type(text: String)
     case key(combo: String)
     case home
@@ -13,43 +15,119 @@ public enum AgentAction: Equatable, Sendable {
     case wait(ms: Int)
     case done(summary: String)
     case askUser(question: String)
+    case giveUp(reason: String)
 
     /// The `action` value in the JSON object.
-    public var name: String {
-        switch self {
-        case .tap: "tap"
-        case .longpress: "longpress"
-        case .drag: "drag"
-        case .type: "type"
-        case .key: "key"
-        case .home: "home"
-        case .openApp: "open_app"
-        case .wait: "wait"
-        case .done: "done"
-        case .askUser: "ask_user"
-        }
-    }
+    public var name: String { kind.rawValue }
 
     /// Every `action` value the contract defines, in contract order.
-    public static let names = [
-        "tap", "longpress", "drag", "type", "key", "home", "open_app", "wait", "done", "ask_user",
-    ]
+    public static let names = Kind.allCases.map(\.rawValue)
+
+    /// An action without its fields. The raw values are the contract's `action` names, and `ActionParser` switches
+    /// over the cases, so a new action cannot get a name without a parser for it.
+    enum Kind: String, CaseIterable {
+        case tap, longpress, drag, swipe, type, key, home
+        case openApp = "open_app"
+        case wait, done
+        case askUser = "ask_user"
+        case giveUp = "give_up"
+    }
+
+    var kind: Kind {
+        switch self {
+        case .tap: .tap
+        case .longpress: .longpress
+        case .drag: .drag
+        case .swipe: .swipe
+        case .type: .type
+        case .key: .key
+        case .home: .home
+        case .openApp: .openApp
+        case .wait: .wait
+        case .done: .done
+        case .askUser: .askUser
+        case .giveUp: .giveUp
+        }
+    }
+}
+
+/// The direction of the finger in a `swipe`: `up` shows what is below.
+public enum SwipeDirection: String, CaseIterable, Sendable {
+    case up, down, left, right
+}
+
+/// What a `Locator` answered for the `target` of a tap or a long press.
+public struct Grounding: Equatable, Sendable {
+    /// The sentence the model wrote, e.g. `the Wi-Fi row`.
+    public var target: String
+    /// How sure the locator is that the target is on the screen, 0...1.
+    public var confidence: Double
+    /// Left, top, right, bottom, 0...1000 on the screenshot; nil when the locator gives a point only.
+    public var box: [Int]?
+
+    public init(target: String, confidence: Double, box: [Int]?) {
+        self.target = target
+        self.confidence = confidence
+        self.box = box
+    }
 }
 
 /// A parsed model reply: the action plus the optional `reason` the run log stores.
 public struct AgentDecision: Equatable, Sendable {
     public var action: AgentAction
     public var reason: String?
+    /// Set when the model named a `target` and a `Locator` found the tap point.
+    public var grounding: Grounding?
 
-    public init(action: AgentAction, reason: String? = nil) {
+    public init(action: AgentAction, reason: String? = nil, grounding: Grounding? = nil) {
         self.action = action
         self.reason = reason
+        self.grounding = grounding
+    }
+
+    /// A short sentence for the UI, e.g. `Tap "the Wi-Fi row"`, `Open Settings`, `Swipe up`, `Wait 1.5 s`.
+    /// Targets and texts stay whole, so the UI limits the lines; a line break shows as `⏎`, so the title is one line.
+    public var title: String {
+        func q(_ s: String) -> String {
+            "\"" + s.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).joined(separator: "⏎") + "\""
+        }
+        switch action {
+        case let .tap(x, y): return grounding.map { "Tap \(q($0.target))" } ?? "Tap at \(x), \(y)"
+        case let .longpress(x, y, _): return grounding.map { "Long press \(q($0.target))" } ?? "Long press at \(x), \(y)"
+        case let .drag(x1, y1, x2, y2, _):
+            let dx = x2 - x1, dy = y2 - y1
+            if abs(dy) >= abs(dx) { return dy < 0 ? "Drag up" : "Drag down" }
+            return dx < 0 ? "Drag left" : "Drag right"
+        case let .swipe(direction): return "Swipe \(direction.rawValue)"
+        case let .type(text): return "Type \(q(text))"
+        case let .key(combo): return "Press \(combo)"
+        case .home: return "Go home"
+        case let .openApp(name): return "Open \(name)"
+        case let .wait(ms): return "Wait \(String(format: "%g", Double(ms) / 1000)) s"
+        case .done: return "Done"
+        case let .askUser(question): return "Ask \(q(question))"
+        case .giveUp: return "Give up"
+        }
     }
 
     /// The decision as a compact contract JSON object with sorted keys, so `action` comes first.
-    /// Defaults are written out (`ms` is always present). Used for history lines and run logs.
+    /// Defaults are written out (`ms` is always present). With a grounding it writes `target` instead of `x` and `y`,
+    /// as the model wrote it. Used for history lines.
     public var jsonText: String {
+        var object = fields
+        if grounding != nil {
+            object["x"] = nil
+            object["y"] = nil
+        }
+        return compactJSON(object)
+    }
+
+    /// Every field of the decision: the contract fields, `target` when grounded, and `reason`. The `reason` of
+    /// `give_up` is its contract field, which replaces the decision's own.
+    var fields: [String: Any] {
         var object: [String: Any] = ["action": action.name]
+        object["target"] = grounding?.target
+        object["reason"] = reason
         switch action {
         case let .tap(x, y):
             object["x"] = x
@@ -64,6 +142,8 @@ public struct AgentDecision: Equatable, Sendable {
             object["x2"] = x2
             object["y2"] = y2
             object["ms"] = ms
+        case let .swipe(direction):
+            object["direction"] = direction.rawValue
         case let .type(text):
             object["text"] = text
         case let .key(combo):
@@ -78,15 +158,18 @@ public struct AgentDecision: Equatable, Sendable {
             object["summary"] = summary
         case let .askUser(question):
             object["question"] = question
-        }
-        if let reason {
+        case let .giveUp(reason):
             object["reason"] = reason
         }
-        // Only strings and integers go in, so serialization cannot fail.
-        let data = try! JSONSerialization.data(
-            withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])
-        return String(decoding: data, as: UTF8.self)
+        return object
     }
+}
+
+/// `object` as compact JSON with sorted keys. It holds only strings, finite numbers, arrays and dictionaries,
+/// so serialization cannot fail.
+func compactJSON(_ object: [String: Any]) -> String {
+    let data = try! JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])
+    return String(decoding: data, as: UTF8.self)
 }
 
 /// Value ranges from docs/protocol.md section 3. The parser and the prompt both read these.

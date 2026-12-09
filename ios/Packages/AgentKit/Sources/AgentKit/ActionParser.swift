@@ -15,13 +15,17 @@ public enum ActionParseError: Error, Equatable, Sendable, CustomStringConvertibl
     case outOfRange(field: String, allowed: String, got: String)
     /// `action` names no contract action.
     case unknownAction(String)
+    /// A `tap` or `longpress` gave `x` or `y` where the control method asks for `target`.
+    case coordinatesInsteadOfTarget(action: String)
+    /// A coordinate of `action` is not one integer from 0 to 1000, e.g. an array or a pixel value.
+    case badCoordinate(field: String, action: String, got: String)
 
     public var message: String {
         let actions = AgentAction.names.joined(separator: ", ")
         switch self {
         case .noJSONObject:
             return "No JSON object found. Reply with exactly one JSON object, like "
-                + #"{"action": "tap", "x": 500, "y": 500}."#
+                + #"{"action": "home"}."#
         case .invalidJSON:
             return "The reply has no valid JSON object. Check the quotes, commas and braces, "
                 + "and reply with exactly one JSON object."
@@ -35,6 +39,17 @@ public enum ActionParseError: Error, Equatable, Sendable, CustomStringConvertibl
             return "Field \"\(field)\" must be \(allowed), got \(got)."
         case let .unknownAction(name):
             return "Unknown action \"\(name)\". Use one of: \(actions)."
+        case let .coordinatesInsteadOfTarget(action):
+            return "Action \"\(action)\" takes \"target\", not \"x\" and \"y\". Describe the element, like "
+                + #"{"action": "\#(action)", "target": "the Wi-Fi row"}."#
+        case let .badCoordinate(field, action, got):
+            let c = ActionLimits.coordinate
+            let example = action == "drag"
+                ? #"{"action": "drag", "x1": 500, "y1": 800, "x2": 500, "y2": 300}"#
+                : #"{"action": "\#(action)", "x": 336, "y": 599}"#
+            return "Field \"\(field)\" must be one integer from \(c.lowerBound) to \(c.upperBound), got \(got). "
+                + "Coordinates are on the \(c.lowerBound) to \(c.upperBound) scale of the screenshot, never pixels, "
+                + "and each one is its own field, like \(example)."
         }
     }
 
@@ -103,6 +118,14 @@ public enum ActionParser {
         throw .invalidJSON
     }
 
+    /// The `target` of a `tap` or `longpress`, for a control method where a `Locator` finds the tap point; nil for
+    /// every other action. It rejects `x` and `y`: a model that sends coordinates must not get past the locator.
+    static func target(in object: [String: JSONValue]) throws(ActionParseError) -> String? {
+        guard case let .string(name)? = object["action"], name == "tap" || name == "longpress" else { return nil }
+        guard object["x"] == nil, object["y"] == nil else { throw .coordinatesInsteadOfTarget(action: name) }
+        return try Fields(object: object, action: name).nonEmpty("target")
+    }
+
     // MARK: Field validation
 
     static func decision(from object: [String: JSONValue]) throws(ActionParseError) -> AgentDecision {
@@ -112,50 +135,54 @@ public enum ActionParser {
         guard case let .string(name) = actionValue else {
             throw .wrongType(field: "action", expected: "a string", got: actionValue.kind)
         }
+        guard let kind = AgentAction.Kind(rawValue: name) else { throw .unknownAction(name) }
         let f = Fields(object: object, action: name)
         let action: AgentAction
-        switch name {
-        case "tap":
+        switch kind {
+        case .tap:
             action = .tap(x: try f.coordinate("x"), y: try f.coordinate("y"))
-        case "longpress":
+        case .longpress:
             action = .longpress(
                 x: try f.coordinate("x"), y: try f.coordinate("y"),
                 ms: try f.optionalInt("ms", in: ActionLimits.longpressMs)
                     ?? ActionLimits.longpressDefaultMs)
-        case "drag":
+        case .drag:
             action = .drag(
                 x1: try f.coordinate("x1"), y1: try f.coordinate("y1"),
                 x2: try f.coordinate("x2"), y2: try f.coordinate("y2"),
                 ms: try f.optionalInt("ms", in: ActionLimits.dragMs) ?? ActionLimits.dragDefaultMs)
-        case "type":
-            let text = try f.string("text")
-            guard ActionLimits.textLength.contains(text.count) else {
+        case .swipe:
+            let direction = try f.string("direction")
+            guard let swipe = SwipeDirection(rawValue: direction) else {
                 throw .outOfRange(
-                    field: "text",
-                    allowed: "\(ActionLimits.textLength.lowerBound) to "
-                        + "\(ActionLimits.textLength.upperBound) characters",
-                    got: "\(text.count) characters")
+                    field: "direction",
+                    allowed: "one of " + SwipeDirection.allCases.map { "\"\($0.rawValue)\"" }.joined(separator: ", "),
+                    got: JSONValue.quote(direction))
             }
-            action = .type(text: text)
-        case "key":
+            action = .swipe(swipe)
+        case .type:
+            action = .type(text: try f.text("text"))
+        case .key:
             action = .key(combo: try f.combo())
-        case "home":
+        case .home:
             action = .home
-        case "open_app":
+        case .openApp:
             action = .openApp(name: try f.singleLine("name"))
-        case "wait":
+        case .wait:
             action = .wait(ms: try f.int("ms", in: ActionLimits.waitMs))
-        case "done":
+        case .done:
             action = .done(summary: try f.nonEmpty("summary"))
-        case "ask_user":
+        case .askUser:
             action = .askUser(question: try f.nonEmpty("question"))
-        default:
-            throw .unknownAction(name)
+        case .giveUp:
+            // `reason` is the action's own field here, not the optional one.
+            return AgentDecision(action: .giveUp(reason: try f.nonEmpty("reason")))
         }
         return AgentDecision(action: action, reason: try f.optionalString("reason"))
     }
 
-    private struct Fields {
+    /// The checks of one object's fields; an error names `action`. `PlanReply` checks the plan's fields with them.
+    struct Fields {
         let object: [String: JSONValue]
         let action: String
 
@@ -167,7 +194,13 @@ public enum ActionParser {
         }
 
         func coordinate(_ field: String) throws(ActionParseError) -> Int {
-            try int(field, in: ActionLimits.coordinate)
+            let v = try value(field)
+            guard case let .number(d) = v, d.rounded() == d, ActionLimits.coordinate.contains(Int(exactly: d) ?? -1)
+            else {
+                let got = if case let .number(d) = v { JSONValue.format(d) } else { v.kind }
+                throw .badCoordinate(field: field, action: action, got: got)
+            }
+            return Int(d)
         }
 
         func int(_ field: String, in range: ClosedRange<Int>) throws(ActionParseError) -> Int {
@@ -193,6 +226,18 @@ public enum ActionParser {
                 throw .wrongType(field: field, expected: "a string", got: v.kind)
             }
             return s
+        }
+
+        /// Text to type, kept as it is: whitespace counts, because a lone "\n" presses Return to submit a field.
+        func text(_ field: String) throws(ActionParseError) -> String {
+            let text = try string(field)
+            let length = ActionLimits.textLength
+            guard length.contains(text.count) else {
+                throw .outOfRange(
+                    field: field, allowed: "\(length.lowerBound) to \(length.upperBound) characters",
+                    got: "\(text.count) characters")
+            }
+            return text
         }
 
         /// A string with surrounding whitespace removed that is not empty.

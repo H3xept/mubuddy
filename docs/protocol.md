@@ -108,7 +108,7 @@ The board serves one custom GATT service next to the HID service, on the same co
 - All three characteristics need an encrypted link, so only a bonded central can use them.
 - `cmd` and `reply` carry byte streams, not messages. A write may hold part of a line or several lines; the board joins the bytes and splits at `\n`. The board sends reply lines in chunks of at most ATT MTU − 3 bytes; the app joins them and splits at `\n`.
 - A write to `cmd` must fit in one ATT packet (ATT MTU − 3 bytes): the board refuses long (prepared) writes. The board drops a partial line when the central disconnects; commands that wait in the queue or run still run. A reply whose central has disconnected is lost; `result ID` recovers it.
-- `status` is a 12-byte value, little-endian. The board notifies it when the central subscribes and then every 1 s while the central stays subscribed. Assumption, not tested yet: the notifications keep an iOS app running in the background with the `bluetooth-central` mode.
+- `status` is a 12-byte value, little-endian. The board notifies it when the central subscribes and then every 1 s while the central stays subscribed. Assumption, seen in one run of 91 s (`docs/spikes.md`) and not tested for longer: the notifications keep an iOS app running in the background with the `bluetooth-central` mode.
 
 | Offset | Size | Field |
 | --- | --- | --- |
@@ -120,6 +120,17 @@ The board serves one custom GATT service next to the HID service, on the same co
 | 8 | 4 | id of the last command that ran to its reply (a command dropped as busy does not count), 0xFFFFFFFF before the first |
 
 The board registers the command service before the HID service, so its handles stay stable, and it supports Service Changed. iOS caches the GATT table and the HID report map per bond: after a firmware change to either, forget the board on the iPhone and pair again.
+
+### Transport: TCP (simulator)
+
+A simulator has no Bluetooth, so the simulator build of the app reaches an emulated board, the simulator rig in `ios/Sim`, over TCP on `127.0.0.1:8766`. The device build never uses it. The rig serves one client at a time. The byte stream is the same as on the command service: the app writes `<id> <verb> [args]\n` and reads reply lines, and the "Client rules" below apply unchanged.
+
+`TCPBoardTransport` in BoardKit gives the session the events of the Bluetooth transport:
+
+- `connecting` until the TCP connection is up, then `ready` with a write length of 62 bytes, the chunk size of the command service at an ATT MTU of 65.
+- One synthetic `status` value at connect, since TCP has no `status` characteristic: version 1, HID ready, absolute pointer build, 1 bond, no last id. It is not repeated.
+- Each chunk counts as acknowledged when the TCP stack takes it; a send error is a failed write.
+- When the rig closes the connection or refuses it, the link goes back to `connecting`, and the transport tries again every second.
 
 ### Pairing
 
@@ -193,23 +204,35 @@ The app and the extension share the token through a keychain item: the first one
 
 Each step, the model returns one JSON object. Coordinates are integers from 0 to 1000 on the screenshot it saw: (0, 0) is the top-left corner and (1000, 1000) the bottom-right corner.
 
+`tap` and `longpress` point at their element in one of two ways, set by the control method:
+
+- **By coordinates** (method `model`): `x` and `y`.
+- **By target** (methods with Jev): `target`, a short description of the element, such as `the Wi-Fi row`. Jev finds the element on the screenshot, and the app taps the centre of its box. An object with `x` or `y` is a parse error in this mode, so that every tap goes through Jev. When Jev scores the element below 0.7 as visible, nothing is sent, and the step result is `the target is not on the screen: <target>`.
+
 | `action` | Fields | Board commands |
 | --- | --- | --- |
-| `tap` | `x`, `y` | `tap X Y` |
-| `longpress` | `x`, `y`, `ms` (optional, 300 to 5000, default 800) | `longpress X Y MS` |
-| `drag` | `x1`, `y1`, `x2`, `y2`, `ms` (optional, 100 to 5000, default 400) | `drag X1 Y1 X2 Y2 MS` |
+| `tap` | `x`, `y`; or `target` | `tap X Y` |
+| `longpress` | `x`, `y`; or `target`. `ms` (optional, 300 to 5000, default 800) | `longpress X Y MS` |
+| `drag` | `x1`, `y1`, `x2`, `y2`, `ms` (optional, 100 to 5000, default 400), in both modes | `drag X1 Y1 X2 Y2 MS` |
+| `swipe` | `direction`: `up`, `down`, `left` or `right`, the way the finger moves (`up` shows what is below) | One `drag` of 500 across the centre in 400 ms, e.g. `up`: `drag 16384 24575 16384 8192 400` |
 | `type` | `text` (1 to 500 characters, counted as grapheme clusters) | See "Typing" |
 | `key` | `combo`: one word with no spaces, e.g. `cmd+space` | `key COMBO` |
-| `home` | none | `home` |
-| `open_app` | `name`, with no line break | `key cmd+space`, pause 600 ms, NAME typed by the Typing rules, pause 400 ms, `key return` |
+| `home` | none | `home`, then the check below |
+| `open_app` | `name`, with no line break | `home` with its check, `key cmd+space`, pause 600 ms, NAME typed by the Typing rules, pause 400 ms, `key return` |
 | `wait` | `ms` (100 to 10000) | pause |
 | `done` | `summary` | none; the run ends |
 | `ask_user` | `question` | none; the run pauses |
+| `give_up` | `reason` | none; the run ends without the goal |
 
-Every object may also carry `reason`, a short string the run log stores. The string fields `text`, `combo`, `name`, `summary`, and `question` must not be empty or blank. The parser ignores unknown fields.
+**The check after `home`.** The board's swipe does not always leave the app in front. So after each `home` the app waits until the screen is quiet, for no new frame within 0.5 s and at most 1.5 s in all, and compares that frame with the frame from before the command. Each frame becomes a grey thumbnail of 32 × 32 pixels, and the difference is the mean distance of the pixels, from 0 to 1. A difference of at most 0.05, or no new frame at all, means that the screen stayed, and the app sends `home` once more. One action sends at most two `home` commands. When the screen stayed after the second one too, the result of a `home` action is `ok, but the screen did not change`, and an `open_app` goes on, because the phone can be on the Home Screen already. The wait of the check is also the pause between `home` and `key cmd+space` in `open_app`.
+
+Every object may also carry `reason`, a short string the run log stores; in `give_up` it is required and tells the user why. A model gives up when the goal cannot be done on the phone, or when several different attempts made no progress. The string fields `combo`, `name`, `summary`, `question`, `target`, and the `reason` of `give_up` must not be empty or blank. `text` must not be empty, but it may be only whitespace: a `type` of `"\n"` presses Return, which submits a field. The parser ignores unknown fields.
 
 ```json
 {"action": "tap", "x": 512, "y": 88, "reason": "Open the Wi-Fi row"}
+{"action": "tap", "target": "the Wi-Fi row", "reason": "Open the Wi-Fi settings"}
+{"action": "swipe", "direction": "up", "reason": "About is below the fold"}
+{"action": "give_up", "reason": "This phone has no Camera app."}
 ```
 
 - Board units: `round(v * 32767 / 1000)`, for `x` and `y` alike.

@@ -1,0 +1,439 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Label targets</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 -apple-system, system-ui, sans-serif; background: #1c1c1e; color: #eee; display: flex; height: 100vh; overflow: hidden; }
+  #stage { flex: 1; display: flex; align-items: center; justify-content: center; padding: 12px; min-width: 0; }
+  #wrap { position: relative; }
+  #img { display: block; user-select: none; -webkit-user-drag: none; }
+  #svg { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+  #side { width: 420px; background: #2c2c2e; padding: 12px 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+  h1 { font-size: 15px; margin: 0; }
+  .muted { color: #999; }
+  .bar { height: 6px; background: #444; border-radius: 3px; overflow: hidden; }
+  .bar > div { height: 100%; background: #30d158; }
+  .status { display: inline-block; padding: 1px 8px; border-radius: 9px; font-weight: 600; }
+  .status.todo { background: #555; } .status.done { background: #248a3d; } .status.discarded { background: #a1261d; }
+  .t { display: grid; grid-template-columns: 26px 1fr auto; gap: 4px 6px; align-items: center; padding: 6px; border-radius: 8px; background: #3a3a3c; border: 2px solid transparent; }
+  .t.sel { border-color: #0a84ff; }
+  .t.deleted { opacity: .45; }
+  .t .n { font-weight: 700; text-align: center; border-radius: 6px; padding: 2px 0; }
+  .t.proposed .n { background: #ff9f0a; color: #000; } .t.accepted .n { background: #30d158; color: #000; } .t.deleted .n { background: #666; }
+  .t input { width: 100%; background: #1c1c1e; color: #eee; border: 1px solid #555; border-radius: 5px; padding: 4px 6px; font: inherit; }
+  .t input.empty { border-color: #ff453a; }
+  .t .btns { display: flex; gap: 4px; }
+  .t .meta { grid-column: 2 / 4; font-size: 12px; }
+  button { background: #48484a; color: #eee; border: 0; border-radius: 5px; padding: 4px 8px; font: inherit; cursor: pointer; }
+  button:hover { background: #5a5a5e; }
+  button.on { background: #0a84ff; }
+  #nav { display: flex; gap: 6px; flex-wrap: wrap; }
+  #save.err { color: #ff453a; font-weight: 700; }
+  kbd { background: #48484a; border-radius: 4px; padding: 0 5px; font: 12px ui-monospace, monospace; }
+  #help { font-size: 12px; columns: 2; }
+  #help div { break-inside: avoid; }
+  #strip { display: flex; flex-wrap: wrap; gap: 2px; }
+  #strip span { width: 9px; height: 9px; border-radius: 2px; background: #555; cursor: pointer; }
+  #strip span.done { background: #30d158; } #strip span.discarded { background: #ff453a; } #strip span.cur { outline: 2px solid #fff; }
+  svg rect.box { fill-opacity: .12; stroke-width: 3; vector-effect: non-scaling-stroke; cursor: move; }
+  svg rect.box.proposed { stroke: #ff9f0a; fill: #ff9f0a; stroke-dasharray: 8 5; }
+  svg rect.box.accepted { stroke: #30d158; fill: #30d158; }
+  svg rect.box.sel { stroke: #0a84ff; fill: #0a84ff; stroke-width: 4; }
+  svg rect.h { fill: #fff; stroke: #0a84ff; stroke-width: 2; vector-effect: non-scaling-stroke; }
+  svg rect.draft { fill: none; stroke: #fff; stroke-dasharray: 6 4; stroke-width: 2; vector-effect: non-scaling-stroke; }
+  svg text { font-weight: 700; paint-order: stroke; stroke: #000; stroke-width: 3px; fill: #fff; vector-effect: non-scaling-stroke; pointer-events: none; }
+  #discarded { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(120, 0, 0, .45); font-size: 28px; font-weight: 800; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="stage"><div id="wrap"><img id="img" alt=""><svg id="svg"></svg><div id="discarded">DISCARDED</div></div></div>
+<div id="side">
+  <div><h1 id="title">…</h1><div class="muted" id="sub"></div></div>
+  <div>
+    <div id="prog"></div>
+    <div class="bar"><div id="progbar"></div></div>
+  </div>
+  <div id="strip"></div>
+  <div id="nav">
+    <button id="prev">← prev</button>
+    <button id="next">next →</button>
+    <button id="donebtn"><b>Enter</b> accept rest, next</button>
+    <button id="discardbtn">discard frame</button>
+    <span id="save" class="muted"></span>
+  </div>
+  <div id="list"></div>
+  <div class="muted" id="hint">Drag on the screenshot to draw a new box. Drag a box to move it, a corner to resize it.</div>
+  <div id="help">
+    <div><kbd>Enter</kbd> accept all proposed, frame done, next</div>
+    <div><kbd>1</kbd>…<kbd>9</kbd> select target</div>
+    <div><kbd>a</kbd> accept selected</div>
+    <div><kbd>x</kbd> / <kbd>⌫</kbd> delete selected</div>
+    <div><kbd>t</kbd> toggle text / icon</div>
+    <div><kbd>e</kbd> edit sentence (<kbd>Enter</kbd> back)</div>
+    <div><kbd>d</kbd> discard frame / undo</div>
+    <div><kbd>→</kbd> <kbd>←</kbd> next / previous frame</div>
+    <div><kbd>Esc</kbd> deselect</div>
+    <div><kbd>u</kbd> next frame not reviewed</div>
+  </div>
+</div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const SVGNS = "http://www.w3.org/2000/svg";
+let total = 0, cur = 0, frame = null, sel = -1, progress = null, drag = null;
+let saveChain = Promise.resolve(), pending = 0;
+
+async function getJSON(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
+function uid() { return "h" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+
+// Saves the whole frame. Saves run one after the other, so the last change is the one on disk.
+function save() {
+  const i = frame.i;
+  const body = JSON.stringify({ status: frame.status, targets: frame.targets });
+  pending++;
+  $("save").textContent = "saving…"; $("save").className = "muted";
+  saveChain = saveChain.then(async () => {
+    try {
+      const r = await fetch(`/api/frame?i=${i}`, { method: "POST", headers: { "Content-Type": "application/json" }, body });
+      const reply = await r.json();
+      if (!r.ok) throw new Error(reply.error);
+      // Take only the ids the server gave; local edits made meanwhile stay.
+      if (frame && frame.i === i) {
+        const ids = new Map(reply.frame.targets.map((t) => [t.uid, t.id]));
+        for (const t of frame.targets) if (!t.id && ids.get(t.uid)) t.id = ids.get(t.uid);
+        // Re-rendering the list while the owner types would move his caret; the next render shows the ids.
+        if (document.activeElement.tagName !== "INPUT") renderList();
+      }
+      progress = reply.progress;
+      renderProgress();
+      if (--pending === 0) { $("save").textContent = "saved ✓"; $("save").className = "muted"; }
+    } catch (e) {
+      pending--;
+      $("save").textContent = "NOT SAVED: " + e.message; $("save").className = "err";
+    }
+  });
+  return saveChain;
+}
+
+async function load(i) {
+  i = Math.max(0, Math.min(total - 1, i));
+  frame = await getJSON(`/api/frame?i=${i}`);
+  cur = i; sel = -1;
+  location.hash = String(i);
+  const img = $("img");
+  img.src = `/img?i=${i}`;
+  await img.decode().catch(() => {});
+  layout();
+  render();
+}
+
+// The image keeps its aspect ratio inside the stage; the SVG uses original pixels through its viewBox.
+function layout() {
+  if (!frame) return;
+  const stage = $("stage");
+  const scale = Math.min((stage.clientWidth - 24) / frame.width, (stage.clientHeight - 24) / frame.height);
+  const img = $("img");
+  img.style.width = frame.width * scale + "px";
+  img.style.height = frame.height * scale + "px";
+  $("svg").setAttribute("viewBox", `0 0 ${frame.width} ${frame.height}`);
+}
+
+function scale() { return $("img").clientWidth / frame.width; }
+
+function toImage(ev) {
+  const p = $("svg").createSVGPoint();
+  p.x = ev.clientX; p.y = ev.clientY;
+  const q = p.matrixTransform($("svg").getScreenCTM().inverse());
+  return [Math.max(0, Math.min(frame.width, q.x)), Math.max(0, Math.min(frame.height, q.y))];
+}
+
+function visible() { return frame.targets.map((t, k) => [t, k]).filter(([t]) => t.state !== "deleted"); }
+
+function render() { renderBoxes(); renderList(); renderProgress(); }
+
+function renderBoxes() {
+  const svg = $("svg");
+  svg.replaceChildren();
+  const s = scale(), hs = 12 / s;
+  visible().forEach(([t, k], n) => {
+    const [l, tp, r, b] = t.bbox;
+    const rect = document.createElementNS(SVGNS, "rect");
+    rect.setAttribute("x", l); rect.setAttribute("y", tp);
+    rect.setAttribute("width", r - l); rect.setAttribute("height", b - tp);
+    rect.setAttribute("class", `box ${t.state}${k === sel ? " sel" : ""}`);
+    rect.dataset.k = k;
+    svg.appendChild(rect);
+    const label = document.createElementNS(SVGNS, "text");
+    label.setAttribute("x", l + 3 / s); label.setAttribute("y", tp - 4 / s);
+    label.setAttribute("font-size", 16 / s);
+    label.textContent = `${n + 1}${t.kind === "icon" ? " ◆" : ""}`;
+    svg.appendChild(label);
+    if (k === sel) {
+      for (const [cx, cy, c] of [[l, tp, "lt"], [r, tp, "rt"], [l, b, "lb"], [r, b, "rb"]]) {
+        const h = document.createElementNS(SVGNS, "rect");
+        h.setAttribute("x", cx - hs / 2); h.setAttribute("y", cy - hs / 2);
+        h.setAttribute("width", hs); h.setAttribute("height", hs);
+        h.setAttribute("class", "h"); h.dataset.k = k; h.dataset.c = c;
+        h.style.cursor = c === "lt" || c === "rb" ? "nwse-resize" : "nesw-resize";
+        svg.appendChild(h);
+      }
+    }
+  });
+  if (drag && drag.mode === "draw" && drag.box) {
+    const [l, tp, r, b] = drag.box;
+    const d = document.createElementNS(SVGNS, "rect");
+    d.setAttribute("x", l); d.setAttribute("y", tp); d.setAttribute("width", r - l); d.setAttribute("height", b - tp);
+    d.setAttribute("class", "draft");
+    svg.appendChild(d);
+  }
+  $("discarded").style.display = frame.status === "discarded" ? "flex" : "none";
+}
+
+function renderList() {
+  const list = $("list");
+  const focused = document.activeElement && document.activeElement.dataset.k;
+  list.replaceChildren();
+  const shown = visible();
+  const deleted = frame.targets.map((t, k) => [t, k]).filter(([t]) => t.state === "deleted");
+  if (!frame.targets.length) {
+    list.innerHTML = `<div class="muted">No proposals for this frame. Draw boxes by dragging on the screenshot.</div>`;
+  }
+  [...shown, ...deleted].forEach(([t, k], n) => {
+    const row = document.createElement("div");
+    row.className = `t ${t.state}${k === sel ? " sel" : ""}`;
+    const num = t.state === "deleted" ? "–" : n + 1;
+    const [l, tp, r, b] = t.bbox.map(Math.round);
+    row.innerHTML = `
+      <div class="n">${num}</div>
+      <input data-k="${k}" placeholder="the … button" ${t.state === "deleted" ? "disabled" : ""}>
+      <div class="btns"></div>
+      <div class="meta muted"></div>`;
+    const input = row.querySelector("input");
+    input.value = t.instruction;
+    input.classList.toggle("empty", !t.instruction.trim());
+    input.addEventListener("focus", () => { if (sel !== k) { sel = k; renderBoxes(); markSel(); } });
+    input.addEventListener("input", () => {
+      t.instruction = input.value;
+      input.classList.toggle("empty", !t.instruction.trim());
+      clearTimeout(input._timer);
+      input._timer = setTimeout(() => { touch(t); save(); }, 400);
+    });
+    input.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); input.blur(); }
+    });
+    input.addEventListener("blur", () => {
+      if (input._timer) { clearTimeout(input._timer); input._timer = null; touch(t); save(); renderBoxes(); }
+    });
+    const btns = row.querySelector(".btns");
+    const add = (text, title, fn, on) => {
+      const b = document.createElement("button");
+      b.textContent = text; b.title = title; if (on) b.className = "on";
+      b.addEventListener("click", (ev) => { ev.stopPropagation(); fn(); });
+      btns.appendChild(b);
+    };
+    if (t.state === "deleted") {
+      add("restore", "restore this target", () => { t.state = t.id ? "accepted" : "proposed"; changed(); });
+    } else {
+      add(t.kind, "toggle text / icon (t)", () => { t.kind = t.kind === "text" ? "icon" : "text"; touch(t); changed(); }, t.kind === "icon");
+      if (t.state !== "accepted") add("✓", "accept (a)", () => { t.state = "accepted"; changed(); });
+      add("✕", "delete (x)", () => { t.state = "deleted"; if (sel === k) sel = -1; changed(); });
+    }
+    const who = t.origin === "hand" ? "drawn by hand" : (t.origin || "").split("/").pop();
+    row.querySelector(".meta").textContent =
+      `${t.state}${t.id ? " · " + t.id : ""} · ${who} · [${l}, ${tp}, ${r}, ${b}]${!t.instruction.trim() && t.state !== "deleted" ? " · needs a sentence" : ""}`;
+    row.addEventListener("mousedown", (ev) => { if (ev.target.tagName !== "INPUT" && ev.target.tagName !== "BUTTON") { sel = k; renderBoxes(); markSel(); } });
+    list.appendChild(row);
+    if (String(k) === focused) input.focus();
+  });
+}
+
+function markSel() {
+  for (const row of $("list").children) {
+    const input = row.querySelector("input");
+    if (input) row.classList.toggle("sel", Number(input.dataset.k) === sel);
+  }
+}
+
+function renderProgress() {
+  if (!progress) return;
+  const p = progress;
+  $("title").textContent = `Frame ${cur + 1} of ${total}`;
+  const st = frame ? frame.status : "todo";
+  $("sub").innerHTML = `<span class="status ${st}">${st}</span> ${frame && frame.app ? "· " + frame.app + " " : ""}· ${frame ? frame.file.split("/").pop() + " · " + frame.width + "×" + frame.height : ""}`;
+  const apps = Object.entries(p.apps).map(([a, n]) => `${a} ${n}`).join(", ");
+  $("prog").innerHTML = `<b>${p.reviewed}</b> / ${p.frames} frames reviewed (${p.discarded} discarded) · <b>${p.accepted}</b> targets accepted: ${p.text} text, ${p.icon} icon` +
+    `<div class="muted">${p.proposed_frames} frames have proposals${apps ? " · per app: " + apps : ""}</div>`;
+  $("progbar").style.width = (p.frames ? 100 * p.reviewed / p.frames : 0) + "%";
+  const strip = $("strip");
+  if (strip.children.length !== p.statuses.length) {
+    strip.replaceChildren(...p.statuses.map((_, i) => {
+      const s = document.createElement("span");
+      s.title = `frame ${i + 1}`;
+      s.addEventListener("click", () => load(i));
+      return s;
+    }));
+  }
+  p.statuses.forEach((s, i) => { strip.children[i].className = s + (i === cur ? " cur" : ""); });
+  $("discardbtn").textContent = st === "discarded" ? "undo discard (d)" : "discard frame (d)";
+}
+
+// An edit by the owner counts as accepting the target.
+function touch(t) { if (t.state === "proposed") t.state = "accepted"; }
+
+function changed() { renderBoxes(); renderList(); save(); }
+
+function selected() { return sel >= 0 && frame.targets[sel] && frame.targets[sel].state !== "deleted" ? frame.targets[sel] : null; }
+
+async function doneAndNext() {
+  for (const t of frame.targets) if (t.state === "proposed") t.state = "accepted";
+  if (frame.status !== "discarded") frame.status = "done";
+  await save();
+  await load(nextTodo(cur));
+}
+
+function nextTodo(from) {
+  const st = progress.statuses;
+  for (let i = from + 1; i < st.length; i++) if (st[i] === "todo") return i;
+  for (let i = 0; i <= from; i++) if (st[i] === "todo") return i;
+  return Math.min(from + 1, total - 1);
+}
+
+async function toggleDiscard() {
+  const was = frame.status === "discarded";
+  frame.status = was ? "todo" : "discarded";
+  sel = -1;
+  render();
+  await save();
+  if (!was) await load(nextTodo(cur));
+}
+
+// Pointer: on a corner handle resize, on a box move, elsewhere draw a new box.
+$("svg").addEventListener("pointerdown", (ev) => {
+  if (ev.button !== 0) return;
+  ev.preventDefault();
+  if (document.activeElement && document.activeElement.tagName === "INPUT") document.activeElement.blur();
+  const [x, y] = toImage(ev);
+  const el = ev.target;
+  if (el.classList.contains("h")) {
+    const k = Number(el.dataset.k);
+    drag = { mode: "resize", k, c: el.dataset.c, start: [x, y], orig: frame.targets[k].bbox.slice(), moved: false };
+  } else if (el.classList.contains("box")) {
+    const k = Number(el.dataset.k);
+    sel = k;
+    drag = { mode: "move", k, start: [x, y], orig: frame.targets[k].bbox.slice(), moved: false };
+    renderBoxes(); markSel();
+  } else {
+    drag = { mode: "draw", start: [x, y], box: null };
+  }
+  $("svg").setPointerCapture(ev.pointerId);
+});
+
+$("svg").addEventListener("pointermove", (ev) => {
+  if (!drag) return;
+  const [x, y] = toImage(ev);
+  const [dx, dy] = [x - drag.start[0], y - drag.start[1]];
+  const minPx = 3 / scale();
+  if (drag.mode === "draw") {
+    if (Math.abs(dx) < minPx && Math.abs(dy) < minPx && !drag.box) return;
+    drag.box = [Math.min(x, drag.start[0]), Math.min(y, drag.start[1]), Math.max(x, drag.start[0]), Math.max(y, drag.start[1])];
+  } else {
+    if (!drag.moved && Math.abs(dx) < minPx && Math.abs(dy) < minPx) return;
+    drag.moved = true;
+    let [l, t, r, b] = drag.orig;
+    if (drag.mode === "move") {
+      const w = r - l, h = b - t;
+      l = Math.max(0, Math.min(frame.width - w, l + dx)); t = Math.max(0, Math.min(frame.height - h, t + dy));
+      r = l + w; b = t + h;
+    } else {
+      if (drag.c[0] === "l") l = x; else r = x;
+      if (drag.c[1] === "t") t = y; else b = y;
+      [l, r] = [Math.min(l, r), Math.max(l, r)]; [t, b] = [Math.min(t, b), Math.max(t, b)];
+    }
+    frame.targets[drag.k].bbox = [l, t, r, b];
+  }
+  renderBoxes();
+});
+
+$("svg").addEventListener("pointerup", () => {
+  if (!drag) return;
+  const d = drag;
+  drag = null;
+  if (d.mode === "draw") {
+    const minSide = 6 / scale();
+    if (d.box && d.box[2] - d.box[0] >= minSide && d.box[3] - d.box[1] >= minSide) {
+      frame.targets.push({ uid: uid(), id: null, instruction: "", kind: "text", bbox: d.box, state: "accepted", origin: "hand" });
+      sel = frame.targets.length - 1;
+      changed();
+      const input = $("list").querySelector(`input[data-k="${sel}"]`);
+      if (input) input.focus();
+    } else {
+      sel = -1;
+      renderBoxes(); markSel();
+    }
+  } else if (d.moved) {
+    touch(frame.targets[d.k]);
+    changed();
+  }
+});
+
+document.addEventListener("keydown", (ev) => {
+  if (ev.target.tagName === "INPUT" || ev.metaKey || ev.ctrlKey || ev.altKey || !frame) return;
+  const t = selected();
+  const shown = visible();
+  const key = ev.key;
+  if (key >= "1" && key <= "9") {
+    const n = Number(key) - 1;
+    if (n < shown.length) { sel = shown[n][1]; renderBoxes(); markSel(); }
+  } else if (key === "Enter") {
+    doneAndNext();
+  } else if (key === "a" && t) {
+    t.state = "accepted"; changed();
+  } else if ((key === "x" || key === "Backspace" || key === "Delete") && t) {
+    t.state = "deleted"; sel = -1; changed();
+  } else if (key === "t" && t) {
+    t.kind = t.kind === "text" ? "icon" : "text"; touch(t); changed();
+  } else if (key === "e" && t) {
+    const input = $("list").querySelector(`input[data-k="${sel}"]`);
+    if (input) { input.focus(); input.select(); }
+  } else if (key === "d") {
+    toggleDiscard();
+  } else if (key === "ArrowRight" || key === "j") {
+    load(cur + 1);
+  } else if (key === "ArrowLeft" || key === "k") {
+    load(cur - 1);
+  } else if (key === "u") {
+    load(nextTodo(cur));
+  } else if (key === "Escape") {
+    sel = -1; renderBoxes(); markSel();
+  } else {
+    return;
+  }
+  ev.preventDefault();
+});
+
+// A clicked button gives the focus back, so that Enter means "accept rest, next" and not "click it again".
+document.addEventListener("click", (ev) => { if (ev.target.tagName === "BUTTON") ev.target.blur(); });
+$("prev").onclick = () => load(cur - 1);
+$("next").onclick = () => load(cur + 1);
+$("donebtn").onclick = () => doneAndNext();
+$("discardbtn").onclick = () => toggleDiscard();
+window.addEventListener("resize", () => { layout(); renderBoxes(); });
+
+(async () => {
+  const start = await getJSON("/api/start");
+  total = start.frames;
+  progress = start.progress;
+  if (!total) { $("title").textContent = `No frames in set ${start.set}`; return; }
+  const fromHash = parseInt(location.hash.slice(1), 10);
+  await load(Number.isInteger(fromHash) ? fromHash : start.first_todo);
+})();
+</script>
+</body>
+</html>

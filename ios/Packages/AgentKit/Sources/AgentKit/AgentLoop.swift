@@ -1,0 +1,220 @@
+/// One finished step of a run.
+public struct StepRecord: Sendable, Equatable {
+    /// 1-based.
+    public var index: Int
+    /// What the decider saw.
+    public var screen: Screenshot
+    /// An `.act` carries its `grounding`.
+    public var decision: StepDecision
+    /// `ActionResult.text`, the user's answer, the summary of `done`, or the skip entry's result.
+    public var result: String
+    public var decideSeconds: Double
+    public var actSeconds: Double
+
+    public init(
+        index: Int, screen: Screenshot, decision: StepDecision, result: String, decideSeconds: Double,
+        actSeconds: Double
+    ) {
+        self.index = index
+        self.screen = screen
+        self.decision = decision
+        self.result = result
+        self.decideSeconds = decideSeconds
+        self.actSeconds = actSeconds
+    }
+}
+
+public enum RunEvent: Sendable {
+    /// The decider got this screenshot and is choosing.
+    case deciding(step: Int, screen: Screenshot)
+    case step(StepRecord)
+}
+
+public enum StopReason: Sendable, Equatable {
+    case cancelled
+    case stepLimit(Int)
+    case stuck(String)
+    case unanswered(question: String)
+    /// The model's `give_up`, with its reason.
+    case gaveUp(String)
+    case phone(String)
+    case model(String)
+
+    /// One sentence for the user.
+    public var text: String {
+        switch self {
+        case .cancelled: "Stopped."
+        case let .stepLimit(steps): "Stopped after \(steps) steps without reaching the goal."
+        case let .stuck(why): "Stuck: \(why)"
+        case let .unanswered(question): "No answer to the question: \(question)"
+        case let .gaveUp(reason): "Gave up: \(reason)"
+        case let .phone(message): "The phone cannot go on: \(message)"
+        case let .model(message): "The model cannot go on: \(message)"
+        }
+    }
+}
+
+public enum RunEnd: Sendable, Equatable {
+    case done(summary: String)
+    case stopped(StopReason)
+}
+
+/// The one agent loop: screenshot, decide, act, remember, until the goal is reached or a stop rule ends the run.
+/// It never retries an action; the HTTP clients retry their own transient failures.
+public struct AgentLoop: Sendable {
+    /// How many steps a run may take, skips included. A value below 1 counts as 1.
+    public var stepLimit: Int
+    /// How many skips in a row, or identical actions in a row that changed nothing, end the run as stuck.
+    static let stuckCount = 3
+
+    private let phone: any Phone
+    private let decider: any Decider
+
+    public init(phone: any Phone, decider: any Decider, stepLimit: Int = 30) {
+        self.phone = phone
+        self.decider = decider
+        self.stepLimit = stepLimit
+    }
+
+    /// Each step takes a screenshot, emits `.deciding`, asks the decider, acts, adds a `HistoryEntry`, and emits `.step`.
+    /// - `done` ends the run with its summary, `give_up` as `.gaveUp`. `ask_user` calls `ask`: the answer becomes the
+    ///   step's result, and nil ends the run as `.unanswered` after a step with the result `no answer`. Every other
+    ///   action goes to the phone. An action that went to the phone is always emitted as a step, also when the phone
+    ///   threw or the task was cancelled while it ran (result `unknown: ...`); then the run ends.
+    /// - The run is stuck after 3 skips in a row, or after 3 identical actions in a row that each left the screen
+    ///   unchanged or failed (`wait` does not count). Identical means the same action without its `reason`, and the
+    ///   same target for a located tap: a locator can place one target a few units apart.
+    /// - A cancelled task ends the run as `.cancelled`, and no action follows: the loop checks before each step,
+    ///   after each await, and first after any throw. Otherwise an error of the phone ends it as `.phone`, and an
+    ///   error of the decider as `.model`.
+    ///
+    /// `ask` gets the question of an `ask_user` action and returns the user's answer, or nil to end the run.
+    public func run(
+        goal: String, ask: @escaping @Sendable (String) async -> String?,
+        onEvent: @escaping @Sendable (RunEvent) async -> Void
+    ) async -> RunEnd {
+        var history: [HistoryEntry] = []
+        var skips = 0
+        var unchanged = UnchangedStreak()
+        do throws(Stop) {
+            for index in 1...max(stepLimit, 1) {
+                try checkCancellation()
+                let screen = try await attempt(StopReason.phone) { try await phone.screenshot() }
+                await onEvent(.deciding(step: index, screen: screen))
+                try checkCancellation()
+
+                let decideStart = ContinuousClock.now
+                let decision = try await attempt(StopReason.model) {
+                    try await decider.decide(StepInput(goal: goal, screen: screen, history: history))
+                }
+                let decideSeconds = decideStart.duration(to: .now).seconds
+
+                let actStart = ContinuousClock.now
+                let result: String
+                var end: RunEnd?
+                switch decision {
+                case let .skip(entry):
+                    skips += 1
+                    result = entry.result
+                    history.append(entry)
+                case let .act(chosen):
+                    skips = 0
+                    switch chosen.action {
+                    case let .done(summary):
+                        result = summary
+                        end = .done(summary: summary)
+                    case let .giveUp(reason):
+                        result = reason
+                        end = .stopped(.gaveUp(reason))
+                    case let .askUser(question):
+                        if let answer = await ask(question) {
+                            result = "the user answered: \(answer)"
+                        } else {
+                            result = "no answer"
+                            end = .stopped(.unanswered(question: question))
+                        }
+                    default:
+                        do {
+                            let outcome = try await phone.perform(chosen.action)
+                            result = outcome.text
+                            unchanged.add(chosen, outcome)
+                        } catch {
+                            result = ActionResult.unknown(Task.isCancelled ? "the run was stopped" : "\(error)").text
+                            end = .stopped(.phone(String(describing: error)))
+                        }
+                    }
+                    history.append(HistoryEntry(decision: chosen, result: result))
+                }
+                await onEvent(.step(StepRecord(
+                    index: index, screen: screen, decision: decision, result: result, decideSeconds: decideSeconds,
+                    actSeconds: actStart.duration(to: .now).seconds)))
+                // A cancellation ends the run as `.cancelled`, whatever else the step said.
+                try checkCancellation()
+                if let end { return end }
+                if skips == Self.stuckCount {
+                    throw Stop(.stuck("\(skips) steps in a row gave no action. The last one: \(result)"))
+                }
+                if unchanged.count == Self.stuckCount {
+                    throw Stop(.stuck("the same action changed nothing \(unchanged.count) times"))
+                }
+            }
+            return .stopped(.stepLimit(max(stepLimit, 1)))
+        } catch {
+            return .stopped(error.reason)
+        }
+    }
+
+    /// Runs `body`, then checks for cancellation. On a throw it checks for cancellation FIRST: a cancelled request
+    /// throws `URLError(.cancelled)` or another error, not always `CancellationError`. Any other error ends the run
+    /// with `reason`.
+    private func attempt<T>(_ reason: (String) -> StopReason, _ body: () async throws -> T) async throws(Stop) -> T {
+        let value: T
+        do {
+            value = try await body()
+        } catch {
+            try checkCancellation()
+            throw Stop(reason(String(describing: error)))
+        }
+        try checkCancellation()
+        return value
+    }
+
+    private func checkCancellation() throws(Stop) {
+        if Task.isCancelled { throw Stop(.cancelled) }
+    }
+}
+
+/// Ends a run from anywhere in a step.
+private struct Stop: Error {
+    let reason: StopReason
+
+    init(_ reason: StopReason) {
+        self.reason = reason
+    }
+}
+
+/// The identical actions in a row that each changed nothing: the screen stayed as it was, or the phone refused the
+/// action. An action compares as the history shows it, without its `reason`, so a located tap compares by its
+/// target. A `wait` on a still screen is normal, so it neither counts nor breaks the row.
+private struct UnchangedStreak {
+    private var action: String?
+    private(set) var count = 0
+
+    mutating func add(_ decision: AgentDecision, _ outcome: ActionResult) {
+        if case .wait = decision.action { return }
+        var bare = decision
+        bare.reason = nil
+        let action = bare.jsonText
+        switch outcome {
+        case .unchanged, .failed: count = action == self.action ? count + 1 : 1
+        case .ok, .unknown: count = 0
+        }
+        self.action = action
+    }
+}
+
+private extension Duration {
+    var seconds: Double {
+        Double(components.seconds) + Double(components.attoseconds) / 1e18
+    }
+}
