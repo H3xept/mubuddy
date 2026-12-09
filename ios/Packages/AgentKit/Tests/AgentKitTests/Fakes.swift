@@ -146,3 +146,18 @@ func makeScreenshot(width: Int, height: Int) throws -> Screenshot {
     }
     return try Screenshot(encoding: context.makeImage()!, quality: 0.9)
 }
+
+/// A JPEG of a 590 x 1280 px screen in one grey (0 black, 1 white), with a black band over the top `band` (0...1) of
+/// its height.
+func makeScreen(grey: Double, band: Double = 0) throws -> Data {
+    let width = 590, height = 1280
+    let context = CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    context.setFillColor(red: grey, green: grey, blue: grey, alpha: 1)
+    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    context.setFillColor(red: 0, green: 0, blue: 0, alpha: 1)
+    // The origin of a `CGContext` is the bottom-left corner.
+    context.fill(CGRect(x: 0, y: Double(height) * (1 - band), width: Double(width), height: Double(height) * band))
+    return try Screenshot(encoding: context.makeImage()!, quality: 0.8).jpeg
+}

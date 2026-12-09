@@ -108,7 +108,7 @@ The board serves one custom GATT service next to the HID service, on the same co
 - All three characteristics need an encrypted link, so only a bonded central can use them.
 - `cmd` and `reply` carry byte streams, not messages. A write may hold part of a line or several lines; the board joins the bytes and splits at `\n`. The board sends reply lines in chunks of at most ATT MTU − 3 bytes; the app joins them and splits at `\n`.
 - A write to `cmd` must fit in one ATT packet (ATT MTU − 3 bytes): the board refuses long (prepared) writes. The board drops a partial line when the central disconnects; commands that wait in the queue or run still run. A reply whose central has disconnected is lost; `result ID` recovers it.
-- `status` is a 12-byte value, little-endian. The board notifies it when the central subscribes and then every 1 s while the central stays subscribed. Assumption, not tested yet: the notifications keep an iOS app running in the background with the `bluetooth-central` mode.
+- `status` is a 12-byte value, little-endian. The board notifies it when the central subscribes and then every 1 s while the central stays subscribed. Assumption, seen in one run of 91 s (`docs/spikes.md`) and not tested for longer: the notifications keep an iOS app running in the background with the `bluetooth-central` mode.
 
 | Offset | Size | Field |
 | --- | --- | --- |
@@ -217,12 +217,14 @@ Each step, the model returns one JSON object. Coordinates are integers from 0 to
 | `swipe` | `direction`: `up`, `down`, `left` or `right`, the way the finger moves (`up` shows what is below) | One `drag` of 500 across the centre in 400 ms, e.g. `up`: `drag 16384 24575 16384 8192 400` |
 | `type` | `text` (1 to 500 characters, counted as grapheme clusters) | See "Typing" |
 | `key` | `combo`: one word with no spaces, e.g. `cmd+space` | `key COMBO` |
-| `home` | none | `home` |
-| `open_app` | `name`, with no line break | `home`, pause 1000 ms, `key cmd+space`, pause 600 ms, NAME typed by the Typing rules, pause 400 ms, `key return` |
+| `home` | none | `home`, then the check below |
+| `open_app` | `name`, with no line break | `home` with its check, `key cmd+space`, pause 600 ms, NAME typed by the Typing rules, pause 400 ms, `key return` |
 | `wait` | `ms` (100 to 10000) | pause |
 | `done` | `summary` | none; the run ends |
 | `ask_user` | `question` | none; the run pauses |
 | `give_up` | `reason` | none; the run ends without the goal |
+
+**The check after `home`.** The board's swipe does not always leave the app in front. So after each `home` the app waits until the screen is quiet, for no new frame within 0.5 s and at most 1.5 s in all, and compares that frame with the frame from before the command. Each frame becomes a grey thumbnail of 32 × 32 pixels, and the difference is the mean distance of the pixels, from 0 to 1. A difference of at most 0.05, or no new frame at all, means that the screen stayed, and the app sends `home` once more. One action sends at most two `home` commands. When the screen stayed after the second one too, the result of a `home` action is `ok, but the screen did not change`, and an `open_app` goes on, because the phone can be on the Home Screen already. The wait of the check is also the pause between `home` and `key cmd+space` in `open_app`.
 
 Every object may also carry `reason`, a short string the run log stores; in `give_up` it is required and tells the user why. A model gives up when the goal cannot be done on the phone, or when several different attempts made no progress. The string fields `combo`, `name`, `summary`, `question`, `target`, and the `reason` of `give_up` must not be empty or blank. `text` must not be empty, but it may be only whitespace: a `type` of `"\n"` presses Return, which submits a field. The parser ignores unknown fields.
 

@@ -13,7 +13,8 @@ Decider        one step in, one decision out.  ChatDecider (methods model, model
 Locator        a sentence + a screenshot in, a point or "not visible" out.  JevLocator
 Phone          screenshot() and perform(action).  FramePhone is the one adapter; the loop's tests use a fake
 FramePhone     frames from a frame server; runs the steps of ActionPlanner through an executor (the app's
-               ActionRunner, the rig's SimulatorBoard); settles 1 s quiet, at most 3 s
+               ActionRunner, the rig's SimulatorBoard); settles 1 s quiet, at most 3 s; after `home` 0.5 s quiet,
+               at most 1.5 s, and `home` once more when SameScreen finds that frame equal to the frame before
 ControlMethod  the methods, their names, the model roles each needs, and makeDecider
 ModelClient    OpenAI-compatible chat/completions with one image     } both send through HTTPTransport.send:
 JevClient      TypeSafe's question-answering API (Choice, Noul, Box) } one error type, one retry rule

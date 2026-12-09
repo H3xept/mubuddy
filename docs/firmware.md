@@ -189,6 +189,7 @@ and waits for the new firmware to answer `info`.
 
 ## Known gaps
 
+- A `home` swipe stayed held once on 0.3.1, and its cause is not established. On 9 December 2026, after 1 of 7 `home` commands, the card of the app in front stopped at 15 % of the screen height, where the stroke ends, and stayed there. `info` showed `buttons=0`, and `reset` changed nothing; the card went away when the board was unplugged. `act_home` and `act_flick` sent the press and the first step 0 ms apart, and the lift 8 ms after the last step. So each could travel in one connection event with a move, as in run 1 of the drags below. Since 0.3.2, both wait `PRESS_MS` (30 ms) after the press and `LIFT_MS` (20 ms) more before the lift. On 0.3.2, 10 of 10 `home` commands left Safari, and no swipe stayed held. At a rate of 1 in 7, 10 good swipes in a row have a chance of about 21 %, so these runs do not prove the fix. `docs/spikes.md` has both runs. The app does not rely on the swipe: it checks the screen after each `home` (`docs/protocol.md` section 3).
 - The board advertises at any time, also when the pairing window is closed.
 - The USB vendor and product IDs are Zephyr's sample values, and the Device Information PnP IDs are Nordic's sample values.
 - A drag failed rarely on 0.3.0, and the cause of two of its three bad runs is not established. The bench mode `--drags` measured 98 of 100 drags with one press and one lift on 0.3.0. The press is not late: in 99 runs it landed within 0.3 px of its target. The bad runs had these page events:

@@ -161,5 +161,7 @@ AXe.stopAll()                                                     // before the 
 - **The firmware's own gestures.** The board's touch paths and timing are AXe's, not the firmware's: a `drag` is AXe's
   swipe, and `reset` has nothing to release.
 - **Spotlight from inside an app.** On the simulator `key cmd+space` opens Spotlight only from the home screen, also
-  1 s after `home` and not yet 0.6 s after it. So `open_app` sends `home` and pauses 1 s first. Whether the phone
-  needs the `home` or the pause is not measured.
+  1 s after `home` and not yet 0.6 s after it. So `open_app` sends `home` first, and the check after `home`
+  (`docs/protocol.md` section 3) waits for the quiet screen before the key goes out. Without a fixed pause, `open_app`
+  opened Settings and Maps from an app in front and Settings from the home screen, one run each. Whether the phone
+  needs the `home` or the wait is not measured.

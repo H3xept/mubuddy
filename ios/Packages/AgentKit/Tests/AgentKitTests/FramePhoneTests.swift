@@ -22,10 +22,15 @@ import Testing
         _ = server.store.publish(FrameMeta(width: 590, height: 1280)) { Data("jpeg-\(n)".utf8) }
     }
 
+    private func publish(_ jpeg: Data) {
+        _ = server.store.publish(FrameMeta(width: 590, height: 1280)) { jpeg }
+    }
+
     /// A phone with waits short enough for a test.
     private func phone(_ frames: FrameClient, execute: @escaping FramePhone.Executor) -> FramePhone {
         FramePhone(frames: frames, noFrames: Self.noFrames, settleBound: .milliseconds(300),
-                   settleQuiet: .milliseconds(100), execute: execute)
+                   settleQuiet: .milliseconds(100), homeBound: .milliseconds(300), homeQuiet: .milliseconds(100),
+                   execute: execute)
     }
 
     @Test func anActionAfterWhichNoFrameArrivesIsUnchanged() async throws {
@@ -76,6 +81,70 @@ import Testing
         let phone = phone(frames) { _ in .ok }
         await #expect(throws: PhoneError(Self.noFrames)) { try await phone.screenshot() }
         await #expect(throws: PhoneError(Self.noFrames)) { try await phone.perform(.home) }
+    }
+
+    /// The app in front redraws by itself, so a new frame arrives after a swipe that missed.
+    @Test func aHomeThatLeavesTheAppInFrontIsSentOnceMore() async throws {
+        let frames = try await start()
+        defer { server.stop() }
+        let app = try makeScreen(grey: 0.8), redrawn = try makeScreen(grey: 0.8, band: 0.03)
+        let homeScreen = try makeScreen(grey: 0.2)
+        publish(app)
+        let ran = Steps()
+        let phone = phone(frames) { step in
+            await ran.append(step)
+            publish(await ran.steps.count == 1 ? redrawn : homeScreen)
+            return .ok
+        }
+        #expect(try await phone.perform(.home) == .ok)
+        #expect(await ran.steps == [ActionPlanner.home, ActionPlanner.home])
+        #expect(try await phone.screenshot().jpeg == homeScreen)
+    }
+
+    @Test func aHomeThatShowsAnotherScreenIsSentOnce() async throws {
+        let frames = try await start()
+        defer { server.stop() }
+        let homeScreen = try makeScreen(grey: 0.2)
+        publish(try makeScreen(grey: 0.8))
+        let ran = Steps()
+        let phone = phone(frames) { step in
+            await ran.append(step)
+            publish(homeScreen)
+            return .ok
+        }
+        #expect(try await phone.perform(.home) == .ok)
+        #expect(await ran.steps == [ActionPlanner.home])
+    }
+
+    /// No frame after the first `home`, and the same screen after the second.
+    @Test func aHomeThatNeverChangesTheScreenIsSentTwiceAndIsUnchanged() async throws {
+        let frames = try await start()
+        defer { server.stop() }
+        let redrawn = try makeScreen(grey: 0.8, band: 0.03)
+        publish(try makeScreen(grey: 0.8))
+        let ran = Steps()
+        let phone = phone(frames) { step in
+            await ran.append(step)
+            if await ran.steps.count == 2 { publish(redrawn) }
+            return .ok
+        }
+        #expect(try await phone.perform(.home) == .unchanged)
+        #expect(await ran.steps == [ActionPlanner.home, ActionPlanner.home])
+    }
+
+    /// On the Home Screen a `home` changes nothing, and Spotlight still opens from there.
+    @Test func anOpenAppGoesOnAfterAHomeThatChangedNothing() async throws {
+        let frames = try await start()
+        defer { server.stop() }
+        publish(try makeScreen(grey: 0.2))
+        let ran = Steps()
+        let phone = phone(frames) { step in
+            await ran.append(step)
+            return .ok
+        }
+        let action = AgentAction.openApp(name: "Notes")
+        #expect(try await phone.perform(action) == .unchanged)
+        #expect(await ran.steps == [ActionPlanner.home] + ActionPlanner.steps(for: action))
     }
 }
 
