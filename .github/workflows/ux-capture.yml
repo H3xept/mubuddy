@@ -18,16 +18,15 @@ jobs:
       - uses: actions/checkout@v4
       - name: Prepare capture-only checkout
         timeout-minutes: 5
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: 1
-          HOMEBREW_NO_INSTALL_CLEANUP: 1
         run: |
-          if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
           mkdir -p build/ux
           python3 tools/prepare_ux_capture.py
+          python3 -m zipfile -e tools/ux-project.zip .
       - name: Build native simulator capture app
         timeout-minutes: 15
-        run: make ios-sim-build 2>&1 | tee build/ux/native-build.log
+        run: |
+          xcodebuild -project ios/HIDPhone.xcodeproj -scheme HIDPhone -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/ios-sim build 2>&1 | tee build/ux/native-build.log
       - name: Capture every native screen
         timeout-minutes: 20
         run: python3 tools/capture_ux.py 2>&1 | tee build/ux/capture.log
