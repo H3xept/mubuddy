@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plain HTTP is allowed, as NSAllowsLocalNetworking allows it on iOS: the app reads its own frame server on
+     127.0.0.1, and a model server on the user's own network (a private IPv4 address) usually has no TLS. Android
+     cannot name an address range here, so the rule covers every host. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
