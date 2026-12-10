@@ -17,9 +17,11 @@
 int act_press(void);
 int act_release(void);
 int act_click(void);
-/* Wheel steps from -127 to 127. */
+#if !defined(CONFIG_APP_POINTER_TOUCH)
+/* Wheel steps from -127 to 127. The touch build has no wheel. */
 int act_scroll(int8_t amount);
-/* Absolute build: units of the 0 to HID_ABS_MAX range, clamped to the screen. Relative: counts. */
+#endif
+/* Aiming builds: units of the 0 to HID_ABS_MAX range, clamped to the screen. Relative: counts. */
 int act_move_by(int dx, int dy);
 
 /* A combo such as "cmd+space" or "volup" (see keys.h). -EINVAL when it does not parse. */
@@ -33,8 +35,9 @@ int act_type(const char *text, size_t *typed);
 
 #if !defined(CONFIG_APP_POINTER_RELATIVE)
 /*
- * Gestures that aim. Only the absolute pointer can do them. Coordinates are
- * screen fractions from 0 to HID_ABS_MAX.
+ * Gestures that aim: the absolute mouse and the touch screen do them. Coordinates are
+ * fractions from 0 to HID_ABS_MAX of the screen as shown on the absolute mouse, and of the
+ * phone's natural orientation on the touch screen.
  */
 int act_tap(uint16_t x, uint16_t y);
 int act_move(uint16_t x, uint16_t y);
@@ -43,6 +46,6 @@ int act_longpress(uint16_t x, uint16_t y, uint32_t ms);
 /* The stroke takes ms, up to ACT_DRAG_MAX_MS. With ms = 0 its length sets the time. */
 int act_drag(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, uint32_t ms);
 int act_flick(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2);
-/* Swipes up from the home bar. */
+/* Swipes up from the home bar: the bottom edge, of the natural orientation on the touch build. */
 int act_home(void);
 #endif

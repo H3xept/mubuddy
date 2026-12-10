@@ -3,6 +3,7 @@ package com.leonardocascianelli.hidphone.agentkit
 import com.leonardocascianelli.hidphone.framekit.FrameAuth
 import com.leonardocascianelli.hidphone.framekit.FrameClient
 import com.leonardocascianelli.hidphone.framekit.FrameMeta
+import com.leonardocascianelli.hidphone.framekit.FrameOrientation
 import com.leonardocascianelli.hidphone.framekit.FrameServer
 import com.leonardocascianelli.hidphone.framekit.FrameStore
 import java.util.Collections
@@ -43,8 +44,8 @@ class FramePhoneTest {
         }
     }
 
-    private fun publish(jpeg: ByteArray) {
-        server.store.publish(FrameMeta(590, 1280)) { jpeg }
+    private fun publish(jpeg: ByteArray, orientation: FrameOrientation = FrameOrientation.UP) {
+        server.store.publish(FrameMeta(590, 1280, orientation)) { jpeg }
     }
 
     /** A phone with waits short enough for a test. */
@@ -52,12 +53,11 @@ class FramePhoneTest {
         frames: FrameClient,
         settleBound: Duration = 300.milliseconds,
         settleQuiet: Duration = 100.milliseconds,
-        pointerQuiet: Duration? = null,
         execute: suspend (PlanStep) -> ActionResult,
     ): FramePhone {
         val waits = FramePhone.Waits(
             settleBound = settleBound, settleQuiet = settleQuiet, launchQuiet = settleQuiet,
-            pointerQuiet = pointerQuiet ?: settleQuiet, homeBound = 300.milliseconds, homeQuiet = 100.milliseconds,
+            homeBound = 300.milliseconds, homeQuiet = 100.milliseconds,
         )
         return FramePhone(frames, NO_FRAMES, AwtImageCodec, waits, execute)
     }
@@ -233,39 +233,54 @@ class FramePhoneTest {
         assertTrue(took >= 400.milliseconds, "took $took")
     }
 
-    /** A pointer that rests fades in steps: the wait ends one quiet time after the first frame, not at the bound. */
+    /** The touch build's units follow the phone's natural frame, so a tap turns with the screenshot's orientation. */
     @Test
-    fun aPointerThatFadesAfterATapDoesNotHoldTheWait() = withServer { frames ->
-        publish(makeCellScreen())
-        // (500, 500) is cell (16, 16).
-        cycle(listOf(0.1, 0.25, 0.4).map { makeCellScreen(cells = listOf(16 to 16), ink = it) })
-        val phone = phone(frames, settleBound = 2.seconds, settleQuiet = 200.milliseconds) { ActionResult.Ok }
-        val took = elapsed { assertEquals(ActionResult.Ok, phone.perform(AgentAction.Tap(500, 500))) }
-        assertTrue(took < 1000.milliseconds, "took $took")
-    }
-
-    /** The pointer moves at once and the screen follows later: the wait must not end between the two. */
-    @Test
-    fun aFirstFrameThatShowsOnlyThePointerGetsTheLongerQuietTime() = withServer { frames ->
-        publish(makeCellScreen())
-        val pointerOnly = makeCellScreen(cells = listOf(16 to 16))
-        val opened = makeCellScreen(cells = listOf(16 to 16, 5 to 5, 6 to 5, 7 to 5))
-        val phone = phone(
-            frames, settleBound = 2.seconds, settleQuiet = 100.milliseconds, pointerQuiet = 600.milliseconds,
-        ) {
-            publish(pointerOnly)
-            background.launch {
-                delay(300)
-                publish(opened)
-            }
+    fun aTapTurnsWithTheOrientationOfTheScreenshot() = withServer { frames ->
+        publish("jpeg-2".encodeToByteArray(), FrameOrientation.RIGHT)
+        val ran = steps()
+        val phone = phone(frames) { step ->
+            ran += step
             ActionResult.Ok
         }
-        val trace = StepTrace()
-        phone.trace = trace
-        assertEquals(ActionResult.Ok, phone.perform(AgentAction.Tap(500, 500)))
-        val settle = trace.drain().first { it.name == "settle" }
-        assertEquals(mapOf("end" to "settled", "first" to "pointer"), settle.labels)
-        assertEquals(2.0, settle.numbers["counted"])
+        phone.screenshot()
+        phone.perform(AgentAction.Tap(100, 200))
+        assertEquals(listOf<PlanStep>(PlanStep.Command("tap 26214 3277")), ran.toList())
+    }
+
+    /** Before the first screenshot, the newest frame tells the orientation. */
+    @Test
+    fun withoutAScreenshotTheNewestFrameTellsTheOrientation() = withServer { frames ->
+        publish("jpeg-2".encodeToByteArray(), FrameOrientation.DOWN)
+        val ran = steps()
+        val phone = phone(frames) { step ->
+            ran += step
+            ActionResult.Ok
+        }
+        phone.perform(AgentAction.Tap(100, 200))
+        assertEquals(listOf<PlanStep>(PlanStep.Command("tap 29490 26214")), ran.toList())
+    }
+
+    /** The points lie on the screenshot the model saw: after a turn they would land elsewhere. Keys still go out. */
+    @Test
+    fun aPointActionAfterTheScreenTurnedSendsNothing() = withServer { frames ->
+        val ran = steps()
+        val phone = phone(frames) { step ->
+            ran += step
+            ActionResult.Ok
+        }
+        phone.screenshot()
+        publish("jpeg-2".encodeToByteArray(), FrameOrientation.LEFT)
+        val refused = listOf(
+            AgentAction.Tap(500, 500), AgentAction.Longpress(500, 500, 800), AgentAction.Drag(500, 800, 500, 200, 400),
+            AgentAction.Swipe(SwipeDirection.UP),
+        )
+        for (action in refused) assertEquals(FramePhone.TURNED_SINCE_SCREENSHOT, phone.perform(action), "$action")
+        assertEquals(emptyList(), ran.toList())
+        phone.perform(AgentAction.Key("return"))
+        assertEquals(listOf<PlanStep>(PlanStep.Command("key return")), ran.toList())
+        phone.screenshot()
+        phone.perform(AgentAction.Tap(100, 200))
+        assertEquals(PlanStep.Command("tap 6553 29490"), ran.last())
     }
 
     @Test

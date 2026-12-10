@@ -40,8 +40,11 @@ func fakeJPEG(_ seq: Int) -> Data {
 
 /// Publishes a frame whose encoder returns `fakeJPEG(n)` and counts its runs in `counter`.
 @discardableResult
-func publish(_ store: FrameStore, _ n: Int, width: Int = 590, height: Int = 1280, counter: Counter? = nil) -> UInt64 {
-    store.publish(FrameMeta(width: width, height: height, orientation: .up)) {
+func publish(
+    _ store: FrameStore, _ n: Int, width: Int = 590, height: Int = 1280, orientation: FrameOrientation = .up,
+    counter: Counter? = nil
+) -> UInt64 {
+    store.publish(FrameMeta(width: width, height: height, orientation: orientation)) {
         counter?.increment()
         return fakeJPEG(n)
     }

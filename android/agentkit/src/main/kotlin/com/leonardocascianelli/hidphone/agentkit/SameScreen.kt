@@ -60,27 +60,7 @@ object SameScreen {
         return sum.toDouble() / (first.pixels.size * 255)
     }
 
-    /**
-     * The cells around a point of the screen ([x], [y] 0..1000): the cell of the point and its 8 neighbours, so a
-     * mouse pointer that lies across a cell border stays inside. A cell of a 590 x 1280 px frame is 18 x 40 px.
-     */
-    data class Spot(val columns: IntRange, val rows: IntRange) {
-        constructor(x: Int, y: Int) : this(cells(x), cells(y))
-
-        fun holds(cell: Int): Boolean = cell % side in columns && cell / side in rows
-
-        private companion object {
-            fun cells(value: Int): IntRange {
-                val cell = (value * side / 1000).coerceIn(0, side - 1)
-                return maxOf(0, cell - 1)..minOf(side - 1, cell + 1)
-            }
-        }
-    }
-
-    /** The number of cells that differ by more than [cellLimit], without the [skippedRows] top rows and without the
-     * cells of [spots]. */
-    fun changedCells(a: Thumbnail, b: Thumbnail, spots: List<Spot> = emptyList()): Int =
-        (skippedRows * side until a.pixels.size).count { index ->
-            abs(a.pixels[index] - b.pixels[index]) > cellLimit && spots.none { it.holds(index) }
-        }
+    /** The number of cells that differ by more than [cellLimit], without the [skippedRows] top rows. */
+    fun changedCells(a: Thumbnail, b: Thumbnail): Int =
+        (skippedRows * side until a.pixels.size).count { index -> abs(a.pixels[index] - b.pixels[index]) > cellLimit }
 }

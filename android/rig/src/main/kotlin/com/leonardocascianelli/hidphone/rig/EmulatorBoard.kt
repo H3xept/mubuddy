@@ -10,9 +10,12 @@ import kotlin.time.Duration
  * returns once `input` injected the events. The TCP board of `rig serve` uses it. It runs one command at a time; a
  * caller waits for each [run] before the next.
  *
- * The board's pointer is a touch on the emulator: `press` puts a finger down where the pointer is, `move` with the
- * finger down glides it, `release` lifts it. The screen's size and rotation are read before each command that
- * points, as an app can turn the screen at any time.
+ * The board is the touch build (`ptr=touch`): a finger on the emulator's screen. Its positions are units of the
+ * phone's natural (portrait) frame, and [Screen.pixel] turns each into the pixel of the screen as shown. `press`
+ * puts the finger down where the position is, `move` with the finger down glides it, `release` lifts it; a `move`
+ * without the finger down shows nothing, as a touch screen has no hover. `moveby` adds its deltas in natural units.
+ * A touch screen has no wheel, so `scroll` fails with the touch build's reason. The screen's size and rotation are
+ * read before each command that points, as an app can turn the screen at any time.
  */
 class EmulatorBoard(private val adb: Adb) {
     private var position = BoardPoint(0, 0)
@@ -35,6 +38,7 @@ class EmulatorBoard(private val adb: Adb) {
                 }
                 is BoardCommand.Key -> input(listOf(keyCommand(command.combo)), deadline)
                 BoardCommand.Home -> input(listOf("input keyevent $KEYCODE_HOME"), deadline)
+                is BoardCommand.Scroll -> throw CommandFailure.notInThisPointerBuild()
                 BoardCommand.Reset -> if (held) {
                     input(listOf(motion("UP", screen().pixel(position))), deadline)
                     held = false
@@ -81,10 +85,6 @@ class EmulatorBoard(private val adb: Adb) {
             is BoardCommand.Flick -> {
                 position = command.to
                 gesture(flickScript(command, screen), motion("UP", pixel(command.to)), deadline)
-            }
-            is BoardCommand.Scroll -> {
-                // A wheel step up is a positive VSCROLL on Android, as on the HID wheel.
-                input(listOf("input mouse scroll ${pixel(position).text} --axis VSCROLL,${command.steps}"), deadline)
             }
             else -> error("not a pointer command: $command")
         }

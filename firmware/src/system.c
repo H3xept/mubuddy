@@ -31,6 +31,7 @@ static int bond_count(void)
 void system_info_get(struct system_info *info)
 {
 	info->fw_version = APP_VERSION_STRING;
+	info->pointer = hid_pointer_name();
 	info->pointer_absolute = hid_pointer_absolute();
 	info->ready = hid_ready();
 	info->buttons = hid_buttons();

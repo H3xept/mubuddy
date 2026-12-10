@@ -188,8 +188,8 @@ static void info_detail(char *detail, size_t detail_len)
 
 	system_info_get(&info);
 	snprintf(detail, detail_len, "fw=%s ptr=%s ready=%d buttons=%u bonds=%d pair=%d up=%lld",
-		 info.fw_version, info.pointer_absolute ? "abs" : "rel", info.ready, info.buttons,
-		 info.bonds, info.pairing, (long long)info.uptime_ms);
+		 info.fw_version, info.pointer, info.ready, info.buttons, info.bonds, info.pairing,
+		 (long long)info.uptime_ms);
 }
 
 /*
@@ -231,7 +231,12 @@ static int run(const struct command *c, char *rest, char *detail, size_t detail_
 	case V_CLICK:
 		return act_click();
 	case V_SCROLL:
+#if defined(CONFIG_APP_POINTER_TOUCH)
+		/* A touch screen has no wheel: a drag scrolls. */
+		return -ENOTSUP;
+#else
 		return act_scroll((int8_t)v[0]);
+#endif
 	case V_MOVEBY:
 		return act_move_by((int)v[0], (int)v[1]);
 #if defined(CONFIG_APP_POINTER_RELATIVE)

@@ -10,7 +10,7 @@ import kotlinx.coroutines.test.runTest
 
 /** A device shell that records each command and answers the screen query with [screen]. */
 class FakeAdb(
-    var screen: String = "Physical size: 1080x2400\n    mRotation=0 mDeferredRotationPauseCount=0",
+    var screen: String = screenQuery(0),
     private val answer: (String) -> ShellResult = { ShellResult("", 0) },
 ) : Adb {
     val commands = mutableListOf<String>()
@@ -24,6 +24,10 @@ class FakeAdb(
     }
 }
 
+/** The output of [Screen.QUERY] for a 1080 x 2400 display at [rotation]. */
+fun screenQuery(rotation: Int) =
+    "Physical size: 1080x2400\n  Display: mDisplayId=0 rootTasks=4\n    mRotation=$rotation mDeferredRotationPauseCount=0"
+
 /** Runs [line], a command without its id, with the app's reply deadline, as `rig serve` does. */
 suspend fun EmulatorBoard.run(line: String) = run(BoardCommand.parse(line), replyDeadline(line))
 
@@ -33,9 +37,31 @@ class EmulatorBoardTest {
         val adb = FakeAdb()
         val board = EmulatorBoard(adb)
         board.run("tap 16384 16384")
-        adb.screen = "Physical size: 1080x2400\n    mRotation=1 mDeferredRotationPauseCount=0"
-        board.run("tap 32767 0")
-        assertEquals(listOf("input tap 540 1200", "input tap 2399 0"), adb.inputs)
+        adb.screen = screenQuery(1)
+        board.run("tap 8192 24575")
+        assertEquals(listOf("input tap 540 1200", "input tap 1799 809"), adb.inputs)
+    }
+
+    /** The touch build's deltas are natural units: in `right` the natural X runs up the screen as shown. */
+    @Test
+    fun aMovebyInLandscapeMovesAlongTheNaturalAxes() = runTest {
+        val adb = FakeAdb(screenQuery(1))
+        val board = EmulatorBoard(adb)
+        board.run("move 8192 24575")
+        board.run("press")
+        board.run("moveby 8192 0")
+        val inputs = adb.inputs.flatMap { it.split(" && ") }
+        assertEquals("input motionevent DOWN 1799 809", inputs.first())
+        assertEquals("input motionevent MOVE 1799 539", inputs.last())
+    }
+
+    /** A touch screen has no wheel: the touch build refuses `scroll` and touches nothing. */
+    @Test
+    fun aScrollIsNotInTheTouchBuild() = runTest {
+        val adb = FakeAdb()
+        val failure = assertFailsWith<CommandFailure> { EmulatorBoard(adb).run("scroll -3") }
+        assertEquals("not in this pointer build", failure.reason)
+        assertEquals(emptyList(), adb.commands)
     }
 
     @Test

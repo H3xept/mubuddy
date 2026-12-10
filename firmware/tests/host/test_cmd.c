@@ -48,10 +48,12 @@ int act_click(void)
 	return record("click; ");
 }
 
+#if !defined(CONFIG_APP_POINTER_TOUCH)
 int act_scroll(int8_t amount)
 {
 	return record("scroll %d; ", amount);
 }
+#endif
 
 int act_move_by(int dx, int dy)
 {
@@ -108,6 +110,7 @@ int hid_release_all(void)
 
 static struct system_info board = {
 	.fw_version = "9.8.7",
+	.pointer = "abs",
 	.pointer_absolute = true,
 	.ready = true,
 	.buttons = 1,
@@ -245,7 +248,20 @@ static void unknown_verbs_are_named_as_such(void)
 	CHECK_STR(run("3 TAP 1 2"), "3 err unknown command");
 }
 
-static void relative_moves_run_within_their_range(void)
+#if defined(CONFIG_APP_POINTER_TOUCH)
+
+static void scroll_is_refused(void)
+{
+	/* A touch screen has no wheel: no action runs, whether the phone is ready or not. */
+	CHECK_STR(run("1 scroll 3"), "1 err not in this pointer build");
+	CHECK_STR(calls, "");
+	/* The argument is still checked first. */
+	check_usage("1 scroll 128", "1 err usage: scroll N (-127 to 127)");
+}
+
+#else
+
+static void scroll_runs_within_its_range(void)
 {
 	CHECK_STR(run("1 scroll -127"), "1 ok");
 	CHECK_STR(calls, "scroll -127; ");
@@ -253,7 +269,12 @@ static void relative_moves_run_within_their_range(void)
 	check_usage("1 scroll 128", "1 err usage: scroll N (-127 to 127)");
 	check_usage("1 scroll -128", "1 err usage: scroll N (-127 to 127)");
 	check_usage("1 scroll", "1 err usage: scroll N (-127 to 127)");
+}
 
+#endif
+
+static void relative_moves_run_within_their_range(void)
+{
 	CHECK_STR(run("2 moveby -32767 32767"), "2 ok");
 	CHECK_STR(calls, "moveby -32767 32767; ");
 	check_usage("2 moveby 32768 0", "2 err usage: moveby DX DY (-32767 to 32767)");
@@ -379,12 +400,21 @@ int main(void)
 	text_commands_get_their_text();
 	failures_name_their_reason();
 	a_short_reply_buffer_is_not_overrun();
+#if defined(CONFIG_APP_POINTER_TOUCH)
+	scroll_is_refused();
+#else
+	scroll_runs_within_its_range();
+#endif
 #if defined(CONFIG_APP_POINTER_RELATIVE)
 	aiming_gestures_are_refused();
 	return test_result("test_cmd_rel");
 #else
 	aiming_gestures_run_within_the_screen();
 	timed_gestures_check_their_duration();
+#if defined(CONFIG_APP_POINTER_TOUCH)
+	return test_result("test_cmd_touch");
+#else
 	return test_result("test_cmd");
+#endif
 #endif
 }

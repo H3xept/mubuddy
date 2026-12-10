@@ -112,9 +112,9 @@ class BoardStateTest {
     @Test
     fun answersPingAndInfo() {
         assertEquals("5 ok", reply("5 ping"))
-        assertEquals("42 ok fw=sim ptr=abs ready=1 buttons=0 bonds=1 pair=0 up=1234", reply("  42   info"))
+        assertEquals("42 ok fw=sim ptr=touch ready=1 buttons=0 bonds=1 pair=0 up=1234", reply("  42   info"))
         assertEquals(
-            "42 ok fw=sim ptr=abs ready=1 buttons=1 bonds=1 pair=0 up=7",
+            "42 ok fw=sim ptr=touch ready=1 buttons=1 bonds=1 pair=0 up=7",
             (Board().receive("42 info", 7.milliseconds, buttons = 1) as Board.Step.Reply).text,
         )
     }

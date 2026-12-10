@@ -78,11 +78,13 @@ int act_click(void)
 	return hid_mouse_buttons(0);
 }
 
+#if !defined(CONFIG_APP_POINTER_TOUCH)
 int act_scroll(int8_t amount)
 {
 	TRY(ready());
 	return hid_mouse_wheel(amount);
 }
+#endif
 
 int act_key(const char *combo)
 {
@@ -137,7 +139,7 @@ int act_move_by(int dx, int dy)
 	return 0;
 }
 
-#else /* absolute pointer */
+#else /* absolute pointer or touch screen */
 
 static uint16_t cur_x, cur_y;
 

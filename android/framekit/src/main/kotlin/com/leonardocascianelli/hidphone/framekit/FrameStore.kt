@@ -101,7 +101,14 @@ class FrameStore(internal val now: () -> ComparableTimeMark = { TimeSource.Monot
         return encoding.withLock {
             val (frame, cached) = synchronized(lock) { latest!! to cache }
             if (cached != null && cached.seq == frame.seq) return@withLock cached
-            val encoded = EncodedFrame(frame.seq, frame.meta.width, frame.meta.height, frame.capturedAt, frame.encode())
+            val encoded = EncodedFrame(
+                frame.seq,
+                frame.meta.width,
+                frame.meta.height,
+                frame.meta.orientation,
+                frame.capturedAt,
+                frame.encode(),
+            )
             synchronized(lock) {
                 if (latest?.seq == encoded.seq) cache = encoded
             }

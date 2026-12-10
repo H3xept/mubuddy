@@ -128,7 +128,7 @@ class RoutingTest {
         val store = FrameStore(clock::markNow)
         val service = makeService(store)
         publish(store, 1)
-        publish(store, 2, width = 600, height = 1300)
+        publish(store, 2, width = 600, height = 1300, orientation = FrameOrientation.RIGHT)
         clock += 42.milliseconds
         val response = assertIs<Reply.Frame>(service.respond(get("/frame.jpg"))).response
         assertEquals(200, response.status)
@@ -138,6 +138,7 @@ class RoutingTest {
         assertEquals("42", response.header("X-Frame-Age-Ms"))
         assertEquals("600", response.header("X-Frame-Width"))
         assertEquals("1300", response.header("X-Frame-Height"))
+        assertEquals("right", response.header("X-Frame-Orientation"))
         val head = response.head.decodeToString()
         assertTrue(head.startsWith("HTTP/1.1 200 OK\r\n"))
         assertTrue("Content-Length: ${fakeJpeg(2).size}\r\n" in head)

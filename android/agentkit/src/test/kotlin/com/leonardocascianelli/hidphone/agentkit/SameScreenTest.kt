@@ -45,16 +45,6 @@ class SameScreenTest {
         assertEquals(1, SameScreen.changedCells(field, changed))
     }
 
-    /** The cells around the mouse pointer do not count: every tap moves it. */
-    @Test
-    fun aChangeInASpotDoesNotCount() {
-        val field = thumbnail(makeCellScreen())
-        val changed = thumbnail(makeCellScreen(cells = listOf(12 to 20, 13 to 21), ink = 0.4))
-        // The point (400, 640) lies in cell (12, 20); its spot holds (11...13, 19...21).
-        assertEquals(0, SameScreen.changedCells(field, changed, listOf(SameScreen.Spot(400, 640))))
-        assertEquals(2, SameScreen.changedCells(field, changed, listOf(SameScreen.Spot(500, 640))))
-    }
-
     /** The capture encodes the same screen again; that must not count as a change. */
     @Test
     fun aScreenEncodedAgainHasNoChangedCell() {

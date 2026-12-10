@@ -107,8 +107,8 @@ class TcpBoardTransport(private val host: String, private val port: Int, private
         const val WRITE_LENGTH = 62
         private val RETRY = 1.seconds
 
-        /** A TCP peer has no `status` characteristic: version 1, HID ready and absolute pointer, one bond (the
-         * phone's), no last id. */
+        /** A TCP peer has no `status` characteristic: version 1, HID ready and a pointer that aims (the touch build),
+         * one bond (the phone's), no last id. */
         private val STATUS = byteArrayOf(1, 0b1001, 0, 1, 0, 0, 0, 0, -1, -1, -1, -1)
     }
 }

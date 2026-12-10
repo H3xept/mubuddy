@@ -33,6 +33,8 @@ log <text>                board log (USB only)
 
 `X` and `Y` are screen fractions from 0 to 32767: (0, 0) is the top-left corner and (32767, 32767) is the bottom-right corner of the screen as it is shown now, in portrait or in landscape. The bench verified the range on an iPhone in portrait: it spans the full screen, with a 0.2 px worst error. The app's Aim test verified the orientations on an iPhone 16: with the top of the phone to the left and to the right, the touch landed within 0.2 pt of the command's fractions of the landscape screen, so X runs along the long edge there (`docs/spikes.md`, "Board units follow the screen as it is shown"). Upside down was not tested.
 
+The touch build (`ptr=touch`, `make build-touch`, for Android) is the exception: its units follow the phone's natural orientation, whichever way the screen is shown. Android maps the touch screen onto the default display and turns each touch with the display. Measured on the API 35 emulator (1080 x 2400 in portrait) with the units (8192, 24575): the touch landed at (270, 1800) in portrait, at (1800, 810) with the top of the phone to the left (display rotation 1, frame orientation `right`), at (600, 270) with the top to the right (rotation 3, `left`), and at (810, 600) upside down. With M = 32767, a point (X, Y) of the screen as shown therefore takes the units (X, Y) for `up`, (M − Y, X) for `right`, (Y, M − X) for `left`, and (M − X, M − Y) for `down`. The Android app converts each point so (section 3, "On Android"). `moveby` is a delta in natural units too.
+
 ### Verbs
 
 | Command | Effect | Reply detail |
@@ -48,8 +50,8 @@ log <text>                board log (USB only)
 | `longpress X Y MS` | Holds at (X, Y) for MS, 1 to 60000. | none |
 | `drag X1 Y1 X2 Y2 [MS]` | Presses at the start, glides to the end over MS (0 to 10000; omitted or 0 means a speed-based glide), rests, and lifts. | none |
 | `flick X1 Y1 X2 Y2` | A fast stroke with no rest before the lift. | none |
-| `home` | Swipes up from the home bar. | none |
-| `scroll N` | One wheel step, N from -127 to 127. | none |
+| `home` | Swipes up from the home bar. On the touch build, from the bottom edge of the natural orientation. | none |
+| `scroll N` | One wheel step, N from -127 to 127. The touch build has no wheel and refuses it with `not in this pointer build`, after the argument check; a `drag` scrolls there. | none |
 | `type TEXT` | Types TEXT on a US layout. See "Text". | none, or `typed N of M` in an error |
 | `key COMBO` | Presses and releases a key combo. See "Keys". | none |
 | `reset` | Releases every button and key. | none |
@@ -57,9 +59,9 @@ log <text>                board log (USB only)
 | `bootloader` | Releases every button and key, replies, then restarts into the UF2 bootloader after 250 ms. A new firmware file can then be copied to the drive with no RST short. | none |
 | `result ID` | Returns the reply to an earlier command, from the last 8 replies. | the earlier reply after its id, e.g. `ok`, `ok fw=0.3.0 …` or `err busy` |
 
-`info` fields: `ptr` is `abs` or `rel` (the firmware build). `ready=1` means a phone is connected, encrypted, and subscribed to mouse reports. `buttons` is the held mouse button mask. `pair=1` means the pairing window is open. `up` is the uptime in ms.
+`info` fields: `ptr` is `abs`, `rel` or `touch` (the firmware build). `ready=1` means a phone is connected, encrypted, and subscribed to the pointer report; it does not prove that the phone takes the input. `buttons` is the held mouse button mask; on the touch build, 1 means the finger is down. `pair=1` means the pairing window is open. `up` is the uptime in ms.
 
-The board releases a held mouse button after 5 s without a mouse report, for example after a `press` that no `move` or `release` follows.
+The board releases a held mouse button, or lifts the finger, after 5 s without a pointer report, for example after a `press` that no `move` or `release` follows.
 
 `result ID` exists for a sender that lost a reply, for example in a Bluetooth disconnect. Its reply is `<rid> ok <stored>`, where `<rid>` is the id of the `result` line and `<stored>` is the earlier reply after its id. A recovered success reads `43 ok ok` or `43 ok ok fw=0.3.0 …`; a recovered failure reads `43 ok err busy`. Only a failure of `result` itself is an `err`: `43 err unknown id`. The board remembers the last 8 replies that carry an id, in a ring of 8 slots. Each `err busy` reply and each reply to `result` takes a slot too, so every `result` pushes one older reply out. A `? err` reply has no id and is not remembered. When several remembered replies have the id, `result` returns the newest. A remembered reply is cut at 127 bytes. An id that is not among the last 8 replies gets `<id> err unknown id`.
 
@@ -84,7 +86,7 @@ Examples: `key cmd+space` (Spotlight), `key return`, `key cmd+v`, `key shift+tab
 | `usage: <form>` | Wrong arguments. The form shows the right ones. |
 | `unknown command` | The verb does not exist. |
 | `not ready: pair the board, turn on AssistiveTouch` | No phone is connected and subscribed. |
-| `not in this pointer build` | The verb needs the other pointer build (for example `tap` on a relative build). |
+| `not in this pointer build` | The verb needs another pointer build: an aiming verb (`tap`, `move`, `longpress`, `drag`, `flick`, `home`) on the relative build, or `scroll` on the touch build. |
 | `bad argument` | An argument is out of range or not typeable. |
 | `report failed (<errno>)` | Bluetooth refused a report for 1 s. The board releases a held button. |
 | `busy` | The command queue was full. |
@@ -113,13 +115,13 @@ The board serves one custom GATT service next to the HID service, on the same co
 | Offset | Size | Field |
 | --- | --- | --- |
 | 0 | 1 | version, 1 |
-| 1 | 1 | flags: bit 0 HID ready, bit 1 mouse button held, bit 2 pairing window open, bit 3 absolute pointer build |
+| 1 | 1 | flags: bit 0 HID ready, bit 1 mouse button held (the finger down on the touch build), bit 2 pairing window open, bit 3 the board aims (the absolute or the touch build; 0 on the relative build) |
 | 2 | 1 | commands waiting in the queue, not counting the running one |
 | 3 | 1 | number of bonds |
 | 4 | 4 | uptime in seconds |
 | 8 | 4 | id of the last command that ran to its reply (a command dropped as busy does not count), 0xFFFFFFFF before the first |
 
-The board registers the command service before the HID service, so its handles stay stable, and it supports Service Changed. iOS caches the GATT table and the HID report map per bond: after a firmware change to either, forget the board on the iPhone and pair again.
+The board registers the command service before the HID service, so its handles stay stable, and it supports Service Changed. iOS caches the GATT table and the HID report map per bond, and Android caches the report map: after a firmware change to either, or a switch between the builds, forget the board on the phone and pair again.
 
 The Android app (`docs/android.md`) uses the same service through `BleBoardLink`: it connects to the bonded board, asks for an ATT MTU of 247, and subscribes to `reply` and `status`.
 
@@ -138,7 +140,7 @@ The Android app does the same on an emulator: `TcpBoardTransport` in `:boardkit`
 
 ### Pairing
 
-The board accepts a new bond only while its pairing window is open: for 120 s after it starts, or at any time while it has no bond. To pair a new phone, reset the board (RST to GND once) and pair within 2 minutes. Every pairing needs the window, also a bonded phone that forgot the board and pairs again; outside the window the board refuses it ("pairing not allowed"). A bonded phone reconnects without pairing at any time. Pairing uses LE Secure Connections, Just Works. The board keeps up to 2 bonds; with 2 stored, a new pairing fails until `unpair` deletes them.
+The board accepts a new bond only while its pairing window is open: for 120 s after it starts, or at any time while it has no bond. To pair a new phone, reset the board (RST to GND once) and pair within 2 minutes. Every pairing needs the window, also a bonded phone that forgot the board and pairs again; outside the window the board refuses it ("pairing not allowed"). A bonded phone reconnects without pairing at any time. Pairing uses LE Secure Connections, Just Works. The board keeps up to 3 bonds (2 before firmware 0.4.0); with 3 stored, a new pairing fails until `unpair` deletes them. The board takes one connection: a bonded phone that reconnects first keeps the other phones out, so turn its Bluetooth off before another phone pairs or connects.
 
 ### Client rules
 
@@ -174,7 +176,7 @@ The Android app serves the same API from `CaptureService`, a foreground service 
 | Route | Response |
 | --- | --- |
 | `GET /status` | `200` JSON, below. |
-| `GET /frame.jpg` | `200` with the latest JPEG and headers `X-Frame-Seq`, `X-Frame-Age-Ms`, `X-Frame-Width`, `X-Frame-Height`. `503` when no frame exists yet. |
+| `GET /frame.jpg` | `200` with the latest JPEG and headers `X-Frame-Seq`, `X-Frame-Age-Ms`, `X-Frame-Width`, `X-Frame-Height`, `X-Frame-Orientation`. `X-Frame-Orientation` is the frame's orientation at the capture, as `orientation` in `/status`: `up`, `down`, `left` or `right`. `503` when no frame exists yet. |
 | `GET /frame.jpg?after=SEQ&wait=MS` | Long poll. Answers like `/frame.jpg` as soon as a frame with `seq > SEQ` exists, or `204` after MS (0 to 30000). `after` and `wait` default to 0, so `?wait=MS` alone waits for the first frame. Invalid values get `400`. |
 | `GET /stream?fps=N` | `200` `multipart/x-mixed-replace; boundary=frame`. One JPEG part per new frame, at most N per second (1 to 30, default 5). Each part has `Content-Type: image/jpeg`, `Content-Length`, and `X-Frame-Seq`. A slow client skips to the latest frame; the server never queues frames for a client. |
 | `POST /config` | JSON body with any of the config fields below. `200` with the full config, or `400` with `{"error": "..."}`. If `lan: true` cannot open a listener (no Wi-Fi or hotspot address), the reply is `400` and `lan` stays false. |
@@ -332,3 +334,5 @@ The Android app keeps this contract with the differences below; the parser, the 
 - **`find`.** The app reads each screenshot with the text recognition of ML Kit, on the device and without a model request. The rule of `find` is the same.
 - **The app's own screen.** The rule holds: while HIDPhone is in front and resumed, only `home`, `open_app` and `wait` send anything, and every other action, `back` too, gets the same `failed` result. The app checks again right before each board command of such an action. When HIDPhone came to the front after the first command went out, the rest is not sent, and the result is `failed: the agent's own app came to the front, so the rest of the action was not sent. Leave it first with open_app or home`.
 - **The prompts** speak of an Android phone: they name no iPhone, iOS, Spotlight, Dynamic Island or AssistiveTouch, list `back`, and send the model to Chrome where the iPhone's prompt names Safari.
+- **The touch build.** The Android app needs the touch build (`ptr=touch`): Android takes no absolute mouse. Its units follow the phone's natural orientation (section 1, "Coordinates"). So the app turns each point of `tap`, `longpress`, `drag` and `swipe` into natural units, with the orientation of the screenshot that the model saw (the `X-Frame-Orientation` of its frame). Before the first screenshot, the newest frame's orientation counts. When the newest frame has another orientation, the screen turned since that screenshot, and the point would land elsewhere: nothing is sent, and the result is `failed: the screen turned since the screenshot, so nothing was sent. Choose the action again on the new screenshot`.
+- **The wait after an action** has no pointer rules: a touch screen draws no pointer, and the rule for the frames after the first counted one could miss a real change at the touched spot, such as a switch. The quiet time is 0.5 s after every action but `open_app`, and a `tap` that changed nothing reports `unchanged`.

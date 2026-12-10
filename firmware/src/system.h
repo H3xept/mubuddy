@@ -9,8 +9,11 @@
  */
 struct system_info {
 	const char *fw_version;
+	/* "abs", "rel" or "touch": the pointer report of this build. */
+	const char *pointer;
+	/* The pointer aims: abs or touch. */
 	bool pointer_absolute;
-	/* The phone is connected, encrypted, and subscribed to the mouse report. */
+	/* The phone is connected, encrypted, and subscribed to the pointer report. */
 	bool ready;
 	uint8_t buttons;
 	int bonds;

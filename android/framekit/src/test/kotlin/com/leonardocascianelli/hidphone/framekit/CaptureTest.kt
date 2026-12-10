@@ -127,6 +127,50 @@ class FrameOrientationTest {
         )
         assertEquals(FrameOrientation.UP, FrameOrientation.fromDisplayRotation(7))
     }
+
+    private val max = 32767
+
+    @Test
+    fun upKeepsThePoint() {
+        assertEquals(1000 to 2000, FrameOrientation.UP.toNatural(1000, 2000, max))
+        assertEquals(1000 to 2000, FrameOrientation.UP.toShown(1000, 2000, max))
+    }
+
+    /** The top of the phone points left, so its right edge is at the top of the screen as shown. */
+    @Test
+    fun rightPutsTheShownTopLeftAtTheNaturalTopRight() {
+        assertEquals(max to 0, FrameOrientation.RIGHT.toNatural(0, 0, max))
+        assertEquals((max - 2000) to 1000, FrameOrientation.RIGHT.toNatural(1000, 2000, max))
+    }
+
+    /** The top of the phone points right, so its left edge is at the top of the screen as shown. */
+    @Test
+    fun leftPutsTheShownTopLeftAtTheNaturalBottomLeft() {
+        assertEquals(0 to max, FrameOrientation.LEFT.toNatural(0, 0, max))
+        assertEquals(2000 to (max - 1000), FrameOrientation.LEFT.toNatural(1000, 2000, max))
+    }
+
+    @Test
+    fun downPutsTheShownTopLeftAtTheNaturalBottomRight() {
+        assertEquals(max to max, FrameOrientation.DOWN.toNatural(0, 0, max))
+        assertEquals((max - 1000) to (max - 2000), FrameOrientation.DOWN.toNatural(1000, 2000, max))
+    }
+
+    /** The emulator's measured case: where natural units (8192, 24575) landed in each orientation. */
+    @Test
+    fun toShownGivesWhereANaturalPointAppears() {
+        assertEquals(24575 to 24575, FrameOrientation.RIGHT.toShown(8192, 24575, max))
+        assertEquals(8192 to 8192, FrameOrientation.LEFT.toShown(8192, 24575, max))
+        assertEquals(24575 to 8192, FrameOrientation.DOWN.toShown(8192, 24575, max))
+    }
+
+    @Test
+    fun toShownUndoesToNaturalInEveryOrientation() {
+        for (orientation in FrameOrientation.entries) {
+            val (x, y) = orientation.toNatural(1000, 2000, max)
+            assertEquals(1000 to 2000, orientation.toShown(x, y, max), "$orientation")
+        }
+    }
 }
 
 class PlaneChecksumTest {

@@ -21,8 +21,9 @@ The command service needs an encrypted link. macOS pairs on the first
 encrypted access, and the board accepts a new bond only inside its pairing
 window: for 2 minutes after it starts, or while it has no bond. If macOS
 cannot pair, reset the board (RST to GND once) and run the script again
-within 2 minutes. The board keeps up to 2 bonds (the iPhone and the Mac);
-with 2 other bonds stored, pairing fails until `unpair` deletes them.
+within 2 minutes. The board keeps up to 3 bonds (an iPhone, an Android phone
+and the Mac); with 3 other bonds stored, pairing fails until `unpair` deletes
+them.
 
 macOS also bonds with the board as a Bluetooth mouse and stays connected after
 the script exits, so the iPhone cannot reconnect. Afterwards, forget the board

@@ -103,18 +103,25 @@ fun AimScreen(onClose: () -> Unit) {
 
     fun aim(fractionX: Float, fractionY: Float, frameWidth: Int, frameHeight: Int) {
         val running = phase as? CapturePhase.Running ?: return
+        val host = activity ?: return
         // The capture and the board's units span the whole display, not this window, which split screen makes smaller.
-        val display = activity?.windowManager?.maximumWindowMetrics?.bounds ?: return
+        val display = host.windowManager.maximumWindowMetrics.bounds
         // `/status` follows a rotation within a second. Until then the frame, the screen and the orientation disagree.
+        // The display's own rotation also catches a half turn, which keeps every size.
         val orientation = running.status.orientation
+        val shown = host.display?.rotation?.let(FrameOrientation::fromDisplayRotation)
         val sideways = orientation == FrameOrientation.LEFT || orientation == FrameOrientation.RIGHT
-        if (sideways != (frameWidth > frameHeight) || sideways != (display.width() > display.height())) {
+        if (shown != orientation || sideways != (frameWidth > frameHeight) ||
+            sideways != (display.width() > display.height())
+        ) {
             note = "The screen turned. Wait a second, then tap again."
             return
         }
         note = null
+        // The touch build's units follow the phone's natural (portrait) frame.
         val target = BoardPoint.fromFractions(fractionX.toDouble(), fractionY.toDouble())
-        val command = if (hold) "longpress ${target.x} ${target.y} 5000" else "tap ${target.x} ${target.y}"
+        val (x, y) = orientation.toNatural(target.x, target.y, BoardPoint.MAX_UNIT)
+        val command = if (hold) "longpress $x $y 5000" else "tap $x $y"
         val shot = Shot(
             shots.size + 1, orientation, command,
             Offset(fractionX * display.width(), fractionY * display.height()),

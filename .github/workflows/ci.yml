@@ -63,6 +63,9 @@ jobs:
       - name: Build the relative pointer firmware
         run: make -C app build-rel $MAKE_ARGS
 
+      - name: Build the touch screen firmware
+        run: make -C app build-touch $MAKE_ARGS
+
       - uses: actions/upload-artifact@v4
         with:
           name: firmware
@@ -70,3 +73,4 @@ jobs:
           path: |
             app/build/abs/zephyr/zephyr.uf2
             app/build/rel/zephyr/zephyr.uf2
+            app/build/touch/zephyr/zephyr.uf2

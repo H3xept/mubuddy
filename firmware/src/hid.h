@@ -17,9 +17,12 @@ int hid_init(void);
 void hid_connected(struct bt_conn *conn);
 void hid_disconnected(struct bt_conn *conn);
 
-/* The phone is connected, encrypted, and subscribed to the mouse report. */
+/* The phone is connected, encrypted, and subscribed to the pointer report. */
 bool hid_ready(void);
+/* The pointer aims: the absolute mouse and the touch screen do, the relative mouse does not. */
 bool hid_pointer_absolute(void);
+/* The pointer report of this build: "abs", "rel" or "touch", as `info` names it. */
+const char *hid_pointer_name(void);
 
 /*
  * The mouse buttons that the phone holds down, as far as the board knows.
@@ -44,7 +47,10 @@ int hid_mouse_move(int8_t dx, int8_t dy);
 int hid_mouse_move_to(uint16_t x, uint16_t y);
 #endif
 int hid_mouse_buttons(uint8_t buttons);
+#if !defined(CONFIG_APP_POINTER_TOUCH)
+/* A touch screen has no wheel. */
 int hid_mouse_wheel(int8_t wheel);
+#endif
 int hid_keyboard(uint8_t modifiers, uint8_t usage);
 int hid_consumer(uint16_t usage);
 

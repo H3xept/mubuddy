@@ -1,6 +1,7 @@
 package com.leonardocascianelli.hidphone.rig
 
 import com.leonardocascianelli.hidphone.boardkit.BoardPoint
+import com.leonardocascianelli.hidphone.framekit.FrameOrientation
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -88,22 +89,44 @@ class ScreenTest {
         assertEquals(Pixel(540, 1200), screen.pixel(BoardPoint(16384, 16384)))
     }
 
-    /** Board units follow the screen as it shows: X runs along the long edge in landscape. */
+    /** The size turns with the rotation: X runs along the long edge in landscape. */
     @Test
     fun turnsWithTheRotation() {
-        val output = { rotation: Int -> "Physical size: 1080x2400\n    mRotation=$rotation mDeferredRotationPauseCount=0" }
-        assertEquals(Screen(1080, 2400), Screen.parse(output(0)))
-        assertEquals(Screen(2400, 1080), Screen.parse(output(1)))
-        assertEquals(Screen(1080, 2400), Screen.parse(output(2)))
-        assertEquals(Screen(2400, 1080), Screen.parse(output(3)))
-        assertEquals(Pixel(2399, 0), Screen.parse(output(1))!!.pixel(BoardPoint(32767, 0)))
-        assertEquals(Pixel(0, 1079), Screen.parse(output(3))!!.pixel(BoardPoint(0, 32767)))
+        assertEquals(Screen(1080, 2400, FrameOrientation.UP), Screen.parse(query(0)))
+        assertEquals(Screen(2400, 1080, FrameOrientation.RIGHT), Screen.parse(query(1)))
+        assertEquals(Screen(1080, 2400, FrameOrientation.DOWN), Screen.parse(query(2)))
+        assertEquals(Screen(2400, 1080, FrameOrientation.LEFT), Screen.parse(query(3)))
+    }
+
+    /**
+     * The touch build's units follow the phone's natural frame. Measured on the API 35 emulator through uhid and
+     * hid-multitouch: natural units (8192, 24575) landed at these pixels of the screen as shown.
+     */
+    @Test
+    fun naturalUnitsLandWhereTheEmulatorPutThem() {
+        val point = BoardPoint(8192, 24575)
+        assertEquals(Pixel(1799, 809), Screen.parse(query(1))!!.pixel(point))
+        assertEquals(Pixel(600, 270), Screen.parse(query(3))!!.pixel(point))
+        assertEquals(Pixel(809, 600), Screen.parse(query(2))!!.pixel(point))
+    }
+
+    /** The capture's virtual display can come first in the dump; its rotation is not the screen's. */
+    @Test
+    fun theRotationIsTheDefaultDisplays() {
+        val output = "Physical size: 1080x2400\n" +
+            "  Display: mDisplayId=20 rootTasks=0\n    mRotation=0 mDeferredRotationPauseCount=0\n" +
+            "  Display: mDisplayId=0 (organized) rootTasks=4\n    mRotation=1 mDeferredRotationPauseCount=0\n"
+        assertEquals(Screen(2400, 1080, FrameOrientation.RIGHT), Screen.parse(output))
+        assertEquals(null, Screen.parse("Physical size: 1080x2400\n  Display: mDisplayId=20\n    mRotation=1 x"))
     }
 
     @Test
     fun anOverrideSizeWins() {
-        val output = "Physical size: 1080x2400\nOverride size: 720x1600\n    mRotation=0 x"
+        val output = "Physical size: 1080x2400\nOverride size: 720x1600\n  Display: mDisplayId=0\n    mRotation=0 x"
         assertEquals(Screen(720, 1600), Screen.parse(output))
         assertEquals(null, Screen.parse("Physical size: 1080x2400"))
     }
+
+    private fun query(rotation: Int) =
+        "Physical size: 1080x2400\n  Display: mDisplayId=0 rootTasks=4\n    mRotation=$rotation mDeferredRotationPauseCount=0"
 }

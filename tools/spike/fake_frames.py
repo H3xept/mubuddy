@@ -173,7 +173,8 @@ class FakeFrameServer:
                     jpeg, w, h = fake.frame
                     seq = fake.seq
                 self.reply(200, jpeg, "image/jpeg",
-                           {"X-Frame-Seq": seq, "X-Frame-Age-Ms": 0, "X-Frame-Width": w, "X-Frame-Height": h})
+                           {"X-Frame-Seq": seq, "X-Frame-Age-Ms": 0, "X-Frame-Width": w, "X-Frame-Height": h,
+                            "X-Frame-Orientation": "up"})
 
             def do_POST(self):
                 if not self.route("POST"):

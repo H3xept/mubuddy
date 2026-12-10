@@ -130,17 +130,18 @@ class FrameClientTest {
     }
 
     @Test
-    fun theLongPollReturnsAFramePublishedAfterTheRequestWithItsSeqAndSize() {
+    fun theLongPollReturnsAFramePublishedAfterTheRequestWithItsSeqSizeAndOrientation() {
         val store = FrameStore()
         withServer(store) { _, client ->
             publish(store, 1)
             val polled = async { client.frame(after = 1, wait = 5.seconds) }
             assertTrue(eventually { store.status().clients == 1 })
-            publish(store, 2, width = 1280, height = 590)
+            publish(store, 2, width = 1280, height = 590, orientation = FrameOrientation.LEFT)
             val frame = assertNotNull(polled.await())
             assertEquals(2, frame.seq)
             assertEquals(1280, frame.width)
             assertEquals(590, frame.height)
+            assertEquals(FrameOrientation.LEFT, frame.orientation)
             assertContentEquals(fakeJpeg(2), frame.jpeg)
         }
     }
