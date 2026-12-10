@@ -17,8 +17,14 @@ recording, and TestFlight distribution have **not** been verified.
   provisioning profiles are visible in the standard user folders. This does not establish whether an Apple Account
   elsewhere has a membership or certificates; the selected account/team needs to be made available in Xcode.
 - Native computer control now inventories apps, but Xcode, Finder, and System Settings window interactions fail
-  with `cgWindowNotFound` on repeated attempts. The owner has been asked to wake/unlock the Mac and leave Xcode
-  visible. No license acceptance, account sign-in, simulator launch, or phone installation was completed through UI.
+  with `cgWindowNotFound` on repeated attempts. The console session is confirmed locked, and noninteractive sudo
+  requires a password. The owner is away. No license acceptance, account sign-in, simulator launch, or phone
+  installation was completed through local UI.
+
+To continue without local desktop access, draft PR https://github.com/H3xept/hiv_bot/pull/20 adds a GitHub-hosted
+macOS validation workflow. It collects native build logs and simulator launch/relaunch screenshots. The first
+workflow is https://github.com/H3xept/hiv_bot/actions/workflows/ios.yml; its results still need inspection. No Apple release
+credentials were present in repository or environment secrets, so signing and TestFlight remain separate blockers.
 
 ## Checks completed
 

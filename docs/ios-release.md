@@ -47,6 +47,22 @@ For a team other than the repository default, pass `IOS_TEAM=<TEAM_ID>` to `ios-
 and bundle IDs. The shared source keeps its default; regeneration does not silently discard an explicitly selected
 team for those commands.
 
+### Validation while the local Mac is unavailable
+
+Pull requests that change the iOS sources or release tools run `.github/workflows/ios.yml` on a GitHub-hosted Mac.
+The workflow runs the Swift package suite, independently verifies a real audio/ZIP backup, builds the simulator
+app, compiles the device app without signing, and launches/reopens the simulator app with synthetic local data.
+It retains build logs, launch screenshots, and the simulator app in the `ios-verification` artifact for seven days.
+The final check fails if any required step fails; individual step failures do not prevent collecting other build evidence.
+
+This route does not require unlocking the local Mac or accepting its local Xcode setup. It does not sign or upload
+a TestFlight build. Simulator screenshots need visual inspection; synthetic data and relaunch checks do not verify
+physical microphone capture, background recording, native playback, or the Files/share-sheet interactions.
+
+The initial implementation is in draft PR https://github.com/H3xept/hiv_bot/pull/20. Check the latest iOS run and
+artifact for that PR before claiming native validation. Apple signing still requires the intended paid team and
+its authorized account/certificates; no repository or environment release secrets were present when this route was set up.
+
 ## Archive and distribute
 
 Sign into the intended Apple Account in Xcode → Settings → Accounts, or use an App Store Connect API key already
