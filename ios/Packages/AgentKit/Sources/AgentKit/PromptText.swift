@@ -14,8 +14,7 @@ enum PromptText {
     private static let jsonOnly = "Reply with exactly one JSON object and nothing else: no prose, no code fence."
     private static let ownApp = """
         HIDPhone is the agent's own app. If the screenshot shows it, leave it first with open_app or home: there \
-        every other action is refused. Use open_app when the goal needs an app, because from HIDPhone it can open \
-        the app at once.
+        every other action is refused. Use open_app when the goal needs an app: it leaves HIDPhone by itself.
         """
     private static let permission = """
         A system dialog that asks for a permission (location, contacts, notifications, tracking, photos) is the \
@@ -157,8 +156,8 @@ enum PromptText {
             Every action may also have "reason": one short sentence on why you take it. It may also have these two \
             fields, which each later prompt shows you again. They are fields of an action, never an action of their \
             own:
-              "plan": the steps to the goal, as a short numbered list. Write it at the first step, and again only \
-            when it changes.
+              "plan": the steps to the goal, as one string that holds a short numbered list. Write it at the first \
+            step, and again only when it changes.
               "note": a fact that the screenshot shows now, that a later step or the final summary needs, and that \
             the screen will stop showing, such as a price, a name or a code.
             Leave each out when it has nothing new.

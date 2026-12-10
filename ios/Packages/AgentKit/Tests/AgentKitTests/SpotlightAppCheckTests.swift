@@ -265,14 +265,3 @@ struct SpotlightAppCheckTests {
         ]),
     ]
 }
-
-struct AppSchemesTests {
-    /// A misspelled name gets no URL: only Spotlight can correct it.
-    @Test(arguments: [
-        ("Calendar", "calshow://"), ("  apple news ", "applenews://"), ("MAPS", "maps://"),
-        ("Calender", nil), ("Settings", nil), ("", nil),
-    ] as [(String, String?)])
-    func aNameGetsItsURL(name: String, url: String?) {
-        #expect(AppSchemes.url(for: name)?.absoluteString == url)
-    }
-}

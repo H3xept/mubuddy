@@ -263,13 +263,7 @@ A prompt lists the last 8 steps, and a reply with `then` fills them fast. So whe
 
 **The app's own screen.** On the phone the agent runs in HIDPhone, and HIDPhone is in front when a run starts and after the user answered a question. A command would then land on HIDPhone, on its Stop button too. So while HIDPhone is in front and active, the app sends the commands of `home`, `open_app` and `wait` only. Every other action sends nothing, and its result is `failed: the agent's own app is in front, so nothing was sent. Leave it first with open_app or home`. `simphone run` has no such rule: there the agent does not run on the device that it drives.
 
-**`open_app` by URL.** While HIDPhone is in front, `open_app` first looks NAME up in a table of app URLs (`AppSchemes`: letter case, spaces and punctuation do not count, a misspelled name is not found). With a URL, the app asks iOS to open it, and no board command goes out:
-
-- iOS says yes: the app records the name as installed and waits for the quiet screen.
-- iOS says no (the app is not installed), NAME has no URL, or HIDPhone is not in front: the board commands of the table above.
-- iOS gives no answer within 2 s: the result is `unknown: iOS did not say whether the app opened`, and no command goes out, because a search could type into the app that opens.
-
-On the iPhone 17e simulator (iOS 27.2), over 70 calls, iOS said yes 20 to 354 ms after the call, before the other app showed, and no within 36 ms with nothing on the screen. It asked no question before it opened an app; whether a phone asks at the first open is not measured, and such a question would end as the third case. The table holds Calendar, Files, Health, Maps, News, Photos, Reminders, Shortcuts and Wallet, each opened on that simulator, and Amazon, Spotify and WhatsApp, whose URLs are not measured. Settings, Messages and Safari have no entry: iOS refuses `prefs:`, `sms://` opens a new message, and a web URL loads a page.
+**No `open_app` by URL.** `open_app` always goes through Spotlight. An app can open another app by its URL, without a board command, but iOS then asks the user `"HIDPhone" wants to open "Amazon"`, with Cancel and Open, the first time for each app. The user did not ask for that question, and the model answered it with a tap on Open (docs/spikes.md). The simulator asks no such question.
 
 **The search field of `open_app`.** Spotlight keeps the text of the last search for some time: on the simulator, opened 5 s after a search for "Maps", its field still held "Maps", and "Settings" typed then gave "MapsSettings", whose Return opens a web search. So `key cmd+a` selects what the field holds before the name is typed, and the name replaces it. In an empty field the key does nothing. Whether the phone keeps the text, and how long, is not measured.
 
@@ -292,7 +286,7 @@ The wait after `key return` counts the changes against the frames of the read, s
 
 Every object may also carry `reason`, a short string the run log stores; in `give_up` it is required and tells the user why. A model gives up when the goal cannot be done on the phone, or when several different attempts made no progress. The string fields `combo`, `name`, `summary`, `question`, `target`, and the `reason` of `give_up` must not be empty or blank. `text` must not be empty, but it may be only whitespace: a `type` of `"\n"` presses Return, which submits a field. The parser ignores unknown fields.
 
-Every object, `give_up` and `done` included, may also carry `plan` and `note`, two strings that the model writes for its own later steps. `plan` replaces the plan it wrote before; `note` adds one fact to its notes. An absent, `null` or blank field changes nothing. The app keeps the plan to 600 characters, each note to 200 characters, and the 8 newest notes, each once, and shows them in each later prompt. The history line of a step leaves both out, so two actions that differ only in them are the same action for the stuck rule.
+Every object, `give_up` and `done` included, may also carry `plan` and `note`, two strings that the model writes for its own later steps. `plan` replaces the plan it wrote before; `note` adds one fact to its notes. `plan` may also be a list of strings, which the app joins with one entry per line: models write a numbered list so. An absent, `null` or blank field changes nothing. The app keeps the plan to 600 characters, each note to 200 characters, and the 8 newest notes, each once, and shows them in each later prompt. The history line of a step leaves both out, so two actions that differ only in them are the same action for the stuck rule.
 
 ```json
 {"action": "tap", "x": 512, "y": 88, "reason": "Open the Wi-Fi row"}

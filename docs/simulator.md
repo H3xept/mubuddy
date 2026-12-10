@@ -170,8 +170,8 @@ AXe.stopAll()                                                     // before the 
   bursts 0.8 s apart), not from ReplayKit on a phone.
 - **The mouse pointer.** The simulator draws no pointer, so the rig proves neither of the two pointer rules of the
   wait after an action (`docs/protocol.md` section 3).
-- **`open_app` by URL, and the agent's own screen.** `simphone run` has no `AppLauncher`: every `open_app` goes
-  through Spotlight, and no action is refused because HIDPhone is in front.
+- **The agent's own screen.** `simphone run` refuses no action because HIDPhone is in front: there the agent does
+  not run on the device that it drives.
 - **The first text read on the phone.** `simphone run` waits until Vision has built its model, about 26 s in the
   first run after a build of `simphone`. The app does not wait: it starts the build when it starts. How long the
   build takes on a phone is not measured; a read during it ends after 2 s without an answer.

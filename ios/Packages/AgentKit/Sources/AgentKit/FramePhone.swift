@@ -42,10 +42,8 @@ public struct FramePhone: Phone {
     /// How long `screenshot()` waits for a first frame: a capture's first frame arrives a moment after its start.
     static let firstFrameWait = Duration.seconds(5)
     /// The result of an action that was not sent because the agent's own app is in front.
-    static let ownAppInFront = ActionResult.failed(
+    static let refusedInOwnApp = ActionResult.failed(
         "the agent's own app is in front, so nothing was sent. Leave it first with open_app or home")
-    /// The result of an `open_app` whose launcher got no answer from iOS.
-    static let launchUnresolved = ActionResult.unknown("iOS did not say whether the app opened")
 
     private let frames: FrameClient
     private let noFrames: String
@@ -56,13 +54,12 @@ public struct FramePhone: Phone {
 
     /// Asked in `open_app` whether Spotlight shows the app, before Return opens it.
     public var appCheck: any AppCheck = SpotlightAppCheck()
-    /// Asked first in `open_app`, and before every action whether the agent's own app is in front. Nil: `open_app`
-    /// always goes through Spotlight, and every action is sent.
-    public var launcher: (any AppLauncher)?
+    /// Says whether the agent's own app is in front of the phone. While it is, only `home`, `open_app` and `wait`
+    /// are sent: a tap would land on the agent's own screen, on its Stop button too. Nil: every action is sent.
+    public var ownAppInFront: (@Sendable () async -> Bool)?
     /// Gets what `open_app` found. Nil: nothing is recorded.
     public var apps: KnownApps?
-    /// Gets what each action's time went into: `commands`, `settle`, `home`, `app_check`, `launch`. Nil: nothing is
-    /// traced.
+    /// Gets what each action's time went into: `commands`, `settle`, `home`, `app_check`. Nil: nothing is traced.
     public var trace: StepTrace?
 
     /// - Parameters:
@@ -97,8 +94,8 @@ public struct FramePhone: Phone {
     /// for a quiet screen only when that frame counts as a change: on a still screen the bound would only make it
     /// longer, and a change that came and went during the pause does not make it longer either.
     ///
-    /// While the launcher says that the agent's own app is in front, only `home`, `open_app` and `wait` are sent;
-    /// every other action fails with `ownAppInFront`. Every `home` runs with the check of `home()`. A task cancelled
+    /// While `ownAppInFront` says yes, only `home`, `open_app` and `wait` are sent; every other action fails with
+    /// `refusedInOwnApp`. Every `home` runs with the check of `home()`. A task cancelled
     /// during an action sends no further step and throws `CancellationError` (AGENTS.md rule 18).
     public func perform(_ action: AgentAction) async throws -> ActionResult {
         switch action {
@@ -112,7 +109,7 @@ public struct FramePhone: Phone {
         case .wait:
             break
         default:
-            if let launcher, await launcher.ownAppInFront() { return Self.ownAppInFront }
+            if let ownAppInFront, await ownAppInFront() { return Self.refusedInOwnApp }
         }
         let before = try await latestFrame()
         let pointerBefore = pointer.withLock { $0 }
@@ -146,11 +143,9 @@ public struct FramePhone: Phone {
         }
     }
 
-    /// `open_app`. The launcher is asked first:
-    /// - `.opened`: the app is recorded as found, and the wait for the quiet screen follows.
-    /// - `.unresolved`: `launchUnresolved`, and nothing more is sent: a search could type into the app that opens.
-    /// - `.refused`, or no launcher: Spotlight. The search half of `open_app` runs, then `results(of:watch:)` reads
-    ///   what Spotlight shows.
+    /// `open_app`, always through Spotlight: an app that opens another app by its URL makes iOS ask the user
+    /// "HIDPhone wants to open ...", which is no step of an agent (docs/spikes.md). The search half of `open_app`
+    /// runs, then `results(of:watch:)` reads what Spotlight shows.
     ///
     /// What follows the read:
     /// - `.present`: the app is recorded as found, Return opens it.
@@ -161,23 +156,6 @@ public struct FramePhone: Phone {
     /// The wait after Return counts the changes since the frame before Return, so a Return that opened nothing is
     /// `.unchanged`.
     private func openApp(_ name: String) async throws -> ActionResult {
-        if let launcher {
-            let before = try await latestFrame()
-            let start = ContinuousClock.now
-            let launch = await launcher.launch(name)
-            trace?.add("launch", since: start, labels: ["end": launch.rawValue])
-            switch launch {
-            case .opened:
-                await apps?.found(name)
-                return try await settle(
-                    after: before?.seq ?? 0, watch: ScreenWatch(reference: before), quiet: waits.launchQuiet)
-            case .unresolved:
-                return Self.launchUnresolved
-            case .refused:
-                // Stop can arrive while the launcher waits for iOS.
-                try Task.checkCancellation()
-            }
-        }
         if let stop = try await run(ActionPlanner.openAppSearch(for: name)) { return stop }
         guard let first = try await latestFrame() else { throw PhoneError(noFrames) }
         var watch = ScreenWatch(reference: first)

@@ -371,60 +371,15 @@ import Testing
         #expect(try await phone.perform(.openApp(name: "Notes")) == .unchanged)
     }
 
-    @Test func anAppThatTheLauncherOpensNeedsNoBoardCommand() async throws {
-        let frames = try await start()
-        defer { server.stop() }
-        let ran = Steps(), apps = KnownApps()
-        var phone = openAppPhone(frames, check: ScriptedAppCheck(.absent), apps: apps, ran: ran)
-        phone.launcher = ScriptedLauncher(.opened) { publish(Data("the app".utf8)) }
-        #expect(try await phone.perform(.openApp(name: "Notes")) == .ok)
-        #expect(await ran.steps == [])
-        #expect(await apps.list == AppList(installed: ["Notes"]))
-    }
-
-    @Test func anAppThatTheLauncherRefusesIsOpenedThroughSpotlight() async throws {
-        let frames = try await start()
-        defer { server.stop() }
-        let ran = Steps()
-        var phone = openAppPhone(frames, check: ScriptedAppCheck(.present), apps: KnownApps(), ran: ran)
-        phone.launcher = ScriptedLauncher(.refused)
-        #expect(try await phone.perform(.openApp(name: "Notes")) == .ok)
-        #expect(await ran.steps == ActionPlanner.openAppSearch(for: "Notes") + [ActionPlanner.openTopHit])
-    }
-
-    /// The app can still open, so a search now could type into it.
-    @Test func aLaunchWithoutAnAnswerSendsNothingAndIsUnknown() async throws {
-        let frames = try await start()
-        defer { server.stop() }
-        let ran = Steps(), apps = KnownApps()
-        var phone = openAppPhone(frames, check: ScriptedAppCheck(.present), apps: apps, ran: ran)
-        phone.launcher = ScriptedLauncher(.unresolved)
-        #expect(try await phone.perform(.openApp(name: "Notes")) == FramePhone.launchUnresolved)
-        #expect(await ran.steps == [])
-        #expect(await apps.list == AppList())
-    }
-
-    /// Stop during the launcher's wait: Spotlight must not follow (AGENTS.md rule 18).
-    @Test func aStopDuringTheLaunchSendsNoSearch() async throws {
-        let frames = try await start()
-        defer { server.stop() }
-        let ran = Steps()
-        var phone = openAppPhone(frames, check: ScriptedAppCheck(.present), apps: KnownApps(), ran: ran)
-        phone.launcher = ScriptedLauncher(.refused) { cancelCurrentTask() }
-        let task = Task { [phone] in try await phone.perform(.openApp(name: "Notes")) }
-        await #expect(throws: CancellationError.self) { try await task.value }
-        #expect(await ran.steps == [])
-    }
-
     /// A tap would land on the agent's own screen. `home` and `open_app` are the ways out.
     @Test func withTheAgentsAppInFrontOnlyTheWaysOutAreSent() async throws {
         let frames = try await start()
         defer { server.stop() }
         let ran = Steps()
         var phone = openAppPhone(frames, check: ScriptedAppCheck(.present), apps: KnownApps(), ran: ran)
-        phone.launcher = ScriptedLauncher(.refused, ownAppInFront: true)
+        phone.ownAppInFront = { true }
         for action in [AgentAction.tap(x: 500, y: 500), .type(text: "a"), .key(combo: "return"), .swipe(.up)] {
-            #expect(try await phone.perform(action) == FramePhone.ownAppInFront)
+            #expect(try await phone.perform(action) == FramePhone.refusedInOwnApp)
         }
         #expect(await ran.steps == [])
         #expect(try await phone.perform(.home) == .ok)
@@ -480,25 +435,5 @@ private actor ScriptedAppCheck: AppCheck {
     func presence(of name: String, in screen: Screenshot) throws -> AppPresence {
         screens.append(screen)
         return try (answers.count > 1 ? answers.removeFirst() : answers[0]).get()
-    }
-}
-
-/// A launcher with one fixed answer, which runs `onLaunch` before it gives it.
-private struct ScriptedLauncher: AppLauncher {
-    let answer: AppLaunch
-    let inFront: Bool
-    let onLaunch: @Sendable () -> Void
-
-    init(_ answer: AppLaunch, ownAppInFront: Bool = false, onLaunch: @escaping @Sendable () -> Void = {}) {
-        self.answer = answer
-        self.inFront = ownAppInFront
-        self.onLaunch = onLaunch
-    }
-
-    func ownAppInFront() -> Bool { inFront }
-
-    func launch(_ name: String) -> AppLaunch {
-        onLaunch()
-        return answer
     }
 }

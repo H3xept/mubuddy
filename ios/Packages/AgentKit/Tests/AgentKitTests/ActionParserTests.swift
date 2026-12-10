@@ -47,6 +47,15 @@ struct ActionParserTests {
             == AgentDecision(action: .home))
     }
 
+    /// Two models wrote the plan of their first step as a list, and the step was lost to a parse error.
+    @Test func aPlanWrittenAsAListBecomesOneLineEach() throws {
+        #expect(try ActionParser.parse(#"{"action": "home", "plan": ["Open Amazon", "Search"]}"#)
+            == AgentDecision(action: .home, plan: "Open Amazon\nSearch"))
+        #expect(throws: ActionParseError.wrongType(
+            field: "plan", expected: "a string or a list of strings", got: "a list that holds an integer")
+        ) { try ActionParser.parse(#"{"action": "home", "plan": ["Open Amazon", 2]}"#) }
+    }
+
     /// The prompt shows the plan and the notes on their own, so a history line would only repeat them.
     @Test func planAndNoteStayOutOfTheHistoryLine() {
         let decision = AgentDecision(action: .tap(x: 1, y: 2), plan: "1. Tap", note: "Total 12 €")

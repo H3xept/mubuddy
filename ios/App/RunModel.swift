@@ -91,8 +91,8 @@ final class RunModel {
         phone.trace = trace
         phone.appCheck = SpotlightAppCheck(trace: trace)
         #if !targetEnvironment(simulator)
-        // On the simulator rig the app and the driven phone are two devices: this app cannot open an app there.
-        phone.launcher = SchemeLauncher()
+        // On the simulator rig the app and the driven phone are two devices: HIDPhone is never in front there.
+        phone.ownAppInFront = { @MainActor in UIApplication.shared.applicationState == .active }
         #endif
         phone.apps = apps
         let loop = AgentLoop(phone: phone, decider: method.makeDecider(models, trace: trace), apps: apps, trace: trace)

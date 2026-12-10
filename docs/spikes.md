@@ -466,3 +466,34 @@ the new values.
 - `z-ai/glm-5.4` answered with prose in place of the JSON object once or twice per run. The run from 11:17:45 ended as
   `stuck` after three steps in a row with no action: two taps whose target Jev did not find, and one prose answer.
 - One `make ios-install` stayed in its CodeSign step for 400 s.
+
+## The faster loop on the phone (10 December 2026)
+
+One run on the iPhone 16, method "Model + Jev", chat model `deepseek/deepseek-v4.1-flash-1017`, goal "buy a
+Raspberry Pi Zero W on Amazon, add it to my cart". The run ended with the item in the basket after 12 steps: 28.7 s
+of model time and 22.6 s of action time.
+
+### iOS asks before HIDPhone opens another app by its URL
+
+`open_app` first asked iOS to open `com.amazon.mobile.shopping://`. iOS showed an alert, `"HIDPhone" wants to open
+"Amazon"`, with Cancel and Open, and gave no answer within 2 s. The step ended as `unknown: iOS did not say whether
+the app opened`. At the next step the model tapped Open, and Amazon opened. The owner had not agreed to that.
+
+iOS asks this question the first time one app opens another by a URL scheme, and the app that asks cannot turn it
+off. The iPhone 17e simulator asked nothing in 70 calls, so the simulator did not show it. A question that the user
+did not expect, and that the agent answers itself, is no step of an agent. So the URL launcher is gone
+(`AppLauncher`, `SchemeLauncher`, `AppSchemes`), and `open_app` always goes through Spotlight.
+
+### The model wrote `plan` as a list
+
+The first reply held `"plan": ["Open the Amazon app", ...]`. The parser took a string only, so the step ended as
+`parse error: Field "plan" must be a string, got an array`, and the Agent tab showed that text. `z-ai/glm-5.4` did
+the same on the simulator. The step cost 4.9 s. The parser now takes a list of strings as one line each.
+
+### Times of the new wait
+
+- A tap that changed the screen took 1.7 to 2.0 s. Two taps took 3.2 s, because the screen was still changing at
+  the bound of 3 s.
+- A swipe took 1.2 and 1.4 s. On 9 December a swipe took 2.9 to 3.0 s.
+- The first counted frame changed only at the pointer in 2 of 8 waits, and 10 later frames were left out because
+  they changed only there. So the pointer does redraw on the phone after an action, as the two pointer rules assume.

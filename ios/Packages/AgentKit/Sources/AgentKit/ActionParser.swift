@@ -309,11 +309,11 @@ public enum ActionParser {
         case .giveUp:
             // `reason` is the action's own field here, not the optional one.
             return AgentDecision(
-                action: .giveUp(reason: try f.nonEmpty("reason")), plan: try f.optionalString("plan"),
+                action: .giveUp(reason: try f.nonEmpty("reason")), plan: try f.optionalLines("plan"),
                 note: try f.optionalString("note"))
         }
         return AgentDecision(
-            action: action, reason: try f.optionalString("reason"), plan: try f.optionalString("plan"),
+            action: action, reason: try f.optionalString("reason"), plan: try f.optionalLines("plan"),
             note: try f.optionalString("note"))
     }
 
@@ -448,6 +448,22 @@ public enum ActionParser {
         func optionalString(_ field: String) throws(ActionParseError) -> String? {
             guard let v = object[field], v != .null else { return nil }
             return try string(field)
+        }
+
+        /// A string, or a list of strings as one line each. Models write a numbered list as a JSON list, however
+        /// the prompt asks: two of them answered the first step of a run so, and the step was lost.
+        func optionalLines(_ field: String) throws(ActionParseError) -> String? {
+            guard case let .array(items)? = object[field] else { return try optionalString(field) }
+            var lines: [String] = []
+            for item in items {
+                guard case let .string(line) = item else {
+                    throw .wrongType(
+                        field: field, expected: "a string or a list of strings",
+                        got: "a list that holds \(item.kind)")
+                }
+                lines.append(line)
+            }
+            return lines.joined(separator: "\n")
         }
     }
 }
