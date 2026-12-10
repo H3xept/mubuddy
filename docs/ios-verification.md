@@ -1,7 +1,9 @@
 # iOS verification — 10 December 2026
 
-The implementation and release commands are prepared. Native iOS build, installation, microphone/background
-recording, and TestFlight distribution have **not** been verified.
+The app builds for the iOS simulator and for a device without signing. All 432 Swift package tests pass on a
+GitHub-hosted Mac. An iPhone 17 Pro simulator launches and reopens the app with its synthetic local note and
+original audio intact; both Notes-library screenshots have been visually inspected. Physical-device installation,
+microphone/background recording, native playback, and TestFlight distribution remain unverified.
 
 ## Current Apple blockers
 
@@ -10,8 +12,8 @@ recording, and TestFlight distribution have **not** been verified.
 - Xcode's tools return exit 69: “You have not agreed to the Xcode license agreements.” The owner must finish Xcode's
   first launch, including the license and initial platform components. `make ios-test`, `make ios-sim-build`,
   `make ios-build`, and `make ios-compile` were each attempted after installation and all stopped at this gate.
-- Simulator runtime and connected-device availability cannot yet be established through Apple's tools because of
-  that gate. No simulator or phone app launch, recording, playback, or app relaunch has been claimed as verified.
+- Local simulator and connected-device availability cannot be established through Apple's tools because of that
+  gate. Hosted simulator launch/relaunch is verified separately; phone installation and capture are not.
 - The intended paid Apple Developer team is not yet identified. The source default `A25CNQ56VR` is documented as a
   Personal Team. `security find-identity -v -p codesigning` reports zero identities visible to this session, and no
   provisioning profiles are visible in the standard user folders. This does not establish whether an Apple Account
@@ -22,8 +24,8 @@ recording, and TestFlight distribution have **not** been verified.
   installation was completed through local UI.
 
 To continue without local desktop access, draft PR https://github.com/H3xept/hiv_bot/pull/20 adds a GitHub-hosted
-macOS validation workflow. It collects native build logs and simulator launch/relaunch screenshots. The first
-workflow is https://github.com/H3xept/hiv_bot/actions/workflows/ios.yml; its results still need inspection. No Apple release
+macOS validation workflow. It collects native build logs and simulator launch/relaunch screenshots. The
+workflow is https://github.com/H3xept/hiv_bot/actions/workflows/ios.yml; use its latest run for aggregate status. No Apple release
 credentials were present in repository or environment secrets, so signing and TestFlight remain separate blockers.
 
 ## Checks completed
@@ -37,8 +39,8 @@ explicitly. They supplement the repository's required full-Xcode checks; they do
 | NotesKit | 16 tests pass, including 8 new archive/restore/deletion tests. Latest log: `build/setup/notes-portability-tests.log`. |
 | BoardKit | 53 tests pass. |
 | Simulator rig | 19 tests pass. |
-| FrameKit | 96 tests run; `anObserverHearsAPostedSignal` fails. Darwin notification registration in this session returns status 8. |
-| AgentKit | 248 tests run, with four issues: one run-archive/file-coordination error (`NSOSStatus -10813`), one Vision warm-up failure, and two real-frame Vision cases. |
+| FrameKit | 96 tests pass on the hosted Mac. The earlier local Darwin-notification failure does not recur there. |
+| AgentKit | 248 tests pass on the hosted Mac. The earlier local file-coordination and Vision failures do not recur there. |
 | `tools/verify_notes_audio.py` | Pass: Python's ZIP reader validates a production backup; independent writer/reader processes export and restore it with audio, transcript, markers, and clip metadata intact. Original AAC bytes are unchanged; restored original and 0.75-second clip decode to non-silent PCM. Log: `build/setup/notes-portability-probe.log`. |
 | New Notes screens, including Your data | Type-check with warnings treated as errors against the installed iOS 18 Mac Catalyst compatibility SDK. This is not a native iOS build or a visual check. Log: `build/setup/notes-data-ui-catalyst.log`. |
 | Webhook smoke check | Success response works; a 307 redirect does not receive a second request or forward the selected note. |
@@ -48,8 +50,24 @@ explicitly. They supplement the repository's required full-Xcode checks; they do
 | `git diff --check` | Pass. |
 
 The required full-Xcode `make ios-test`, `make ios-sim-build`, `make ios-build`, and unsigned `make ios-compile`
-were retried after the portability work. All four still fail at Apple's license gate, before compiling iOS code.
-Logs are `build/setup/current-ios-*.log`. No full-suite pass, signed build, installation, or TestFlight upload is claimed.
+were retried locally after the portability work. All four still fail at Apple's local license gate, before compiling
+iOS code. Logs are `build/setup/current-ios-*.log`. Hosted `make ios-test`, `make ios-sim-build`, and `make ios-compile`
+pass separately. No signed build, physical-device installation, or TestFlight upload is claimed.
+
+## Hosted native evidence
+
+The artifact from https://github.com/H3xept/hiv_bot/actions/runs/48583461403 is materialized under
+`build/setup/cloud-artifact-intel/`. Its logs independently confirm 16 NotesKit, 96 FrameKit, 248 AgentKit, 53 BoardKit,
+and 19 simulator-rig tests pass. Both build logs contain `BUILD SUCCEEDED`; their only warning is the documented
+App Intents metadata-processor notice, with no compiler warnings. The smoke-check JSON records two distinct app
+process launches, a preserved audio hash, and the synthetic note ID. Both screenshots show the saved note in the
+Notes library without an account, model configuration, or Bluetooth prompt.
+
+That run was cancelled near completion after its artifacts were collected, so its aggregate status is not a CI pass.
+Its standalone audio-verifier log exposed a compiler SDK-selection failure, masked by the original log-capture
+pipeline. The follow-up explicitly selects the host macOS SDK and macOS 15 deployment target, uses Bash with
+`pipefail`, logs each simulator command, and bounds the simulator check. Read the latest run before asserting that
+the complete workflow passes. The independent audio/ZIP probe passes locally with this compiler fix.
 
 ## Data access implementation
 
@@ -73,12 +91,13 @@ actual bitstream. No test is skipped. This proves valid, non-silent saved/export
 
 ## Remaining native verification
 
-After first launch is complete, rerun the required `make ios-test`, simulator build, signed device build, and phone
-check from AGENTS.md. Verify the visible recording state/waveform/timer, pause/resume/stop, minimizing and reopening
+After local first launch is complete, finish the signed device build and phone check from AGENTS.md. Verify the
+visible recording state/waveform/timer, pause/resume/stop, minimizing and reopening
 the recorder, locked/background capture, an interruption, marked moments and written-note checkpoints, on-device
 transcription, actual app termination/relaunch, playable/exportable clips, and manual outbound connections.
 Verify Files backup/restore, populated-library conflicts, structured sharing, Recently Deleted, and permanent-delete
-confirmation too. The new screens have no simulator/device visual or interaction evidence yet.
+confirmation too. Simulator visual evidence currently covers the Notes library; the recorder, Your data, Files,
+and connection interactions still require native UI checks.
 
 Use `docs/ios-release.md` for explicit team selection, provisioning, archive/export/upload, and App Store Connect
 processing. The owner must identify a paid team with access to all three existing IDs before distribution proceeds.
