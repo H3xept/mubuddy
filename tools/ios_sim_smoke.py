@@ -14,9 +14,10 @@ ROOT = Path(__file__).resolve().parents[1]
 BUNDLE = "com.leonardocascianelli.hidphone"
 
 
-def simctl(*arguments, capture=False):
+def simctl(*arguments, capture=False, timeout=180):
+    print("simctl " + " ".join(map(str, arguments)), flush=True)
     return subprocess.run(["xcrun", "simctl", *map(str, arguments)], check=True,
-                          text=True, stdout=subprocess.PIPE if capture else None).stdout
+                          text=True, stdout=subprocess.PIPE if capture else None, timeout=timeout).stdout
 
 
 def main():
@@ -26,7 +27,13 @@ def main():
     evidence = ROOT / "build/setup"
     evidence.mkdir(parents=True, exist_ok=True)
     inventory = json.loads(simctl("list", "devices", "available", "--json", capture=True))
-    candidates = [device for runtime, devices in inventory["devices"].items()
+    def runtime_version(item):
+        runtime = item[0]
+        if ".iOS-" not in runtime:
+            return ()
+        return tuple(int(part) for part in runtime.rsplit(".iOS-", 1)[1].split("-") if part.isdigit())
+
+    candidates = [device for runtime, devices in sorted(inventory["devices"].items(), key=runtime_version, reverse=True)
                   if ".iOS-" in runtime for device in devices
                   if device.get("isAvailable") and device["name"].startswith("iPhone")]
     if not candidates:
@@ -35,7 +42,7 @@ def main():
     udid = device["udid"]
     if device["state"] != "Booted":
         simctl("boot", udid)
-    simctl("bootstatus", udid, "-b")
+    simctl("bootstatus", udid, "-b", timeout=300)
     simctl("install", udid, app)
     container = Path(simctl("get_app_container", udid, BUNDLE, "data", capture=True).strip())
     notes = container / "Library/Application Support/Notes"

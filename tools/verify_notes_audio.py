@@ -3,6 +3,7 @@
 
 import json
 import os
+import platform
 from pathlib import Path
 import shutil
 import struct
@@ -30,9 +31,10 @@ def main():
         objects = sorted((build / "NotesKit.build").glob("*.swift.o")) + sorted((build / "ZIPFoundation.build").glob("*.swift.o"))
         if not objects:
             raise SystemExit("SwiftPM did not produce the NotesKit and ZIPFoundation object files.")
-        command = [compiler, "-parse-as-library", "-swift-version", "6"]
-        if os.environ.get("SDKROOT"):
-            command += ["-sdk", os.environ["SDKROOT"]]
+        sdk = os.environ.get("SDKROOT") or subprocess.check_output(
+            ["xcrun", "--sdk", "macosx", "--show-sdk-path"], text=True).strip()
+        command = [compiler, "-parse-as-library", "-swift-version", "6", "-sdk", sdk,
+                   "-target", f"{platform.machine()}-apple-macosx15.0"]
         subprocess.run(command + ["-I", str(build / "Modules"), str(ROOT / "tools/notes_storage_probe.swift")]
                        + [str(x) for x in objects] + ["-o", str(binary)], check=True)
         fixture = ROOT / "ios/Packages/NotesKit/Tests/NotesKitTests/Fixtures/recording.m4a"
