@@ -47,6 +47,7 @@ class P:
     floor_lo: float = 1.5       # floor top under the module and the switch
     floor_hi: float = 2.3       # floor top over the ring groove
     step_x: float = 24.0        # floor step between the two
+    step_groove: float = 1.0    # the low floor also ends this far before the ring groove
     # ---- magnet ring (MagSafe accessory side, OD 54 / ID 46) -------------------------
     ring_od: float = 54.1
     ring_id: float = 46.0
@@ -62,21 +63,29 @@ class P:
     mod_w: float = 17.78
     mod_l: float = 33.0
     mod_t: float = 1.6
-    mod_x0: float = 5.4
+    mod_x0: float = 5.6
     mod_y0: float = 1.2         # board edge of the USB end: it lies against the front face of the wall slot
-    mod_fit_w: float = 0.1      # module to its guide posts, per side
+    mod_fit_w: float = 0.3      # module to its guide posts and to the sides of the wall slot, per side
+    mod_l_plus: float = 0.4     # the longest board the pocket takes, over mod_l: two stops stand 0.1 behind it
     mod_stand: float = 0.8      # module underside above floor_lo
     mod_part_h: float = 1.5     # tallest part above the module top
     usb_w: float = 8.94
     usb_h: float = 3.16
     usb_len: float = 7.35
     usb_overhang: float = 1.0   # shell front past the module edge: 0.7 to 1.05 on drawings and photos
-    usb_below: float = 1.6      # shell underside below the module top
-    usb_gap: float = 0.25
-    latch_t: float = 1.0
+    usb_below: float = 1.2      # shell underside below the module top. Not measured: the first print showed
+    #                             the shell above the 1.6 of a connector that is flush with the board underside
+    usb_gap: float = 0.25       # window beside the shell
+    usb_gap_bot: float = 0.65   # window sill under the shell: it also takes a shell that is flush with the board underside
+    usb_gap_top: float = 0.6    # window ceiling above the shell: a bridge that sags, and usb_below is an estimate
+    latch_t: float = 0.8
     latch_len: float = 12.0
-    latch_nub: float = 0.6      # the hook's reach over the far edge of the module
-    latch_w: float = 2.0        # width of the hook, at the free end of the arm
+    latch_pre: float = 0.2      # the pad at the free end of the arm stands this far in front of the far edge of a
+    #                             board of mod_l: the bent arm presses the board against the wall slot
+    latch_nub: float = 0.6      # the hook's reach over a board that lies on the pad
+    latch_over: float = 0.3     # hook underside above a board of mod_t. The face is flat: a sloped one would
+    #                             let a shock on the board push the arm back
+    latch_w: float = 2.0        # width of the hook and the pad, at the free end of the arm
     wire_d: float = 1.3         # thickest wire over its insulation (26 AWG)
     # ---- cell 303450 ----------------------------------------------------------------
     cell_l: float = 52.5
@@ -87,6 +96,7 @@ class P:
     cell_bay_w: float = 34.8
     rib_t: float = 0.9
     rib_top: float = 4.9
+    rib_notch_y0: float = 47.0  # the wires leave the cell bay through a notch of the rib, from here to y = 53
     # ---- switch SS12F15G5 (Hanxia drawing HX SS12F15G5), on its side at the edge y = Y ---
     sw_name: str = "SS12F15G5"
     sw_xc: float = 30.0         # centre of the slide travel
@@ -136,6 +146,11 @@ class P:
     strain_limit: float = 0.025
     led_d: float = 3.0
     led_skin: float = 0.4
+    tab_lo_x1: float = 27.5     # snap tab centres on the wall y = 0
+    tab_lo_x2: float = 39.0
+    tab_hi_x1: float = 10.0     # and on the wall y = Y
+    tab_hi_x2: float = 45.4
+    tab_hi_w2: float = 4.4      # width of that tab; the other three are 6.0 wide
 
     # ---- derived ----------------------------------------------------------------------
     @property
@@ -150,6 +165,11 @@ class P:
     @property
     def sw_zc(self):
         return self.sw_floor + self.fit + self.sw_body_w / 2
+
+    @property
+    def sw_lid_z(self):
+        """Underside of the lid over the switch body: a pocket in the lid where the body reaches above lid_z0."""
+        return max(self.lid_z0, self.sw_floor + 2 * self.fit + self.sw_body_w)
 
     @property
     def sw_slot(self):
@@ -208,6 +228,21 @@ class P:
         return self.mod_zb + self.mod_t
 
     @property
+    def latch_y0(self):
+        """Front face of the latch arm: 0.1 behind the far edge of the longest board."""
+        return self.mod_y1 + self.mod_l_plus + 0.1
+
+    @property
+    def latch_pad_y(self):
+        """Face of the pad at the free end of the latch arm, at rest."""
+        return self.mod_y1 - self.latch_pre
+
+    @property
+    def latch_room(self):
+        """Slit behind the latch arm: the arm bends this far when the longest board passes the hook."""
+        return self.latch_pre + self.mod_l_plus + self.latch_nub
+
+    @property
     def usb_x(self):
         return self.mod_x0 + self.mod_w / 2
 
@@ -231,12 +266,23 @@ class P:
     def tabs(self):
         """(x centre, wall y, +1 when the cavity is on the +y side of that wall, width)."""
         w, Y = self.wall, self.Y
-        return [(27.5, w, 1, 6.0), (39.0, w, 1, 6.0), (10.0, Y - w, -1, 6.0), (45.4, Y - w, -1, 4.4)]
+        return [(self.tab_lo_x1, w, 1, 6.0), (self.tab_lo_x2, w, 1, 6.0), (self.tab_hi_x1, Y - w, -1, 6.0),
+                (self.tab_hi_x2, Y - w, -1, self.tab_hi_w2)]
 
     def pad(self, row, i):
         """Centre of module pad L1..L13 / R1..R13 in the card frame."""
         xm = 1.27 if row == "L" else 16.51
         return (self.mod_x0 + self.mod_w - xm, self.mod_y0 + 1.27 + 2.54 * (i - 1))
+
+
+# Other versions of the card: `--variant NAME` sets these fields before `--set` applies.
+VARIANTS = {
+    # 7.4 mm shorter. The cell bay moves up to the switch block. The ring stays 28.3 from the camera end,
+    # so it moves with the bay and passes under the switch and its thumb bay: their floor rises to 0.6 over
+    # the groove, and the switch body reaches 0.5 into a pocket of the lid. The tabs leave the cell bay.
+    "compact": dict(X=78.2, ring_cx=49.9, sw_floor=1.8, sw_shelf=1.8, rib_notch_y0=40.0,
+                    tab_lo_x2=36.0, tab_hi_x1=8.6, tab_hi_x2=15.8, tab_hi_w2=6.0),
+}
 
 
 # ------------------------------------------------------------------------------ primitives
@@ -307,12 +353,13 @@ def inner(p: P, z0, z1):
 # ------------------------------------------------------------------------------------ tray
 def build_tray(p: P):
     X, Y, Z, w = p.X, p.Y, p.Z, p.wall
-    lo, hi, f = p.floor_lo, p.floor_hi, p.fit
+    lo, hi = p.floor_lo, p.floor_hi
     t = rbox(0, X, 0, Y, 0, Z, p.corner_r)
     t = t.faces("<Z").chamfer(0.3).faces(">Z").chamfer(0.3)
     t = t.cut(rbox(p.lip, X - p.lip, p.lip, Y - p.lip, p.lid_z0, Z + 1, p.corner_r - p.lip))   # lid rebate
     t = t.cut(inner(p, hi, Z + 1))
-    t = t.cut(inner(p, lo, hi + 0.01).intersect(box(0, p.step_x, 0, Y, 0, Z)))
+    low = inner(p, lo, hi + 0.01).intersect(box(0, p.step_x, 0, Y, 0, Z))          # the low floor keeps away from the groove
+    t = t.cut(low.cut(cyl(p.ring_cx, p.ring_cy, p.groove_od / 2 + p.step_groove, 0, Z)))
 
     # module: pedestal between the pad rows, guide posts, latch anchor
     zt = p.mod_zt
@@ -323,7 +370,7 @@ def build_tray(p: P):
     for y0 in (8.5, 25.0):                      # between the pads that take a wire
         t = t.union(box(p.mod_x0 - fw - 0.8, p.mod_x0 - fw, y0, y0 + 3.0, lo - 0.2, zt))
         t = t.union(box(p.mod_x1 + fw, p.mod_x1 + fw + 1.0, y0, y0 + 3.0, lo - 0.2, zt))
-    ay0 = p.mod_y1 + f                          # latch arm, front face
+    ay0 = p.latch_y0                            # latch arm, front face
     ax0 = p.mod_x0 + 0.3                        # the wires of the microphone pass between the anchor and the wall
     ax1 = ax0 + 2.4 + p.latch_len               # free end of the arm
     t = t.union(box(ax0, ax0 + 2.4, ay0, p.mic_y0 - f3, lo - 0.2, zl))
@@ -333,7 +380,8 @@ def build_tray(p: P):
     t = t.union(box(w - 0.2, mx1 + f3, my0 - f3, my1 + f3, lo - 0.2, mb))
     for x0 in (5.0, 15.0):                                                           # fence on the side y1
         t = t.union(box(x0, x0 + 2.0, my1 + f3, my1 + f3 + 0.8, lo - 0.2, p.mic_zt - 0.2))
-    t = t.union(box(ax1 + 0.7, mx1 - 0.1, my0 - f3 - 0.7, my0 - f3, lo - 0.2, p.mic_zt - 0.2))   # and on the side y0, past the latch slit
+    # and on the side y0, past the latch slit: this one reaches forward to the latch's front face and stops the module there
+    t = t.union(box(ax1 + 0.7, mx1 - 0.1, ay0, my0 - f3, lo - 0.2, p.mic_zt - 0.2))
 
     # switch: a block between the flange and the edge, cheeks beside the body, stops behind it
     sx, yf, sz = p.sw_xc, p.sw_yf, p.sw_zc
@@ -347,13 +395,17 @@ def build_tray(p: P):
 
     # cell bay rib with the wire notch at the tab end
     rib = box(p.cell_x0 - p.rib_t, p.cell_x0, w - 0.2, Y - w + 0.2, hi - 0.2, p.rib_top)
-    t = t.union(rib.cut(box(p.cell_x0 - p.rib_t - 1, p.cell_x0 + 1, 47.0, 53.0, hi, Z)))
+    t = t.union(rib.cut(box(p.cell_x0 - p.rib_t - 1, p.cell_x0 + 1, p.rib_notch_y0, 53.0, hi, Z)))
 
     # ---- cuts ------------------------------------------------------------------------
     t = t.cut(tube(p.ring_cx, p.ring_cy, p.groove_od / 2, p.groove_id / 2, -1, p.groove_depth))
-    g = p.usb_gap
-    t = t.cut(stadium_y(p.usb_x, (p.usb_z0 + p.usb_z1) / 2, p.usb_w + 2 * g, p.usb_h + 2 * g, -1, w + 0.2))
-    t = t.cut(box(p.mod_x0 - g, p.mod_x1 + g, p.mod_y0, w + 0.2, lo, zt + 0.9))     # module front edge in the wall: no play
+    g, gb, gt = p.usb_gap, p.usb_gap_bot, p.usb_gap_top
+    # USB window: the shell's section with usb_gap around it, swept from the lowest shell it takes to the highest
+    zs, ws, hs = (p.usb_z0 + p.usb_z1) / 2, p.usb_w + 2 * g, p.usb_h + 2 * g
+    for z in (zs - gb + g, zs + gt - g):
+        t = t.cut(stadium_y(p.usb_x, z, ws, hs, -1, w + 0.2))
+    t = t.cut(box(p.usb_x - ws / 2, p.usb_x + ws / 2, -1, w + 0.2, zs - gb + g, zs + gt - g))
+    t = t.cut(box(p.mod_x0 - fw, p.mod_x1 + fw, p.mod_y0, w + 0.2, lo, zt + 0.9))   # module front edge in the wall: no play in y
     x0, x1, y0, y1 = p.mic_pocket
     t = t.cut(box(x0, x1, y0, y1, p.mic_floor, mb + 0.01))                           # under the parts, a thin floor stays
     t = t.cut(box(mx0 + f3, x0 + 0.01, p.mic_cy - 4.5, p.mic_cy + 4.5, lo, mb + 0.01))   # under the header joints
@@ -370,13 +422,15 @@ def build_tray(p: P):
     t = t.cut(box(X - p.lip - 0.01, X - p.lip + 0.4, 12.0, Y - 12.0, p.lid_z0, p.lid_z0 + 0.45))   # toe groove
     t = t.cut(box(-1, p.lip + p.lid_gap, p.ring_cy - 4, p.ring_cy + 4, p.lid_z0 + 0.3, Z + 1))     # pry notch
 
-    # latch arm behind the module: prints from the bed, a slit through the floor frees it.
-    # At its free end a pad touches the far edge of the module and a hook lies over it.
-    t = t.cut(box(ax0 + 2.4, ax1 + 0.6, ay0 - 0.5, ay0 + p.latch_t + 0.7, -1, lo + 0.01))
+    # latch arm behind the module: prints from the bed, a slit through the floor frees it. At its free end a pad
+    # stands latch_pre in front of the far edge of a board of mod_l, so the arm presses every board against the
+    # wall slot, and a hook lies over that edge. The slit also cuts back the seat of the microphone board.
+    yp = p.latch_pad_y
+    t = t.cut(box(ax0 + 2.4, ax1 + 0.6, yp - 0.3, ay0 + p.latch_t + p.latch_room, -1, mb + 0.01))
     t = t.union(box(ax0 + 2.2, ax1, ay0, ay0 + p.latch_t, 0, zl))
-    n, hx = p.latch_nub, ax1 - p.latch_w
-    t = t.union(prism([(hx, ay0 + 0.01, 0), (hx, p.mod_y1, 0), (hx, p.mod_y1, zt + 0.1), (hx, p.mod_y1 - n, zt + 0.1),
-                       (hx, p.mod_y1 - n, zt + 0.3), (hx, ay0 + 0.01, zl)], (p.latch_w, 0, 0)))
+    n, hx, zu = p.latch_nub, ax1 - p.latch_w, zt + p.latch_over
+    t = t.union(prism([(hx, ay0 + 0.01, 0), (hx, yp, 0), (hx, yp, zu), (hx, yp - n, zu),
+                       (hx, yp - n, zu + 0.2), (hx, ay0 + 0.01, zl)], (p.latch_w, 0, 0)))
     return t.clean()
 
 
@@ -426,6 +480,9 @@ def build_lid(p: P):
     lid = lid.cut(bay(p, z0 - 1, Z + 1))
     lx, ly = led_xy(p)
     lid = lid.cut(cyl(lx, ly, p.led_d / 2, z0 - 1, Z - p.led_skin))
+    if p.sw_lid_z > z0:                         # pocket over a switch body that reaches above lid_z0
+        h = p.sw_body_l / 2 + 0.3
+        lid = lid.cut(box(p.sw_xc - h, p.sw_xc + h, p.sw_yf - p.sw_body_d - 0.3, p.sw_yf + 0.1, z0 - 1, p.sw_lid_z))
     return lid.clean()
 
 
@@ -457,8 +514,7 @@ def wire_paths(p: P):
         """Rise in the lane x from the level z, cross to the module, end on the pad."""
         return [(x, pad[1], z), (x, pad[1], zx), (pad[0], pad[1], zp)]
 
-    b_plus, b_minus = p.pad("R", 1), p.pad("L", 1)
-    gnd, vcc, ain = p.pad("R", 3), p.pad("R", 5), p.pad("R", 8)
+    b_plus, b_minus, gnd, vcc, ain = (p.pad(*k) for k in WIRED_PADS)
     xl, xm, _ = switch_pins(p)
     y_pin = p.sw_yf - p.sw_body_d - p.sw_pin_len
     cx0 = p.cell_x0
@@ -466,7 +522,7 @@ def wire_paths(p: P):
     yn = 51.8                                            # in the notch of the cell bay rib, one wire above the other
     zh = p.floor_hi + r + 0.05                           # lying on the high floor
     zh2 = zh + d + 0.05
-    ya = p.mod_y1 + p.fit + p.latch_t / 2 + 0.1          # over the latch arm
+    ya = p.latch_y0 + p.latch_t / 2 + 0.1                # over the latch arm
     gx = p.mod_x1 + p.mod_fit_w + 1.0 + 0.15 + r         # beside the guide posts of the side x1
     (_, y_out), (_, y_gnd), (_, y_vcc) = mic_pads(p)
     px = p.mic_x0 + 1.5
@@ -476,13 +532,23 @@ def wire_paths(p: P):
     # the wires take their lanes on the board, where they lie side by side or one above the other,
     # then go down into the channel: the two low ones together, the upper one after them
     y1, y2, y3 = p.mic_y0 - 0.2, p.mic_y0 - 1.2, p.mic_y0 - 3.8
+    # from the notch of the rib to the switch: past the block in front of the switch flange when there is
+    # room for a wire between that block and the rib, else down inside the notch first
+    blk = p.sw_xc + p.sw_flange_l / 2 + 0.7
+    if cx0 - 2.5 - r >= blk + 0.2:
+        red_mid = [(cx0 - 2.5, yn, zh2), (43.0, 47.5, zh2)]
+        black_mid = [(cx0 - 2.5, yn, zh), (45.2, 47.0, zh), (41.0, 42.0, zh)]
+    else:
+        xn = cx0 - 0.4
+        red_mid = [(xn, yn, zh2), (xn, y_pin + 3.1, zh2)]
+        black_mid = [(xn, yn, zh), (xn, p.rib_notch_y0 + 1.5, zh)]
     return {
-        "red_cell": [(tx, ty, 4.7), (cx0 + 0.3, yn, zh2), (cx0 - 2.5, yn, zh2), (43.0, 47.5, zh2), (36.5, y_pin - 0.5, 3.7),
+        "red_cell": [(tx, ty, 4.7), (cx0 + 0.3, yn, zh2), *red_mid, (36.5, y_pin - 0.5, 3.7),
                      (xm, y_pin - 1.0, sz), (xm, y_pin + 0.5, sz)],
         "red_switch": [(xl, y_pin + 0.5, sz), (xl, y_pin - 1.4, 4.7), (25.0, 38.0, 4.7), (22.5, ya + 0.6, 5.6), (21.0, ya, zr),
                        (xb + 1.5, ya, zr), (xb, ya - 1.5, zr), (xb, 4.5, zr), (xb + 0.5, 2.9, zr - 0.7),
                        (b_plus[0], b_plus[1], zp)],
-        "black_cell": [(tx + 3.0, ty - 1.4, 4.7), (cx0 + 9.0, yn, zh), (cx0 - 2.5, yn, zh), (45.2, 47.0, zh), (41.0, 42.0, zh),
+        "black_cell": [(tx + 3.0, ty - 1.4, 4.7), (cx0 + 9.0, yn, zh), *black_mid,
                        (33.0, 39.5, zh), (gx, 37.0, zh), (gx, 6.5, zh), (p.mod_x1 + 0.4, 4.2, zt + 0.7),
                        (b_minus[0], b_minus[1], zp)],
         "black_mic": [(px, y_gnd, zm - 0.2), (xg, y_gnd - 1.3, zm), (xg, y_vcc - 3.0, zm), (xb, y1, zm), (xb, y2, zm),
@@ -492,6 +558,9 @@ def wire_paths(p: P):
                   (xa, y3, zm2), (xa, y3 - 4.0, z2)] + to_pad(xa, ain, z2),
     }
 
+
+# Module pads that take a wire: B+, B-, GND, VCC, P0.02.
+WIRED_PADS = (("R", 1), ("L", 1), ("R", 3), ("R", 5), ("R", 8))
 
 # Bodies a wire passes without ending on them.
 WIRE_CLEAR = ("module_usb", "module_parts", "module_antenna", "mic_capsule", "switch_body", "switch_base", "switch_knob", "cell")
@@ -650,26 +719,45 @@ def run_checks(p: P, tray, lid, parts):
     add("Radial play of the ring in the groove", f"{(p.groove_od - p.ring_od) / 2:.2f} / {(p.ring_id - p.groove_id) / 2:.2f}",
         ">= 0.2", min(p.groove_od - p.ring_od, p.ring_id - p.groove_id) / 2 >= 0.2 - 1e-9)
     add("Floor left over the groove", f"{p.floor_hi - p.groove_depth:.2f}", ">= 0.6 (3 layers)", p.floor_hi - p.groove_depth >= 0.6 - 1e-9)
-    add("Groove clear of the low floor", f"{p.ring_cx - r - p.step_x:.2f}", ">= 1.0", p.ring_cx - r - p.step_x >= 1.0)
-    for name, rect in (("Switch floor recess", p.sw_recess), ("Microphone floor pocket", p.mic_pocket)):
-        add(f"{name} clear of the ring groove", f"{groove_gap(p, rect):.2f}", ">= 0.8", groove_gap(p, rect) >= 0.8)
+    clear = max(p.step_groove, p.ring_cx - r - p.step_x)
+    add("Low floor to the ring groove", f"{clear:.2f}", ">= 1.0", clear >= 1.0 - 1e-9)
+    g, over = groove_gap(p, p.sw_recess), p.sw_floor - p.groove_depth
+    add("Switch floor recess clear of the ring groove, or its floor over the groove", f"{g:.2f}" if g >= 0.8 else f"floor {over:.2f} over it",
+        ">= 0.8 / >= 0.6 (3 layers)", g >= 0.8 or over >= 0.6 - 1e-9)
+    g = groove_gap(p, p.mic_pocket)
+    add("Microphone floor pocket clear of the ring groove", f"{g:.2f}", ">= 0.8", g >= 0.8)
+    gd = p.groove_depth                         # every cut of the floor, measured on the tray solid
+    band = tube(p.ring_cx, p.ring_cy, p.groove_od / 2 + 0.8, p.groove_id / 2 - 0.8, gd, gd + 0.6)
+    miss = vol(band) - vol(band.intersect(tray))
+    add("Floor over the groove, 0.6 thick and 0.8 past each edge: volume missing", f"{miss:.3f} mm3", "0", miss < 0.01)
     add("Card end above the ring centre", f"{p.X - p.ring_cx:.2f}", f"< {p.camera_gap} (iPhone 16 Pro), 30.10 (iPhone 16)",
         p.X - p.ring_cx < p.camera_gap)
+    press = p.latch_w * p.latch_pre * p.mod_t   # at rest the latch pad stands inside a board of mod_l by this volume
     for name, env in envelopes(p, parts).items():
         vt, vl = vol(tray.intersect(env)), vol(lid.intersect(env))
-        add(f"{name}: volume shared with tray / lid", f"{vt:.3f} / {vl:.3f} mm3", "0", vt < 0.01 and vl < 0.01)
+        if name == "module":
+            add(f"module: volume shared with tray (the latch pad alone, which a board of {p.mod_l} bends back {p.latch_pre}) / lid",
+                f"{vt:.3f} / {vl:.3f} mm3", f"{press:.3f} / 0", abs(vt - press) < 0.01 and vl < 0.01)
+        else:
+            add(f"{name}: volume shared with tray / lid", f"{vt:.3f} / {vl:.3f} mm3", "0", vt < 0.01 and vl < 0.01)
     add("tray and lid share no volume", f"{vol(tray.intersect(lid)):.3f} mm3", "0", vol(tray.intersect(lid)) < 0.01)
     cell_top = p.floor_hi + p.cell_tape + p.cell_t + p.cell_swell
     add("Lid above the swollen cell", f"{p.lid_z0 - cell_top:.2f}", ">= 0.3", p.lid_z0 - cell_top >= 0.3)
     add("Cell bay play, length / width", f"{p.Y - 2 * p.wall - p.cell_l:.2f} / {p.cell_bay_w - p.cell_w:.2f}", ">= 0.5",
         min(p.Y - 2 * p.wall - p.cell_l, p.cell_bay_w - p.cell_w) >= 0.5)
+    lo_s, hi_s = p.usb_below + p.usb_gap_bot, p.usb_below - p.usb_gap_top
+    add("USB window: lowest / highest shell underside it takes, below the board top", f"{lo_s:.2f} / {hi_s:.2f}",
+        f">= {p.mod_t} (flush with the board underside) / <= 0.8", lo_s >= p.mod_t - 1e-9 and hi_s <= 0.8 + 1e-9)
     add("Lid above the USB shell", f"{p.lid_z0 - p.usb_z1:.2f}", ">= 0.5", p.lid_z0 - p.usb_z1 >= 0.5)
+    over = p.lid_z0 - p.usb_z1 - p.usb_gap_top
+    add("Wall over the USB window", f"{over:.2f}", ">= 0.6 (3 layers)", over >= 0.6 - 1e-9)
     add("Lid above the tallest module part", f"{p.lid_z0 - p.mod_zt - p.mod_part_h:.2f}", ">= 0.5", p.lid_z0 - p.mod_zt - p.mod_part_h >= 0.5)
     add("USB shell front behind the card edge", f"{p.mod_y0 - p.usb_overhang:.2f}", "0 .. 0.3", 0 <= p.mod_y0 - p.usb_overhang <= 0.3)
     tip = p.Y - p.sw_yf - p.sw_knob_len
     add("Switch knob tip inside the card edge", f"{tip:.2f}", "0 .. 1.0", -1e-9 <= tip <= 1.0)
-    below, above = p.sw_zc - p.sw_body_w / 2 - p.sw_floor, p.lid_z0 - p.sw_zc - p.sw_body_w / 2
+    below, above = p.sw_zc - p.sw_body_w / 2 - p.sw_floor, p.sw_lid_z - p.sw_zc - p.sw_body_w / 2
     add("Switch body to its floor / to the lid", f"{below:.2f} / {above:.2f}", ">= 0.1", min(below, above) >= 0.1 - 1e-9)
+    add("Lid over the switch body", f"{p.Z - p.sw_lid_z:.2f}", ">= 0.8 (4 layers)", p.Z - p.sw_lid_z >= 0.8 - 1e-9)
     add("Floor under the switch body", f"{p.sw_floor:.2f}", ">= 0.6 (3 layers)", p.sw_floor >= 0.6 - 1e-9)
     side = (p.sw_bay_w - p.sw_knob - p.sw_travel) / 2
     add("Thumb bay beside the knob's sweep, each side", f"{side:.2f}", ">= 4.0", side >= 4.0)
@@ -689,8 +777,8 @@ def run_checks(p: P, tray, lid, parts):
     e_tab = 1.5 * p.tab_root * p.tab_engage / L ** 2
     add("Snap tab strain (uniform beam, root thickness)", f"{100 * e_tab:.2f} %", f"<= {100 * p.strain_limit:.1f} %", e_tab <= p.strain_limit)
     Ll = p.latch_len - p.latch_w / 2
-    e_l = 1.5 * p.latch_t * p.latch_nub / Ll ** 2
-    add("Module latch strain", f"{100 * e_l:.2f} %", f"<= {100 * p.strain_limit:.1f} %", e_l <= p.strain_limit)
+    e_l = 1.5 * p.latch_t * p.latch_room / Ll ** 2
+    add("Module latch strain at full bend", f"{100 * e_l:.2f} %", f"<= {100 * p.strain_limit:.1f} %", e_l <= p.strain_limit)
 
     # the module in its pocket, measured on the tray solid from points inside the board
     shell = tray.val()
@@ -701,14 +789,26 @@ def run_checks(p: P, tray, lid, parts):
     zc = (p.mod_zb + p.mod_zt) / 2
     hook_x = p.mod_x0 + 0.3 + 2.4 + p.latch_len - p.latch_w / 2
     front = reach(p.mod_x0 + 2.0, p.mod_y0 + 0.5, zc) - 0.5
-    far = reach(hook_x, p.mod_y1 - 0.5, zc) - 0.5
-    add("Module end play: at the wall slot / at the latch", f"{front:.2f} / {far:.2f}", "0 .. 0.05 (the latch is the spring)",
-        -1e-6 <= front <= 0.05 and -1e-6 <= far <= 0.05)
+    pre = 0.6 - reach(hook_x, p.mod_y1 - 0.6, zc)
+    add("Module ends: play at the wall slot / latch pad in front of the far edge", f"{front:.2f} / {pre:.2f}", "0 .. 0.05 / 0.1 .. 0.3",
+        -1e-6 <= front <= 0.05 and 0.1 - 1e-6 <= pre <= 0.3 + 1e-6)
+    plus = p.mod_l_plus
+    stop_x = (hook_x + p.latch_w / 2 + 0.7 + p.mic_x1 - 0.1) / 2
+    stops = [reach(x, p.mod_y1 - 0.1, zc) - 0.1 for x in (p.mod_x0 + 1.5, stop_x)]
+    add("Stops behind the far edge, at the corner x0 / x1", f"{stops[0]:.2f} / {stops[1]:.2f}",
+        f"{plus:.1f} .. {plus + 0.2:.1f} (the longest board, {p.mod_l + plus:.1f})", all(plus - 1e-6 <= s <= plus + 0.2 + 1e-6 for s in stops))
+    room = 2 * reach(hook_x, p.latch_y0 + p.latch_t + p.latch_room / 2, p.floor_lo + 0.4)
+    add("Latch arm: room to bend back", f"{room:.2f}", f">= {p.latch_room:.2f} (pad, longest board and hook reach)", room >= p.latch_room - 1e-6)
+    mic_gap = p.mic_y0 - (p.latch_y0 + p.latch_t + p.latch_room)
+    add("Latch arm at full bend to the microphone board", f"{mic_gap:.2f}", ">= 0", mic_gap >= -1e-9)
     side = min(reach(p.mod_x0 + 0.5, 10.0, zc), reach(p.mod_x1 - 0.5, 10.0, zc)) - 0.5
-    add("Module to its guide posts, each side", f"{side:.2f}", "0.05 .. 0.15", 0.05 - 1e-6 <= side <= 0.15 + 1e-6)
-    over = reach(hook_x, p.mod_y1 - p.latch_nub / 2, p.mod_zt)
-    add("Latch hook: reach over the module / play above it", f"{p.latch_nub:.2f} / {over:.2f}", ">= 0.5 / 0.05 .. 0.2",
-        p.latch_nub >= 0.5 - 1e-9 and 0.05 - 1e-6 <= over <= 0.2 + 1e-6)
+    add("Module to its guide posts, each side", f"{side:.2f}", "0.25 .. 0.35", 0.25 - 1e-6 <= side <= 0.35 + 1e-6)
+    over = reach(hook_x, p.latch_pad_y - p.latch_nub / 2, p.mod_zt)
+    add(f"Latch hook: reach over a board on the pad / play above a board of {p.mod_t}", f"{p.latch_nub:.2f} / {over:.2f}", ">= 0.5 / 0.25 .. 0.35",
+        p.latch_nub >= 0.5 - 1e-9 and 0.25 - 1e-6 <= over <= 0.35 + 1e-6)
+    taken = sum(vol(tray.intersect(cyl(*p.pad(*k), 1.0, p.mod_zb - 0.7, p.mod_zb))) for k in WIRED_PADS)
+    add("Room for a solder joint under each of the five wired pads, 2.0 across and 0.7 deep: volume the tray takes",
+        f"{taken:.3f} mm3", "0", taken < 0.01)
 
     # the wires: every centre line keeps half a wire from each solid and a whole wire from each other line
     d = p.wire_d
@@ -753,17 +853,18 @@ def stl(wp, path):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--variant", choices=sorted(VARIANTS), help="another version of the card, written to out/<variant>")
     ap.add_argument("--set", action="append", default=[], metavar="NAME=VALUE", help="override a field of P")
-    ap.add_argument("--out", type=Path, default=HERE / "out")
+    ap.add_argument("--out", type=Path)
     a = ap.parse_args()
-    p = P()
+    p = P(**VARIANTS.get(a.variant, {}))
     kinds = {f.name: f.type for f in fields(P)}
     for kv in a.set:
         k, v = kv.split("=", 1)
         if k not in kinds:
             ap.error(f"unknown field {k}")
         setattr(p, k, v if kinds[k] == "str" else float(v))
-    out = a.out
+    out = a.out or HERE / "out" / (a.variant or "")
     (out / "render").mkdir(parents=True, exist_ok=True)
 
     tray, lid = build_tray(p), build_lid(p)
@@ -797,12 +898,13 @@ def main():
         "units": "mm", "frame": "card frame of cad/shell.py, assembled position",
         "card": [p.X, p.Y, p.Z], "ring_centre": [p.ring_cx, p.ring_cy], "switch": p.sw_name, "microphone": "GY-MAX4466", "bodies": bodies}, indent=1))
     (out / "params.json").write_text(json.dumps({
-        **asdict(p), "groove_depth": p.groove_depth, "sw_yf": p.sw_yf, "sw_zc": p.sw_zc, "mic_cx": p.mic_cx, "mic_cy": p.mic_cy,
+        "variant": a.variant, **asdict(p), "groove_depth": p.groove_depth, "sw_yf": p.sw_yf, "sw_zc": p.sw_zc, "mic_cx": p.mic_cx, "mic_cy": p.mic_cy,
         "mic_top": p.mic_top, "mic_pocket": p.mic_pocket, "grille": grille(p), "sw_recess": p.sw_recess}, indent=1))
 
     ok = all(r[3] for r in rows)
-    lines = ["# Shell checks", "", f"Written by `cad/shell.py`. Switch {p.sw_name}, microphone board GY-MAX4466. Card {p.X} x {p.Y} x {p.Z} mm.",
-             "Every value is a design value: no part has been printed or measured.", "",
+    name = f"TESSERA {a.variant}" if a.variant else "TESSERA"
+    lines = ["# Shell checks", "", f"Written by `cad/shell.py`. {name}: switch {p.sw_name}, microphone board GY-MAX4466. Card {p.X} x {p.Y} x {p.Z} mm.",
+             "Every value is a design value: no dimension has been measured on a real part.", "",
              "| Check | Value | Limit | Result |", "|---|---|---|---|"]
     lines += [f"| {n} | {v} | {lim} | {'pass' if k else '**FAIL**'} |" for n, v, lim, k in rows]
     lines += ["", f"{sum(r[3] for r in rows)} of {len(rows)} pass."]

@@ -1,11 +1,12 @@
 """Blender scene for the TESSERA card of the HIDPhone board.
 
-    /Applications/Blender.app/Contents/MacOS/Blender -b -P cad/render/scene.py -- [--final] [--marks] <shot> ...
+    /Applications/Blender.app/Contents/MacOS/Blender -b -P cad/render/scene.py -- [--final] [--marks] \
+        [--cad=DIR] [--out=DIR] <shot> ...
 
 Shots: SHOTCFG below. Every run builds the scene from `cad/out/render` (written by
-`cad/shell.py`), so no .blend file holds stale geometry. Images go to `cad/render/out`, each with
-a JSON file that says where the top centre of every body lands in the picture. `--marks` writes
-only the JSON files.
+`cad/shell.py`; `--cad=cad/out/compact/render` takes another version), so no .blend file holds stale
+geometry. Images go to `cad/render/out` or to `--out`, each with a JSON file that says where the top
+centre of every body lands in the picture. `--marks` writes only the JSON files.
 
 Scene unit = 1 cm (STL millimetres x 0.1). All product bodies are children of the empty
 "Card", whose local frame is the card frame of `cad/shell.py`.
@@ -25,8 +26,9 @@ QUALITY = "final" if "--final" in ARGS else "draft"
 SHOTS = [a for a in ARGS if not a.startswith("--")]
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 S = 0.1  # mm -> scene units (cm)
-CAD = os.path.join(ROOT, "cad/out/render")
-OUT = os.path.join(ROOT, "cad/render/out")
+OPTS = dict(a[2:].split("=", 1) for a in ARGS if a.startswith("--") and "=" in a)
+CAD = os.path.abspath(OPTS.get("cad", os.path.join(ROOT, "cad/out/render")))
+OUT = os.path.abspath(OPTS.get("out", os.path.join(ROOT, "cad/render/out")))
 os.makedirs(OUT, exist_ok=True)
 
 
@@ -284,7 +286,9 @@ def build(shot):
         fl.name = "Floor"
         fl.data.materials.append(m["floor_dark" if theme == "dark" else "floor_light"])
     if cfg.get("phone"):
-        phone(m, cfg["phone"])
+        # the card turns by 90 degrees about z: its ring centre sits on the phone's centre line
+        rx, ry = manifest["ring_centre"]
+        phone(m, ((Y / 2 - ry) * S, (rx - X / 2) * S))
     k = cfg.get("light", 0.3)
     if theme == "dark":
         area("Key", (-10, -14, 22), (0, 0, 0), (26, 14), 9000 * k, (1.0, 0.96, 0.9))
@@ -366,7 +370,7 @@ SHOTCFG = {
     "top": dict(rot=(0, 0, 0), hide=("lid",), theme="light", shell="bone", cam=(0, 0, 40),
                 target=(0, 0, 0), ortho=10.5, res=(2400, 1600)),
     # on the back of a phone: the card stands upright, the far end toward the cameras
-    "phone": dict(rot=(0, 0, 90), loc=(0, 0, 0.781 + 0.4), phone=(0.0, 1.45),
+    "phone": dict(rot=(0, 0, 90), loc=(0, 0, 0.781 + 0.4), phone=True,
                   cam=(-11, -19, 15), target=(0, 0.6, 0.6), lens=50, fstop=8, shell="clear", light=0.45),
 }
 
