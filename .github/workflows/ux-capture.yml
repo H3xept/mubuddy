@@ -1,0 +1,41 @@
+name: Native UX screenshots
+on:
+  push:
+    branches: [codex/ios-ux-capture]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+concurrency:
+  group: native-ux-capture
+  cancel-in-progress: true
+jobs:
+  screenshots:
+    runs-on: macos-26-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare capture-only checkout
+        timeout-minutes: 5
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+        run: |
+          if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
+          mkdir -p build/ux
+          python3 tools/prepare_ux_capture.py
+      - name: Build native simulator capture app
+        timeout-minutes: 15
+        run: make ios-sim-build 2>&1 | tee build/ux/native-build.log
+      - name: Capture every native screen
+        timeout-minutes: 20
+        run: python3 tools/capture_ux.py 2>&1 | tee build/ux/capture.log
+      - name: Retain screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-ux-screenshots
+          retention-days: 7
+          if-no-files-found: error
+          path: build/ux
