@@ -1,7 +1,7 @@
 # FDM slice checks
 
 Written by `cad/fdm_plate.py` from a slice of `print_plate.3mf` by the Bambu Studio command line: Bambu Lab P2S 0.4 nozzle, 0.20mm Standard @BBL P2S, Bambu PETG Basic @BBL P2S 0.4 nozzle.
-Supports: enable_support = 1, support_type = normal(manual), support_on_build_plate_only = 1, raft_first_layer_expansion = 0. Estimated print time: 40m 44s.
+Supports: enable_support = 1, support_type = normal(manual), support_on_build_plate_only = 1, raft_first_layer_expansion = 0. Estimated print time: 43m 49s.
 
 | Check | Value | Limit | Result |
 |---|---|---|---|

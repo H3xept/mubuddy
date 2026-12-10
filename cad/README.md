@@ -1,10 +1,10 @@
 # TESSERA: the printed card for the HIDPhone board
 
-TESSERA is a card of 85.6 × 56.6 × 9.0 mm that holds the board on the back of the iPhone with a magnet ring.
+TESSERA is a card of 85.6 × 56.6 × 11.8 mm that holds the board on the back of the iPhone with a magnet ring.
 It has two printed parts, a tray and a lid, and no circuit board of its own.
-Four bought parts sit in pockets of the tray: the Pro Micro nRF52840 module, a 303450 cell, an SS12F15G5 slide switch and a GY-MAX4466 microphone board.
+Four bought parts sit in pockets of the tray: the Pro Micro nRF52840 module, a 503040 cell, an SS12F15G5 slide switch and a GY-MAX4466 microphone board.
 
-**Status: one tray is printed, and the module did not fit it. The module pocket changed after that print, and the changed pocket is not printed. No dimension is measured on a real part.**
+**Status: one tray is printed, and the module did not fit it. The module pocket, the thickness of the card and the cell bay changed after that print, and none of the three is printed. One dimension is measured on a real part: the height of the microphone board with its capsule, 8.86 mm.**
 `out/checks.md` lists what the model proves; "Open points" below lists what it cannot prove.
 
 ## Map
@@ -52,29 +52,28 @@ uv run cad/shell.py --variant compact                 # writes cad/out/compact/
     --cad=cad/out/compact/render --out=/tmp/compact top open phone              # its images
 ```
 
-TESSERA compact is 78.2 × 56.6 × 9.0 mm. The cell bay moves 7.4 mm toward x = 0, up to the block in front of the switch flange.
-It keeps every bought part, every pocket of the module and the microphone board, and the 9.0 mm.
+TESSERA compact is 78.2 × 56.6 × 11.8 mm. The cell bay moves 7.4 mm toward x = 0, and 4.1 mm stay between its rib and the block in front of the switch flange.
+It keeps every bought part, every pocket of the module and the microphone board, and the 11.8 mm.
 
 The empty strip between the module and the cell cannot close completely.
 The ring centre must stay 28.3 mm from the camera end, so the ring moves with the cell.
 At 7.4 mm the ring groove passes under the switch, its thumb bay and the edge of the module. The changes:
 
 - The floor under the switch body and the floor of the thumb bay rise from 1.3 and 1.5 mm to 1.8 mm, which leaves 0.6 mm over the groove.
-- The switch body now reaches 0.5 mm above the lid's underside. A pocket in the lid takes it, and 1.0 mm of lid stays over it.
+- The pad under the lid that closes the switch pocket is 0.5 mm lower, because the switch body stands 0.5 mm higher.
 - The low floor stops 1.0 mm before the groove, so a crescent of the high floor lies under the edge of the module from y = 18.4 to its far end. Pads 8 to 13 of the row at that edge lie on the crescent with no room under them. Pads 1 to 7, which include `B-`, keep the 0.8 mm.
-- The two cell wires run down inside the notch of the cell bay rib, because the switch block leaves no room for them between the block and the rib.
 - No snap tab fits beside the cell bay on the wall y = 56.6, so both tabs on that wall move to x = 8.6 and 15.8, near the end x = 0.
   The cell end of that edge has only the toe and the rebate to hold it.
 
-Moving the cell farther needs a different part. The switch cannot move toward x = 0, because the microphone board touches its cheeks.
-The cell cannot pass under or over the switch. Without the switch, the microphone pocket and the latch slit would also meet the groove at about 9 to 11 mm.
+The cell does not set this length, the ring does: the ring moves with the card end.
+At about 9 to 11 mm the microphone pocket and the latch slit would also meet the groove. No shorter card is drawn.
 `out/compact/checks.md` proves the floor over the groove from the tray solid.
 
 ## The card frame
 
 Hold the card with the lid toward you. The lid face is the face away from the phone.
 x runs from 0 to 85.6 along the long side, y from 0 to 56.6, and the origin is the lower left corner.
-z = 0 is the phone face and z = 9 is the lid face.
+z = 0 is the phone face and z = 11.8 is the lid face.
 On the phone the card stands upright, and the edge x = 85.6 points to the cameras.
 
 ## Design
@@ -96,10 +95,11 @@ The clearance is 1.8 mm on the iPhone 16 and 0.2 mm on the 16 Pro.
 
 ### Thickness
 
-The microphone board sets the 9.0 mm. From the phone face to the lid face, at the capsule:
-0.6 mm floor, 0.2 mm air, 1.5 mm for the parts under the board, 1.6 mm board, 4.5 mm capsule, 0.2 mm air, 0.4 mm of lid with the sound holes.
-The switch lies on its side and fills the same 9.0 mm: 1.3 mm floor, 0.2 mm play, 5.8 mm body, 0.2 mm play, 1.5 mm lid.
-The cell needs 5.8 mm and has 1.7 mm of air over it.
+The microphone board sets the 11.8 mm. From the phone face to the lid face, at the capsule:
+0.6 mm floor, 0.2 mm air, 1.5 mm for the parts under the board, 8.86 mm board and capsule, 0.24 mm air, 0.4 mm of lid with the sound holes.
+The 8.86 mm are measured on the board in hand, which carries a capsule taller than the 4.5 mm of the published data.
+The switch lies on its side and is lower: 1.3 mm floor, 0.2 mm play, 5.8 mm body, 0.2 mm play. A pad of 2.8 mm under the lid fills the rest.
+The cell needs 7.9 mm and has 2.4 mm of air over it.
 
 ### Pockets
 
@@ -107,8 +107,8 @@ The cell needs 5.8 mm and has 1.7 mm of air over it.
 |---|---|---|
 |Module, 17.78 × 33.0 mm|x 5.6 to 23.4, y 1.2 to 34.2|The USB-C end sits in a slot of the wall y = 0, and the socket shows through a window in the edge. The window leaves 0.25 mm beside the shell, 0.65 mm under it and 0.6 mm over it, so it also takes a shell that is flush with the board underside. The board edge lies against the front face of that slot. A pedestal carries the board between its pad rows, and the board stands 0.8 mm above the floor at the five pads that take a wire. Four posts guide the long sides with 0.3 mm to each. A printed latch arm stands behind the far end. A pad at the free end of the arm stands 0.2 mm in front of the far edge of a board of 33.0 mm, so the arm bends back and presses the board against the wall slot. A hook reaches 0.6 mm over the board and lies 0.3 mm above a board of 1.6 mm. Its face is flat, so a shock on the board cannot push the arm back. The pocket takes a board of 32.8 to 33.4 mm; a shorter board has play at the pad. The anchor of the arm and a stop at the other corner stand 0.5 mm behind the far edge: they hold the board when a USB plug pushes it back.|
 |Microphone board GY-MAX4466, 20.8 × 13.8 mm|x 1.9 to 22.7, y 36.8 to 50.6|The board lies on a seat with the capsule up and the header end at the wall x = 0. The amplifier and the gain trimmer hang under the board in a pocket of the floor. The floor under them is closed and 0.6 mm thick, and they end 0.2 mm above it. The wall, three posts and a cheek of the switch pocket fence the board. A collar under the lid surrounds the capsule and holds the board down.|
-|Switch SS12F15G5|edge y = 56.6, centre x = 30|The switch lies on its side: the flange faces the edge and the pins point into the card. It drops in from above. A wall of 1.2 mm in front of the flange, two cheeks beside the body and two stops behind it hold it. The knob passes through a slot of that wall into a thumb bay of 16 × 4 mm in the edge. Its tip stays 0.2 mm inside the outline. The lid closes the pocket 0.2 mm above the body.|
-|Cell 303450|x 49.2 to 84.0|A bay between the end wall and a rib, with 0.6 mm play in width and 0.9 mm in length. The rib has a notch for the wires at the tab end. The lid is 1.7 mm above a cell that has swollen by 0.3 mm.|
+|Switch SS12F15G5|edge y = 56.6, centre x = 30|The switch lies on its side: the flange faces the edge and the pins point into the card. It drops in from above. A wall of 1.2 mm in front of the flange, two cheeks beside the body and two stops behind it hold it. The knob passes through a slot of that wall into a thumb bay of 16 × 4 mm in the edge. Its tip stays 0.2 mm inside the outline. A pad under the lid, 9.4 × 3.2 mm, closes the pocket 0.2 mm above the body.|
+|Cell 503040, 5.0 × 30.5 × 43.0 mm|x 52.9 to 84.0, y 11.1 to 55.0|A bay between the end wall, the wall y = 56.6, a rib and a stop rib, with 0.6 mm play in width and 0.9 mm in length. The tab end of the cell lies at the wall y = 56.6. The rib has a notch for the wires at that end. The lid is 2.4 mm above a cell that has swollen by 0.4 mm. The 8.6 mm between the stop rib and the wall y = 0 stay empty.|
 
 The floor is 2.3 mm thick over the ring groove and 1.5 mm thick under the module and the microphone board (x < 24.0), where no groove is. It is 1.3 mm thick under the switch body and 0.6 mm thick under the parts of the microphone board.
 The two holes of the switch flange and the two holes of the microphone board stay empty.
@@ -120,9 +120,9 @@ A toe at the end x = 85.6 hooks under the wall. Four snap tabs, two on each long
 A notch in the edge x = 0 opens the lid with a fingernail.
 
 A grille lies over the microphone capsule: 19 holes of ø 1.2 mm, one in the centre, a ring of 6 and a ring of 12, in a skin of 0.4 mm.
-Under the skin the lid has a recess of ø 10.6 mm, and the capsule ends 0.2 mm below the skin.
+Under the skin the lid has a recess of ø 10.6 mm, and the capsule ends 0.24 mm below the skin.
 The thumb bay of the switch cuts through the lid, and a tooth of the lid closes the knob's slot above the knob.
-A window with a skin of 0.4 mm lies over the module's LED.
+A window with a skin of 0.4 mm lies over the module's LED. The LED lies 7.0 mm under that skin.
 
 ### Wiring
 
@@ -153,8 +153,8 @@ The microphone input is a proposal. Firmware 0.3.0 has no code that reads it.
 - The ring groove needs supports. It opens toward the bed, and its ceiling is a ring 4.6 mm wide. A slicer bridges that ring in one direction, so where the bridge lines run along the ring they cross the groove as chords: up to 28 mm in a Bambu Studio slice. A sagging ceiling pushes the ring out of the phone face, and the design allows 0.1 mm for that. `print_plate.3mf` paints the groove ceiling as a support enforcer and sets the supports to manual, so the groove is the only place with supports. `out/fdm_slice.md` proves this from the G-code. Pick the supports out of the groove before you fit the ring; the adhesive takes the rough ceiling.
 - The USB window needs no supports: it is a short bridge.
 - The grille holes lie in the first two layers of the lid. Open a hole that has closed with a 1.2 mm drill.
-- Both parts together are 18.9 cm³, about 24 g of solid PETG.
-- A clear or smoke filament shows the LED through the lid window. An opaque filament shows it through the 0.4 mm skin only when the filament is light.
+- Both parts together are 20.4 cm³, about 26 g of solid PETG.
+- A clear or smoke filament shows the LED through the lid window. An opaque filament shows it through the 0.4 mm skin only when the filament is light. The LED is 7.0 mm under the skin, so its spot on the lid is wide and weak; no light pipe is drawn.
 
 ## Assemble
 
@@ -162,7 +162,7 @@ The microphone input is a proposal. Firmware 0.3.0 has no code that reads it.
 2. Solder the ten joints on the bench, with the parts beside the tray. Leave each wire long enough for its route in the `top` image. A joint may stand 0.7 mm under the module. Do not fit the pin header of the microphone board: lay each wire on the capsule face of its pad.
 3. Drop in the switch: the knob goes into the slot of the wall, and the body goes down between the cheeks.
 4. Tilt in the module: push the USB-C end into the slot of the wall until the board edge meets the wall, then press the far end down the ramp of the latch until the hook clicks over it. To take the module out, pull the latch arm back until the hook is clear of the board edge.
-5. Lay the microphone board on its seat with the capsule up and the header end at the wall. Lay the cell into its bay on a strip of thin double-sided tape.
+5. Lay the microphone board on its seat with the capsule up and the header end at the wall. Lay the cell into its bay on a strip of thin double-sided tape, with its tab end at the wall y = 56.6.
 6. Put the lid's toe under the wall at the cell end, then press the lid down until the four tabs click. The capsule enters the recess under the grille.
 7. Pair the phone: `docs/bench-test.md`, section 3.
 
@@ -175,8 +175,9 @@ The gain trimmer faces the closed floor. To turn it, take the lid off and lift t
 - **The snap tabs are computed, not tested.** The strain is 1.92 % against a limit of 2.5 %. A tab that is too stiff or too loose changes with `tab_engage`.
 - **The module is drawn from the maker's data, not from a part in hand.** The pocket is drawn for a SuperMini nRF52840 with the board mark V1940. The maker's drawing gives a board of 33.0 × 17.78 mm. No drawing gives the reach of the USB-C shell beyond the board edge: it is 0.7 mm in the maker's 3D view and 0.8 to 1.05 mm on photos of the board, and the model takes 1.0 mm, so the shell front lies 0.2 mm inside the card edge. Measure the module and set `mod_l`, `usb_overhang`, `usb_below` and `mod_part_h`.
 - **The height of the USB-C shell on the board is an estimate.** The first print drew a shell that is flush with the board underside (`usb_below` = 1.6). With that shell in the window, the far end of the board stood up from the pedestal, so the shell sits higher. The model now takes `usb_below` = 1.2, which is the connector for a 1.2 mm board that some batches of this module carry. To measure it, lay the board on a table with the parts up and measure the gap under the front lip of the shell: `usb_below` is the board thickness minus that gap. The window takes every shell from one that is flush with the board underside to one with a gap of 1.0 mm, less the sag of its ceiling.
-- **The microphone board is drawn from published data, not from a part in hand.** The model takes the layout of the Adafruit 1063 board: the capsule of ø 9.7 × 4.5 mm with its centre 13.9 mm from the header end, and every other part on the opposite face, at most 1.5 mm high, between 3.5 and 16.3 mm from the header end. Measure one board and set the `mic_` fields. A capsule higher than 4.7 mm touches the grille, and a part under the board higher than 1.7 mm touches the floor.
-- **The switch is drawn from the maker's drawing HX SS12F15G5.** The body has 0.2 mm play to the floor and to the lid. Measure one switch and set the `sw_` fields.
+- **The microphone board is measured in one dimension only.** The board in hand has the mark V440 MAX4466 and is 8.86 mm high with its capsule. The model takes the 8.86 mm from the underside of the bare board to the top of the capsule (`mic_t` + `mic_cap_h`). If the 8.86 mm include the parts under the board, the card is 1.5 mm thicker than it must be: build with `--set mic_cap_h=5.76 --set Z=10.3 --set tab_tip_z=4.2 --set tab_bead_z=4.85`. Every other dimension is the layout of the Adafruit 1063 board: the capsule of ø 9.7 mm with its centre 13.9 mm from the header end, and every other part on the opposite face, at most 1.5 mm high, between 3.5 and 16.3 mm from the header end. Measure them and set the `mic_` fields. A board and capsule higher than 9.1 mm touch the grille, and a part under the board higher than 1.7 mm touches the floor.
+- **The cell is drawn from data sheets of the 503040 format, not from the KXW part in hand.** The model takes a pouch of at most 5.0 × 30.5 × 40.5 mm, 2.5 mm more in length for the protection board at the tab end, and 0.4 mm of swelling. Measure the cell and set `cell_l`, `cell_w` and `cell_t`; the bay follows with `cell_bay_l` and `cell_bay_w`.
+- **The switch is drawn from the maker's drawing HX SS12F15G5.** The body has 0.2 mm play to the floor and to the pad of the lid. Measure one switch and set the `sw_` fields.
 - **The `VCC` pad may be switched.** On modules of this layout the pin P0.13 can cut the `VCC` pad. Measure the pad with firmware 0.3.0 running before the lid goes on.
 - **The grille is not tested.** Holes of ø 1.2 mm in a first layer can print smaller or close. `mic_port_d` sets the diameter and `mic_port_pitch` the spacing. The effect of the grille on the sound is not measured.
 - **The iPhone 16 Pro leaves 0.2 mm to the camera plateau.** A phone case or a ring that is glued off-centre can use this up.

@@ -10,10 +10,10 @@
 
 Card frame, millimetres. Hold the card with the lid face toward you; the lid face is the face
 away from the phone. x runs 0..85.6 along the long side, y runs 0..56.6, the origin is the
-lower left corner. z = 0 is the phone face, z = 9 is the lid face. On the phone the card
+lower left corner. z = 0 is the phone face, z = 11.8 is the lid face. On the phone the card
 stands upright and the edge x = 85.6 points to the cameras.
 
-Four parts drop into pockets of the tray: the Pro Micro nRF52840 module, the 303450 cell,
+Four parts drop into pockets of the tray: the Pro Micro nRF52840 module, the 503040 cell,
 the SS12F15G5 slide switch and the GY-MAX4466 microphone board. The lid closes over them with
 four snap tabs and a toe at the far end; a grille of small holes lies over the microphone capsule.
 `cad/README.md` describes the design; `cad/out/checks.md` is written by this script.
@@ -37,7 +37,7 @@ class P:
     # ---- card ---------------------------------------------------------------------
     X: float = 85.6
     Y: float = 56.6             # 54.0 + 2.6: the ring groove needs a rim on both long sides
-    Z: float = 9.0              # floor 0.6, air 0.2, microphone board 7.6, air 0.2, grille skin 0.4
+    Z: float = 11.8             # floor 0.6, air 0.2, parts 1.5, microphone board and capsule 8.86, air 0.24, grille skin 0.4
     corner_r: float = 3.2
     wall: float = 1.6
     lid_t: float = 1.5
@@ -87,13 +87,14 @@ class P:
     #                             let a shock on the board push the arm back
     latch_w: float = 2.0        # width of the hook and the pad, at the free end of the arm
     wire_d: float = 1.3         # thickest wire over its insulation (26 AWG)
-    # ---- cell 303450 ----------------------------------------------------------------
-    cell_l: float = 52.5
-    cell_w: float = 34.2
-    cell_t: float = 3.0
-    cell_swell: float = 0.3
+    # ---- cell 503040 (KXW). The largest sizes of this format in three makers' sheets, not measured ----
+    cell_l: float = 43.0        # 40.5 of pouch, and 2.5 for the protection board under its tape
+    cell_w: float = 30.5
+    cell_t: float = 5.0
+    cell_swell: float = 0.4     # the sheets allow 5.4 after cycling
     cell_tape: float = 0.2
-    cell_bay_w: float = 34.8
+    cell_bay_w: float = 31.1
+    cell_bay_l: float = 43.9    # from the wall y = Y, where the tabs are; a stop rib closes the other end
     rib_t: float = 0.9
     rib_top: float = 4.9
     rib_notch_y0: float = 47.0  # the wires leave the cell bay through a notch of the rib, from here to y = 53
@@ -118,12 +119,12 @@ class P:
     sw_wall: float = 1.2        # between the bay and the flange
     sw_floor: float = 1.3       # floor under the body
     sw_shelf: float = 1.5       # floor of the bay
-    # ---- microphone board GY-MAX4466 (Adafruit 1063 layout) ----------------------------
+    # ---- microphone board GY-MAX4466 with the tall capsule (layout of the Adafruit 1063) ----
     mic_l: float = 20.8
     mic_w: float = 13.8
     mic_t: float = 1.6
     mic_cap_d: float = 9.7
-    mic_cap_h: float = 4.5
+    mic_cap_h: float = 7.26     # measured on the part: 8.86 from the board's underside to the capsule's top
     mic_cap_off: float = 13.9   # capsule centre from the header end
     mic_smd_h: float = 1.5      # the trimmer, on the face away from the capsule
     mic_smd_a: float = 3.5      # the parts of that face lie between these two distances
@@ -140,9 +141,9 @@ class P:
     # ---- lid ------------------------------------------------------------------------
     tab_root: float = 0.8
     tab_tip: float = 0.55
-    tab_tip_z: float = 2.9
+    tab_tip_z: float = 5.7
     tab_engage: float = 0.25
-    tab_bead_z: float = 3.55
+    tab_bead_z: float = 6.35
     strain_limit: float = 0.025
     led_d: float = 3.0
     led_skin: float = 0.4
@@ -168,8 +169,9 @@ class P:
 
     @property
     def sw_lid_z(self):
-        """Underside of the lid over the switch body: a pocket in the lid where the body reaches above lid_z0."""
-        return max(self.lid_z0, self.sw_floor + 2 * self.fit + self.sw_body_w)
+        """Face of the lid over the switch body: a pocket in the lid where the body reaches above lid_z0,
+        a pad under the lid where it ends below."""
+        return self.sw_floor + 2 * self.fit + self.sw_body_w
 
     @property
     def sw_slot(self):
@@ -263,6 +265,20 @@ class P:
         return self.X - self.wall - self.cell_bay_w
 
     @property
+    def cell_xc(self):
+        return self.cell_x0 + self.cell_bay_w / 2
+
+    @property
+    def cell_bay_y0(self):
+        """End of the cell bay toward y = 0."""
+        return self.Y - self.wall - self.cell_bay_l
+
+    @property
+    def cell_y1(self):
+        """Tab end of the cell, which lies centred in the length of its bay."""
+        return self.Y - self.wall - (self.cell_bay_l - self.cell_l) / 2
+
+    @property
     def tabs(self):
         """(x centre, wall y, +1 when the cavity is on the +y side of that wall, width)."""
         w, Y = self.wall, self.Y
@@ -277,10 +293,10 @@ class P:
 
 # Other versions of the card: `--variant NAME` sets these fields before `--set` applies.
 VARIANTS = {
-    # 7.4 mm shorter. The cell bay moves up to the switch block. The ring stays 28.3 from the camera end,
+    # 7.4 mm shorter. The cell bay moves toward the switch block. The ring stays 28.3 from the camera end,
     # so it moves with the bay and passes under the switch and its thumb bay: their floor rises to 0.6 over
-    # the groove, and the switch body reaches 0.5 into a pocket of the lid. The tabs leave the cell bay.
-    "compact": dict(X=78.2, ring_cx=49.9, sw_floor=1.8, sw_shelf=1.8, rib_notch_y0=40.0,
+    # the groove. The tabs leave the cell bay.
+    "compact": dict(X=78.2, ring_cx=49.9, sw_floor=1.8, sw_shelf=1.8,
                     tab_lo_x2=36.0, tab_hi_x1=8.6, tab_hi_x2=15.8, tab_hi_w2=6.0),
 }
 
@@ -396,6 +412,8 @@ def build_tray(p: P):
     # cell bay rib with the wire notch at the tab end
     rib = box(p.cell_x0 - p.rib_t, p.cell_x0, w - 0.2, Y - w + 0.2, hi - 0.2, p.rib_top)
     t = t.union(rib.cut(box(p.cell_x0 - p.rib_t - 1, p.cell_x0 + 1, p.rib_notch_y0, 53.0, hi, Z)))
+    if p.cell_bay_y0 - p.rib_t > w:             # a cell shorter than the card is wide: a stop rib at its far end
+        t = t.union(box(p.cell_x0 - p.rib_t, X - w + 0.2, p.cell_bay_y0 - p.rib_t, p.cell_bay_y0, hi - 0.2, p.rib_top))
 
     # ---- cuts ------------------------------------------------------------------------
     t = t.cut(tube(p.ring_cx, p.ring_cy, p.groove_od / 2, p.groove_id / 2, -1, p.groove_depth))
@@ -480,9 +498,11 @@ def build_lid(p: P):
     lid = lid.cut(bay(p, z0 - 1, Z + 1))
     lx, ly = led_xy(p)
     lid = lid.cut(cyl(lx, ly, p.led_d / 2, z0 - 1, Z - p.led_skin))
+    h = p.sw_body_l / 2
     if p.sw_lid_z > z0:                         # pocket over a switch body that reaches above lid_z0
-        h = p.sw_body_l / 2 + 0.3
-        lid = lid.cut(box(p.sw_xc - h, p.sw_xc + h, p.sw_yf - p.sw_body_d - 0.3, p.sw_yf + 0.1, z0 - 1, p.sw_lid_z))
+        lid = lid.cut(box(p.sw_xc - h - 0.3, p.sw_xc + h + 0.3, p.sw_yf - p.sw_body_d - 0.3, p.sw_yf + 0.1, z0 - 1, p.sw_lid_z))
+    elif p.sw_lid_z < z0:                       # pad that holds down a switch body that ends below lid_z0
+        lid = lid.union(box(p.sw_xc - h + 0.6, p.sw_xc + h - 0.6, p.sw_yf - p.sw_body_d + 1.0, p.sw_yf - 0.8, p.sw_lid_z, z0 + 0.2))
     return lid.clean()
 
 
@@ -519,6 +539,7 @@ def wire_paths(p: P):
     y_pin = p.sw_yf - p.sw_body_d - p.sw_pin_len
     cx0 = p.cell_x0
     tx, ty = cx0 + p.cell_bay_w / 2 - 6.0, p.Y - w - 1.6     # cell tab end
+    zc = p.floor_hi + p.cell_tape + p.cell_t / 2 + 0.7   # on a tab of the cell
     yn = 51.8                                            # in the notch of the cell bay rib, one wire above the other
     zh = p.floor_hi + r + 0.05                           # lying on the high floor
     zh2 = zh + d + 0.05
@@ -537,18 +558,18 @@ def wire_paths(p: P):
     blk = p.sw_xc + p.sw_flange_l / 2 + 0.7
     if cx0 - 2.5 - r >= blk + 0.2:
         red_mid = [(cx0 - 2.5, yn, zh2), (43.0, 47.5, zh2)]
-        black_mid = [(cx0 - 2.5, yn, zh), (45.2, 47.0, zh), (41.0, 42.0, zh)]
+        black_mid = [(cx0 - 2.5, yn, zh), (min(45.2, cx0 - 2.5), 47.0, zh), (41.0, 42.0, zh)]
     else:
         xn = cx0 - 0.4
         red_mid = [(xn, yn, zh2), (xn, y_pin + 3.1, zh2)]
         black_mid = [(xn, yn, zh), (xn, p.rib_notch_y0 + 1.5, zh)]
     return {
-        "red_cell": [(tx, ty, 4.7), (cx0 + 0.3, yn, zh2), *red_mid, (36.5, y_pin - 0.5, 3.7),
+        "red_cell": [(tx, ty, zc), (cx0 + 0.3, yn, zh2), *red_mid, (36.5, y_pin - 0.5, 3.7),
                      (xm, y_pin - 1.0, sz), (xm, y_pin + 0.5, sz)],
         "red_switch": [(xl, y_pin + 0.5, sz), (xl, y_pin - 1.4, 4.7), (25.0, 38.0, 4.7), (22.5, ya + 0.6, 5.6), (21.0, ya, zr),
                        (xb + 1.5, ya, zr), (xb, ya - 1.5, zr), (xb, 4.5, zr), (xb + 0.5, 2.9, zr - 0.7),
                        (b_plus[0], b_plus[1], zp)],
-        "black_cell": [(tx + 3.0, ty - 1.4, 4.7), (cx0 + 9.0, yn, zh), *black_mid,
+        "black_cell": [(tx + 3.0, ty - 1.4, zc), (cx0 + 9.0, yn, zh), *black_mid,
                        (33.0, 39.5, zh), (gx, 37.0, zh), (gx, 6.5, zh), (p.mod_x1 + 0.4, 4.2, zt + 0.7),
                        (b_minus[0], b_minus[1], zp)],
         "black_mic": [(px, y_gnd, zm - 0.2), (xg, y_gnd - 1.3, zm), (xg, y_vcc - 3.0, zm), (xb, y1, zm), (xb, y2, zm),
@@ -601,12 +622,10 @@ def build_parts(p: P):
                            .union(box(lx - 0.8, lx + 0.8, ly - 0.4, ly + 0.4, zt, zt + 0.5)))
     out["module_antenna"] = on_top(6.1, 11.6, p.mod_l - 2.05, p.mod_l - 0.05, 1.0)   # chip antenna 5.5 x 2.0
     # cell: pouch, and the taped end with the protection circuit at high y
-    w = p.wall
-    cyc = p.Y / 2
-    cxc = p.cell_x0 + p.cell_bay_w / 2
+    cxc, cy1, ch = p.cell_xc, p.cell_y1, p.cell_w / 2 - 0.1
     cz = hi + p.cell_tape
-    out["cell"] = rbox(cxc - 17.0, cxc + 17.0, cyc - p.cell_l / 2, cyc + p.cell_l / 2 - 4.0, cz, cz + p.cell_t, 1.5)
-    out["cell_tape"] = box(cxc - 17.0, cxc + 17.0, cyc + p.cell_l / 2 - 5.5, cyc + p.cell_l / 2, cz - 0.05, cz + p.cell_t + 0.05)
+    out["cell"] = rbox(cxc - ch, cxc + ch, cy1 - p.cell_l, cy1 - 4.0, cz, cz + p.cell_t, 1.5)
+    out["cell_tape"] = box(cxc - ch, cxc + ch, cy1 - 5.5, cy1, cz - 0.05, cz + p.cell_t + 0.05)
     # switch, on its side: flange to +y, pins to -y
     sx, yf, sz = p.sw_xc, p.sw_yf, p.sw_zc
     hb, hw, ft = p.sw_body_l / 2, p.sw_body_w / 2, p.sw_flange_t
@@ -664,7 +683,7 @@ def build_parts(p: P):
 def envelopes(p: P, parts):
     """Largest size of each part, for the collision checks."""
     hi = p.floor_hi
-    cxc, cyc = p.cell_x0 + p.cell_bay_w / 2, p.Y / 2
+    cxc = p.cell_xc
     sx, yf, sz = p.sw_xc, p.sw_yf, p.sw_zc
     hb, hw, hk = p.sw_body_l / 2, p.sw_body_w / 2, p.sw_knob / 2
     sweep = (p.sw_knob + p.sw_travel) / 2
@@ -679,7 +698,7 @@ def envelopes(p: P, parts):
                       p.mic_zb - p.mic_smd_h, p.mic_zb + 0.01)))
     return {
         "module": parts["module_pcb"].union(parts["module_usb"]).union(parts["module_parts"]).union(parts["module_antenna"]),
-        "cell": box(cxc - p.cell_w / 2, cxc + p.cell_w / 2, cyc - p.cell_l / 2, cyc + p.cell_l / 2,
+        "cell": box(cxc - p.cell_w / 2, cxc + p.cell_w / 2, p.cell_y1 - p.cell_l, p.cell_y1,
                     hi, hi + p.cell_tape + p.cell_t + p.cell_swell),
         "switch": switch,
         "microphone": mic,
@@ -743,8 +762,8 @@ def run_checks(p: P, tray, lid, parts):
     add("tray and lid share no volume", f"{vol(tray.intersect(lid)):.3f} mm3", "0", vol(tray.intersect(lid)) < 0.01)
     cell_top = p.floor_hi + p.cell_tape + p.cell_t + p.cell_swell
     add("Lid above the swollen cell", f"{p.lid_z0 - cell_top:.2f}", ">= 0.3", p.lid_z0 - cell_top >= 0.3)
-    add("Cell bay play, length / width", f"{p.Y - 2 * p.wall - p.cell_l:.2f} / {p.cell_bay_w - p.cell_w:.2f}", ">= 0.5",
-        min(p.Y - 2 * p.wall - p.cell_l, p.cell_bay_w - p.cell_w) >= 0.5)
+    add("Cell bay play, length / width", f"{p.cell_bay_l - p.cell_l:.2f} / {p.cell_bay_w - p.cell_w:.2f}", ">= 0.5",
+        min(p.cell_bay_l - p.cell_l, p.cell_bay_w - p.cell_w) >= 0.5)
     lo_s, hi_s = p.usb_below + p.usb_gap_bot, p.usb_below - p.usb_gap_top
     add("USB window: lowest / highest shell underside it takes, below the board top", f"{lo_s:.2f} / {hi_s:.2f}",
         f">= {p.mod_t} (flush with the board underside) / <= 0.8", lo_s >= p.mod_t - 1e-9 and hi_s <= 0.8 + 1e-9)
@@ -904,7 +923,8 @@ def main():
     ok = all(r[3] for r in rows)
     name = f"TESSERA {a.variant}" if a.variant else "TESSERA"
     lines = ["# Shell checks", "", f"Written by `cad/shell.py`. {name}: switch {p.sw_name}, microphone board GY-MAX4466. Card {p.X} x {p.Y} x {p.Z} mm.",
-             "Every value is a design value: no dimension has been measured on a real part.", "",
+             "One dimension is measured on a real part: the 8.86 mm of the microphone board with its capsule. "
+             "Every other value is a design value.", "",
              "| Check | Value | Limit | Result |", "|---|---|---|---|"]
     lines += [f"| {n} | {v} | {lim} | {'pass' if k else '**FAIL**'} |" for n, v, lim, k in rows]
     lines += ["", f"{sum(r[3] for r in rows)} of {len(rows)} pass."]
