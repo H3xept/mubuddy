@@ -34,36 +34,32 @@ jobs:
           xcodebuild -version
           brew install xcodegen ffmpeg
           mkdir -p build/setup
+          python3 tools/ios_sim_smoke.py --prepare-only
 
       - name: Swift package tests
         id: packages
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
-        continue-on-error: true
         run: make ios-test 2>&1 | tee build/setup/cloud-ios-tests.log
 
       - name: Audio and backup interoperability
         id: audio
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
-        continue-on-error: true
         run: python3 tools/verify_notes_audio.py 2>&1 | tee build/setup/cloud-notes-audio.log
 
       - name: Build iOS simulator app
         id: simulator
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
-        continue-on-error: true
         run: make ios-sim-build 2>&1 | tee build/setup/cloud-ios-sim-build.log
 
       - name: Compile iOS device app without signing
         id: device
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
-        continue-on-error: true
         run: make ios-compile 2>&1 | tee build/setup/cloud-ios-compile.log
 
       - name: Launch and reopen the app on an iPhone simulator
         id: smoke
-        timeout-minutes: 8
+        timeout-minutes: 10
         if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
-        continue-on-error: true
         run: python3 tools/ios_sim_smoke.py 2>&1 | tee build/setup/cloud-ios-smoke.log
 
       - name: Retain build and simulator evidence

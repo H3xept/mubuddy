@@ -2,6 +2,7 @@
 """Launch a fresh simulator app with synthetic local notes; retain screenshots and relaunch evidence."""
 
 import hashlib
+import argparse
 import json
 import os
 from pathlib import Path
@@ -20,13 +21,15 @@ def simctl(*arguments, capture=False, timeout=180):
                           text=True, stdout=subprocess.PIPE if capture else None, timeout=timeout).stdout
 
 
-def main():
+def main(prepare_only=False):
     app = ROOT / "build/ios-sim/Build/Products/Debug-iphonesimulator/HIDPhone.app"
-    if not app.is_dir():
+    if not prepare_only and not app.is_dir():
         raise SystemExit("Build the simulator app with make ios-sim-build first.")
     evidence = ROOT / "build/setup"
     evidence.mkdir(parents=True, exist_ok=True)
     inventory = json.loads(simctl("list", "devices", "available", "--json", capture=True))
+    sdk = subprocess.check_output(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-version"], text=True).strip()
+    sdk_major = int(sdk.split(".")[0])
     def runtime_version(item):
         runtime = item[0]
         if ".iOS-" not in runtime:
@@ -34,16 +37,20 @@ def main():
         return tuple(int(part) for part in runtime.rsplit(".iOS-", 1)[1].split("-") if part.isdigit())
 
     candidates = [device for runtime, devices in sorted(inventory["devices"].items(), key=runtime_version, reverse=True)
-                  if ".iOS-" in runtime for device in devices
+                  if runtime_version((runtime, devices))[:1] == (sdk_major,) for device in devices
                   if device.get("isAvailable") and device["name"].startswith("iPhone")]
     if not candidates:
-        raise SystemExit("No available iPhone simulator runtime is installed.")
+        raise SystemExit(f"No available iPhone runtime matching the active iOS {sdk_major} SDK is installed.")
     device = next((item for item in candidates if item["state"] == "Booted"), candidates[0])
     udid = device["udid"]
     if device["state"] != "Booted":
         simctl("boot", udid)
+    print(f"Selected {device['name']} ({udid}) for iOS SDK {sdk}", flush=True)
+    if prepare_only:
+        # Boot asynchronously before compilation so migration and installation services can settle.
+        return
     simctl("bootstatus", udid, "-b", timeout=300)
-    simctl("install", udid, app)
+    simctl("install", udid, app, timeout=300)
     container = Path(simctl("get_app_container", udid, BUNDLE, "data", capture=True).strip())
     notes = container / "Library/Application Support/Notes"
     fixture = ROOT / "ios/Packages/NotesKit/Tests/NotesKitTests/Fixtures/recording.m4a"
@@ -73,7 +80,7 @@ def main():
             raise RuntimeError("The app exited after launch; inspect the simulator screenshots and logs.")
         assert json.loads((folder / "note.json").read_text()) == note
         assert hashlib.sha256((folder / "recording.m4a").read_bytes()).hexdigest() == original
-    summary = {"device": device["name"], "udid": udid, "launches": launches,
+    summary = {"device": device["name"], "sdk": sdk, "udid": udid, "launches": launches,
                "savedAudioSHA256": original, "syntheticNoteID": note_id,
                "limitations": ["Screenshots need visual inspection.", "Microphone/background capture and native playback are not tested."]}
     (evidence / "cloud-ios-smoke.json").write_text(json.dumps(summary, indent=2))
@@ -82,4 +89,6 @@ def main():
 
 if __name__ == "__main__":
     os.environ.setdefault("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--prepare-only", action="store_true", help="Start the simulator before compilation, without installing the app.")
+    main(prepare_only=parser.parse_args().prepare_only)
