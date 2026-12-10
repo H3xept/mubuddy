@@ -45,7 +45,7 @@ An Android app does the same for an Android phone.
 
 1. `make test`: the host tests. They take seconds and need only a C compiler.
 2. `make format` after every change to a C file. CI rejects unformatted C.
-3. `make build build-rel`: both firmware variants. The build treats a warning as an error.
+3. `make build build-rel build-touch`: the three firmware builds (absolute mouse, relative mouse, touch screen for Android). The build treats a warning as an error.
 4. `make flash`, then `uv run tools/bench/bench.py`: only when rule 1 below permits it.
 
 A change to the firmware is done when steps 1 to 3 pass. State in your report that step 4 did not run, if it did not.
@@ -70,8 +70,8 @@ A change under `android/` is done when steps 1 and 2 pass, and step 3 shows the 
 
 ## Rules
 
-1. **The board drives a person's real iPhone.** Every command except `ping` and `info` can touch the phone, and a flash disconnects it. Get the owner's go-ahead before you send such a command, flash, or run the bench.
-2. **iOS caches the HID description for each bond.** A change to the report map, the HID service options, or the Device Information options in `prj.conf` has no effect until the phone forgets the board and pairs again. Keep these as they are, unless the task is that change. Then state the re-pair step in your report.
+1. **The board drives a person's real phone**, an iPhone or, with the touch build, an Android phone. Every command except `ping` and `info` can touch the phone, and a flash disconnects it. Get the owner's go-ahead before you send such a command, flash, or run the bench.
+2. **iOS and Android cache the HID description for each bond.** A change to the report map, the HID service options, or the Device Information options in `prj.conf` has no effect until the phone forgets the board and pairs again. A switch between the three builds is such a change. Keep these as they are, unless the task is that change. Then state the re-pair step in your report.
 3. **The gesture timing in `firmware/src/actions.c` is tuned on a real iPhone.** A new value needs a bench run (rule 1) as its proof.
 4. **Only the command worker thread sends HID reports.** A new transport puts a `struct cmd_request` into the command queue and supplies a reply function. `docs/firmware.md` gives the reason.
 5. **`serial_link_send()` and `LINK_LOG()` are the only writers to the host.** A bare `printk()` can split another thread's reply line.

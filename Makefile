@@ -36,12 +36,12 @@ NEED_SIM_PHONE = @test -n '$(SIM_PHONE)' || { echo 'Set SIM_PHONE=<UDID>, a boot
 
 C_FILES := $(wildcard firmware/src/*.[ch] firmware/tests/host/*.[ch] firmware/tests/host/stubs/zephyr/*.h firmware/tests/host/stubs/zephyr/sys/*.h)
 
-.PHONY: help check test build build-rel format format-check flash clean ios-generate ios-provision ios-build ios-compile ios-install ios-test ios-sim-build ios-sim-install sim-serve sim-run
+.PHONY: help check test build build-rel build-touch format format-check flash flash-touch clean ios-generate ios-provision ios-build ios-compile ios-install ios-test ios-sim-build ios-sim-install sim-serve sim-run
 
 help: ## List the targets
 	@awk -F':.*## ' '/^[a-z-]+:.*## /{printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-check: test format-check build build-rel ## Everything CI runs
+check: test format-check build build-rel build-touch ## Everything CI runs
 
 test: ## Host tests of the command parser, the key tables, and the gestures (seconds, no SDK)
 	$(MAKE) -C firmware/tests/host BUILD=$(abspath $(BUILD))/host
@@ -52,6 +52,9 @@ build: ## Firmware with the absolute pointer: build/abs/zephyr/zephyr.uf2
 build-rel: ## Firmware with the relative pointer: build/rel/zephyr/zephyr.uf2
 	$(WEST_BUILD) -d $(BUILD)/rel firmware -- -DCONFIG_APP_POINTER_RELATIVE=y
 
+build-touch: ## Firmware with the touch screen, for Android: build/touch/zephyr/zephyr.uf2
+	$(WEST_BUILD) -d $(BUILD)/touch firmware -- -DCONFIG_APP_POINTER_TOUCH=y
+
 format: ## Format the C sources in place
 	$(TOOLCHAIN) clang-format -i $(C_FILES)
 
@@ -60,6 +63,9 @@ format-check: ## Fail when a C source is not formatted
 
 flash: build ## Flash build/abs onto the connected board (macOS)
 	uv run tools/flash.py $(BUILD)/abs/zephyr/zephyr.uf2
+
+flash-touch: build-touch ## Flash build/touch onto the connected board (macOS)
+	uv run tools/flash.py $(BUILD)/touch/zephyr/zephyr.uf2
 
 ios-test: ## Tests of the Swift packages under ios/Packages and of the simulator rig (seconds, on the Mac)
 	cd ios/Packages/FrameKit && $(XCODE) swift test

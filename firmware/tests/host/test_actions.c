@@ -100,10 +100,12 @@ int hid_mouse_buttons(uint8_t buttons)
 	return err;
 }
 
+#if !defined(CONFIG_APP_POINTER_TOUCH)
 int hid_mouse_wheel(int8_t wheel)
 {
 	return send(WHEEL, wheel, 0);
 }
+#endif
 
 int hid_keyboard(uint8_t modifiers, uint8_t usage)
 {
@@ -189,7 +191,9 @@ static void a_phone_that_is_not_ready_gets_nothing(void)
 	CHECK_INT(act_press(), -ENOTCONN);
 	CHECK_INT(act_release(), -ENOTCONN);
 	CHECK_INT(act_click(), -ENOTCONN);
+#if !defined(CONFIG_APP_POINTER_TOUCH)
 	CHECK_INT(act_scroll(3), -ENOTCONN);
+#endif
 	CHECK_INT(act_move_by(10, 10), -ENOTCONN);
 	CHECK_INT(act_key("return"), -ENOTCONN);
 	CHECK_INT(act_type("a", &typed), -ENOTCONN);
@@ -429,7 +433,11 @@ int main(void)
 	a_move_by_stays_on_the_screen();
 	no_failure_leaves_the_button_down();
 	long_gestures_keep_the_watchdog_fed();
+#if defined(CONFIG_APP_POINTER_TOUCH)
+	return test_result("test_actions_touch");
+#else
 	return test_result("test_actions");
+#endif
 }
 
 #endif

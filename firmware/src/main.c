@@ -205,6 +205,6 @@ int main(void)
 	if (err) {
 		return err;
 	}
-	LINK_LOG("ready ptr=%s", hid_pointer_absolute() ? "abs" : "rel");
+	LINK_LOG("ready ptr=%s", hid_pointer_name());
 	return 0;
 }

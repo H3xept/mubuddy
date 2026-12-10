@@ -146,7 +146,7 @@ each reply, and decodes the status notifications. The board takes one
 connection: turn the iPhone's Bluetooth off (or forget the board on it) while
 the Mac connects. macOS pairs when the script first subscribes to `reply`, so
 the pairing window must be open: reset the board and run the script within 2
-minutes. The Mac takes the second of the board's two bonds.
+minutes. The Mac takes one of the board's three bonds (two before firmware 0.4.0).
 
 ## When it fails
 

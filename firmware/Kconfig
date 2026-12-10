@@ -1,11 +1,32 @@
 menu "HIDPhone board"
 
-config APP_POINTER_RELATIVE
-	bool "Relative mouse instead of the absolute one"
+choice APP_POINTER
+	prompt "Pointer report"
+	default APP_POINTER_ABSOLUTE
 	help
-	  Build the relative mouse report map (buttons, dX, dY, wheel) instead of the
-	  absolute one (buttons, X and Y from 0 to 32767, wheel). iOS caches the report
-	  map per bond: after switching, forget the board on the iPhone and pair again.
+	  The report that the board sends for the pointer. A phone caches the
+	  report map per bond (iOS and Android both): after switching, forget the
+	  board on the phone and pair again.
+
+config APP_POINTER_ABSOLUTE
+	bool "Absolute mouse (the iPhone build)"
+	help
+	  Buttons, X and Y from 0 to 32767 of the screen as shown, wheel.
+
+config APP_POINTER_RELATIVE
+	bool "Relative mouse"
+	help
+	  Buttons, dX, dY, wheel. It cannot aim: tap, move, longpress, drag,
+	  flick and home are refused.
+
+config APP_POINTER_TOUCH
+	bool "Touch screen with one finger (the Android build)"
+	help
+	  Tip, X and Y from 0 to 32767 of the phone's natural orientation,
+	  contact id. Android gives an absolute mouse no pointer, and takes this
+	  report as a touch screen. It has no wheel: scroll is refused.
+
+endchoice
 
 config APP_HANG_DRILL
 	bool "Test build: the command worker hangs while a button is held"

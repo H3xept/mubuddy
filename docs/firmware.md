@@ -1,9 +1,10 @@
 # Firmware design
 
 The firmware turns one text command, such as `7 tap 16384 16384`, into the HID
-reports that make an iPhone do the gesture. [protocol.md](protocol.md) defines
-the commands. This document describes the code behind them: the modules, the
-threads, and the rules that keep a press from staying down.
+reports that make an iPhone do the gesture, or an Android phone with the touch
+build. [protocol.md](protocol.md) defines the commands. This document describes
+the code behind them: the modules, the threads, and the rules that keep a press
+from staying down.
 
 ## Modules
 
@@ -142,14 +143,28 @@ The worker and the serial link start before Bluetooth. When Bluetooth fails to
 start, the host can still read the `log` line with the cause and can still
 send `bootloader` to flash a fix.
 
-## What iOS remembers
+## The three builds
+
+The Kconfig choice `APP_POINTER` selects the pointer report. The keyboard and
+the consumer control reports are the same in every build.
+
+| Build | Make target | Pointer report | `info` |
+| --- | --- | --- | --- |
+| Absolute mouse, the default, for the iPhone | `make build` | buttons, X and Y from 0 to 32767, wheel | `ptr=abs` |
+| Relative mouse | `make build-rel` | buttons, dX, dY, wheel | `ptr=rel` |
+| Touch screen, for Android | `make build-touch` | tip, X and Y from 0 to 32767, contact id | `ptr=touch` |
+
+## What the phone remembers
 
 iOS reads the report map and the GATT layout once, when it bonds, and uses its
 copy on every later connection. Firmware with a different report map therefore
 behaves as the old one did until the phone forgets the board (AssistiveTouch >
-Devices, and Settings > Bluetooth) and pairs again. The two pointer variants
-differ in the report map, so a switch between `make build` and `make build-rel`
-needs the same step.
+Devices, and Settings > Bluetooth) and pairs again. The three builds differ in
+the report map, so a switch between `make build`, `make build-rel` and
+`make build-touch` needs the same step. Android's Bluetooth stack also stores
+the report map of a bond (`btif_hh`), and Zephyr's GATT database hash does not
+cover the report map's bytes: after a switch, forget the board on the Android
+phone too, and pair again.
 
 The absolute pointer is the default: X and Y are screen fractions from 0 to
 32767, so a tap aims without knowledge of where the pointer is. iOS ignores
@@ -167,6 +182,53 @@ command service's handles alone. Service Changed (`CONFIG_BT_GATT_SERVICE_CHANGE
 and the GATT database hash tell a bonded central when the table changed, but
 iOS keeps the HID report map of the bond: forget the board and pair again.
 
+## The touch build
+
+Android gives an absolute mouse no pointer: its input reader makes a pointer
+of relative axes, or of a touch with absolute axes. So the Android build
+reports a touch screen with one finger in place of the mouse. Its report has
+the absolute mouse's 6-byte layout: the tip (bit 0), X and Y from 0 to 32767,
+and a contact id, always 0, in the place of the wheel. Each part of the report
+map has a reason, read in the Linux sources (`hid-core.c`, `hid-input.c`,
+`hid-multitouch.c`) and Android's `EventHub.cpp` and `TouchInputMapper.cpp`:
+
+- The Contact Identifier puts the device into Linux's multitouch group, so the
+  hid-multitouch driver takes it. That driver marks a Touch Screen
+  application as a direct device (`INPUT_PROP_DIRECT`), and Android makes a
+  touch screen of a direct device. Without the contact id, the generic
+  hid-input driver sets no such property, and Android makes a touchpad with a
+  pointer.
+- The report has no Button usage: hid-multitouch makes a touchpad of a Touch
+  Screen application with a button.
+- The report has no Contact Count. With one contact field, hid-multitouch
+  treats each report as a complete frame.
+- The report has no wheel. hid-multitouch takes only a few applications (touch
+  screen, touchpad, pen, keyboard, system and consumer control), so a mouse
+  collection for a wheel would get lost. `scroll` therefore fails with `err not
+  in this pointer build`; a `drag` scrolls.
+
+The units follow the phone's natural orientation, not the screen as shown.
+Android maps a touch screen to the default display and turns the touch with
+the display. In landscape the Android app turns each point into natural units
+(`protocol.md`, "Coordinates").
+
+The gestures are those of the absolute mouse, with the same timing. The moves
+without a press draw nothing, since a touch screen has no hover. `home` swipes
+up from the bottom edge of the natural orientation; in landscape that is a
+side edge. The Android app does not send `home`.
+
+Checked on the API 35 emulator: the AOSP `hid` shell tool created a Bluetooth
+uhid device with this report map, taken from `hid.c`, and the reports of
+`actions.c`. The real hid-multitouch driver and input reader took it as a
+touch screen (`dumpsys input`: `TOUCH | TOUCH_MT | EXTERNAL`, device type
+`TOUCH_SCREEN`). A tap opened a Settings row, a 900 ms longpress opened an app
+icon's menu, a 1000 px drag moved a list by 931 px and stopped, a flick flung
+it, `key cmd+escape` went back, and `type` filled the search field. Not checked
+there: the Bluetooth link (HID over GATT, encryption, the subscription) and a
+phone maker's kernel. hid-multitouch takes the keyboard and the consumer
+control collections from Linux 4.10; on an older kernel the touch works and the
+keys are lost. The Android GKI kernels have `CONFIG_HID_MULTITOUCH=y`.
+
 ## The pairing window
 
 `pairing_accept()` in `main.c` refuses every pairing while the window is closed
@@ -174,6 +236,11 @@ iOS keeps the HID report map of the bond: forget the board and pair again.
 `PAIR_WINDOW_MS` (120 s) after the start, or while the board has no bond
 (`pair_window_open()` in `status.c`). A bonded phone does not pair again when it
 reconnects: it encrypts with its stored keys, and the window does not apply.
+
+The board keeps up to 3 bonds (`CONFIG_BT_MAX_PAIRED`), so an iPhone and an
+Android phone fit without `unpair`. Firmware before 0.4.0 keeps 2: after a
+flash back to it, the third stored bond can be lost, and that phone must
+forget the board and pair again.
 
 ## Flash layout and the bootloader
 
@@ -189,6 +256,7 @@ and waits for the new firmware to answer `info`.
 
 ## Known gaps
 
+- The touch build has not run on an Android phone. Its report map and gestures ran only through uhid on the API 35 emulator ("The touch build"), so the Bluetooth link to Android (HID over GATT, the bond, the reconnection, the release after a disconnect) is not checked.
 - A `home` swipe stayed held once on 0.3.1, and its cause is not established. On 9 December 2026, after 1 of 7 `home` commands, the card of the app in front stopped at 15 % of the screen height, where the stroke ends, and stayed there. `info` showed `buttons=0`, and `reset` changed nothing; the card went away when the board was unplugged. `act_home` and `act_flick` sent the press and the first step 0 ms apart, and the lift 8 ms after the last step. So each could travel in one connection event with a move, as in run 1 of the drags below. Since 0.3.2, both wait `PRESS_MS` (30 ms) after the press and `LIFT_MS` (20 ms) more before the lift. On 0.3.2, 10 of 10 `home` commands left Safari, and no swipe stayed held. At a rate of 1 in 7, 10 good swipes in a row have a chance of about 21 %, so these runs do not prove the fix. `docs/spikes.md` has both runs. The app does not rely on the swipe: it checks the screen after each `home` (`docs/protocol.md` section 3).
 - The board advertises at any time, also when the pairing window is closed.
 - The USB vendor and product IDs are Zephyr's sample values, and the Device Information PnP IDs are Nordic's sample values.

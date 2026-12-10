@@ -20,6 +20,8 @@ enum {
 
 #if defined(CONFIG_APP_POINTER_RELATIVE)
 #define MOUSE_REP_LEN 4 /* buttons, dX, dY, wheel */
+#elif defined(CONFIG_APP_POINTER_TOUCH)
+#define MOUSE_REP_LEN 6 /* tip, X lo, X hi, Y lo, Y hi, contact id */
 #else
 #define MOUSE_REP_LEN 6 /* buttons, X lo, X hi, Y lo, Y hi, wheel */
 #endif
@@ -46,6 +48,25 @@ static const uint8_t report_map[] = {
 	0x95, 0x01, 0x75, 0x05, 0x81, 0x03, /*     padding */
 	0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x09, 0x38, /* X, Y, Wheel: relative */
 	0x15, 0x81, 0x25, 0x7F, 0x75, 0x08, 0x95, 0x03, 0x81, 0x06,
+	0xC0, 0xC0,
+#elif defined(CONFIG_APP_POINTER_TOUCH)
+	/* A touch screen with one finger, for Android, whose input reader gives an absolute mouse
+	 * no pointer. The Contact Identifier makes Linux bind hid-multitouch, which marks a Touch
+	 * Screen application as direct: Android then takes it as a touch screen, not a touchpad.
+	 * No Button usage (it would make a touchpad) and no Contact Count (with one contact, each
+	 * report is one frame). docs/firmware.md, "The touch build".
+	 */
+	0x05, 0x0D, 0x09, 0x04, 0xA1, 0x01, /* Digitizer, Touch Screen, Application */
+	0x85, 0x01,                         /*   Report ID 1 */
+	0x09, 0x22, 0xA1, 0x02,             /*   Finger, Logical */
+	0x09, 0x42, 0x15, 0x00, 0x25, 0x01, /*     Tip Switch */
+	0x75, 0x01, 0x95, 0x01, 0x81, 0x02,
+	0x95, 0x07, 0x81, 0x03,             /*     padding */
+	0x05, 0x01, 0x09, 0x30, 0x09, 0x31, /*     X, Y: absolute, 0-32767 */
+	0x26, 0xFF, 0x7F, 0x35, 0x00, 0x46, 0xFF, 0x7F,
+	0x75, 0x10, 0x95, 0x02, 0x81, 0x02,
+	0x05, 0x0D, 0x09, 0x51, 0x25, 0x01, /*     Contact Identifier: always 0 */
+	0x75, 0x08, 0x95, 0x01, 0x81, 0x02,
 	0xC0, 0xC0,
 #else
 	/* The absolute mouse that upstream ESP32 iPhone Agent runs on iOS. */
@@ -190,6 +211,14 @@ bool hid_pointer_absolute(void)
 	return !IS_ENABLED(CONFIG_APP_POINTER_RELATIVE);
 }
 
+const char *hid_pointer_name(void)
+{
+	if (IS_ENABLED(CONFIG_APP_POINTER_RELATIVE)) {
+		return "rel";
+	}
+	return IS_ENABLED(CONFIG_APP_POINTER_TOUCH) ? "touch" : "abs";
+}
+
 uint8_t hid_buttons(void)
 {
 	return buttons;
@@ -238,7 +267,12 @@ static int send_mouse(int8_t dx, int8_t dy, int8_t wheel)
 	r[0] = buttons;
 	sys_put_le16(abs_x, &r[1]);
 	sys_put_le16(abs_y, &r[3]);
+#if defined(CONFIG_APP_POINTER_TOUCH)
+	ARG_UNUSED(wheel);
+	r[5] = 0; /* the contact id of the one finger */
+#else
 	r[5] = (uint8_t)wheel;
+#endif
 #endif
 	int err = send_report(REP_MOUSE, r, sizeof(r));
 
@@ -280,10 +314,12 @@ int hid_mouse_buttons(uint8_t b)
 	return err;
 }
 
+#if !defined(CONFIG_APP_POINTER_TOUCH)
 int hid_mouse_wheel(int8_t wheel)
 {
 	return send_mouse(0, 0, wheel);
 }
+#endif
 
 int hid_keyboard(uint8_t modifiers, uint8_t usage)
 {
