@@ -62,14 +62,24 @@ public struct VisionScreenReader: ScreenReader {
     /// Throws `PhoneError` when `work` is not done after `limit`, and `CancellationError` when the task is
     /// cancelled first; `work` goes on by itself then.
     static func offPool<T: Sendable>(limit: Duration, _ work: @escaping @Sendable () throws -> T) async throws -> T {
+        try Task.checkCancellation()
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: limit)
         let (results, continuation) = AsyncStream.makeStream(of: Result<T, any Error>?.self)
-        DispatchQueue.global(qos: .userInitiated).async { continuation.yield(Result { try work() }) }
+        DispatchQueue.global(qos: .userInitiated).async {
+            guard clock.now < deadline else { continuation.yield(nil); return }
+            let result = Result { try work() }
+            // The timer can be scheduled late under load. A late worker must still lose the deadline race.
+            continuation.yield(clock.now < deadline ? result : nil)
+        }
         let timer = Task {
-            try? await Task.sleep(for: limit)
+            do { try await clock.sleep(until: deadline) }
+            catch { return }
             continuation.yield(nil)
         }
-        defer { timer.cancel() }
+        defer { timer.cancel(); continuation.finish() }
         for await result in results {
+            try Task.checkCancellation()
             guard let result else { throw PhoneError("the text of the screenshot was not read within \(limit)") }
             return try result.get()
         }

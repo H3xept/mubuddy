@@ -1,7 +1,8 @@
 # iOS verification — 10 December 2026
 
-The app builds for the iOS simulator and for a device without signing. All 432 Swift package tests pass on a
-GitHub-hosted Mac. An iPhone 17 Pro simulator launches and reopens the app with its synthetic local note and
+The app builds for the iOS simulator and for a device without signing. Native build and Swift package test
+evidence is recorded below; use the latest CI run for the current aggregate result. An iPhone 17 Pro simulator
+launches and reopens the app with its synthetic local note and
 original audio intact; both Notes-library screenshots have been visually inspected. Physical-device installation,
 microphone/background recording, native playback, and TestFlight distribution remain unverified.
 
@@ -40,7 +41,7 @@ explicitly. They supplement the repository's required full-Xcode checks; they do
 | BoardKit | 53 tests pass. |
 | Simulator rig | 19 tests pass. |
 | FrameKit | 96 tests pass on the hosted Mac. The earlier local Darwin-notification failure does not recur there. |
-| AgentKit | 248 tests pass on the hosted Mac. The earlier local file-coordination and Vision failures do not recur there. |
+| AgentKit | A native 248-test suite passed. A later loaded run exposed the OCR deadline race below; the current package has 250 tests, with four focused deadline/cancellation checks passing locally after its fix. |
 | `tools/verify_notes_audio.py` | Pass: Python's ZIP reader validates a production backup; independent writer/reader processes export and restore it with audio, transcript, markers, and clip metadata intact. Original AAC bytes are unchanged; restored original and 0.75-second clip decode to non-silent PCM. Log: `build/setup/notes-portability-probe.log`. |
 | New Notes screens, including Your data | Type-check with warnings treated as errors against the installed iOS 18 Mac Catalyst compatibility SDK. This is not a native iOS build or a visual check. Log: `build/setup/notes-data-ui-catalyst.log`. |
 | Webhook smoke check | Success response works; a 307 redirect does not receive a second request or forward the selected note. |
@@ -68,6 +69,19 @@ Its standalone audio-verifier log exposed a compiler SDK-selection failure, mask
 pipeline. The follow-up explicitly selects the host macOS SDK and macOS 15 deployment target, uses Bash with
 `pipefail`, logs each simulator command, and bounds the simulator check. Read the latest run before asserting that
 the complete workflow passes. The independent audio/ZIP probe passes locally with this compiler fix.
+
+## OCR deadline regression
+
+A later native run failed `aReadThatIsNotDoneAfterTheLimitThrows`: a half-second worker returned a result despite
+a 50 ms limit. The timer originally began a relative sleep only when its task was scheduled, so a delayed timer
+could admit late work. The reader now captures one monotonic deadline before scheduling, checks it at worker
+start/completion, and sleeps until that same deadline. Cancellation is checked before scheduling and returning;
+the stream is finished when the caller ends.
+
+The existing timeout test remains in place. Two additional tests cover an already expired deadline and cancellation.
+All four focused reader deadline/cancellation tests pass through the installed Command Line Tools. The expanded
+native suite is 434 tests; its full run and both iOS builds are required in the latest CI check. A model-driven
+simulator agent goal was not run for this utility fix; the CI suite includes real Vision-frame and warm-up tests.
 
 ## Data access implementation
 
