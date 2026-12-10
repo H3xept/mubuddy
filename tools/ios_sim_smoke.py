@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Launch a fresh simulator app with synthetic local notes; retain screenshots and relaunch evidence."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import time
+import uuid
+
+ROOT = Path(__file__).resolve().parents[1]
+BUNDLE = "com.leonardocascianelli.hidphone"
+
+
+def simctl(*arguments, capture=False):
+    return subprocess.run(["xcrun", "simctl", *map(str, arguments)], check=True,
+                          text=True, stdout=subprocess.PIPE if capture else None).stdout
+
+
+def main():
+    app = ROOT / "build/ios-sim/Build/Products/Debug-iphonesimulator/HIDPhone.app"
+    if not app.is_dir():
+        raise SystemExit("Build the simulator app with make ios-sim-build first.")
+    evidence = ROOT / "build/setup"
+    evidence.mkdir(parents=True, exist_ok=True)
+    inventory = json.loads(simctl("list", "devices", "available", "--json", capture=True))
+    candidates = [device for runtime, devices in inventory["devices"].items()
+                  if ".iOS-" in runtime for device in devices
+                  if device.get("isAvailable") and device["name"].startswith("iPhone")]
+    if not candidates:
+        raise SystemExit("No available iPhone simulator runtime is installed.")
+    device = next((item for item in candidates if item["state"] == "Booted"), candidates[0])
+    udid = device["udid"]
+    if device["state"] != "Booted":
+        simctl("boot", udid)
+    simctl("bootstatus", udid, "-b")
+    simctl("install", udid, app)
+    container = Path(simctl("get_app_container", udid, BUNDLE, "data", capture=True).strip())
+    notes = container / "Library/Application Support/Notes"
+    fixture = ROOT / "ios/Packages/NotesKit/Tests/NotesKitTests/Fixtures/recording.m4a"
+    note_id = str(uuid.uuid4()).upper()
+    folder = notes / note_id
+    folder.mkdir(parents=True)
+    epoch = time.time() - 978307200
+    note = {
+        "id": note_id, "title": "Your data, your tools", "body": "A synthetic local note. No account or model configured.",
+        "createdAt": epoch, "updatedAt": epoch,
+        "audio": {"duration": 4, "waveform": [0.1, 0.5, 0.9, 0.3, 0.6]},
+        "markers": [{"id": str(uuid.uuid4()).upper(), "time": 1, "label": "Useful moment"}],
+    }
+    (folder / "note.json").write_text(json.dumps(note))
+    shutil.copyfile(fixture, folder / "recording.m4a")
+    original = hashlib.sha256(fixture.read_bytes()).hexdigest()
+    launches = []
+    for index in range(2):
+        output = simctl("launch", "--terminate-running-process", udid, BUNDLE, capture=True)
+        launches.append(output.strip())
+        time.sleep(4)
+        simctl("io", udid, "screenshot", evidence / f"cloud-notes-launch-{index + 1}.png")
+        processes = simctl("spawn", udid, "launchctl", "list", capture=True)
+        running = [line for line in processes.splitlines() if f"UIKitApplication:{BUNDLE}[" in line
+                   and line.split()[0].isdigit()]
+        if not running:
+            raise RuntimeError("The app exited after launch; inspect the simulator screenshots and logs.")
+        assert json.loads((folder / "note.json").read_text()) == note
+        assert hashlib.sha256((folder / "recording.m4a").read_bytes()).hexdigest() == original
+    summary = {"device": device["name"], "udid": udid, "launches": launches,
+               "savedAudioSHA256": original, "syntheticNoteID": note_id,
+               "limitations": ["Screenshots need visual inspection.", "Microphone/background capture and native playback are not tested."]}
+    (evidence / "cloud-ios-smoke.json").write_text(json.dumps(summary, indent=2))
+    print("PASS: app launched twice; synthetic local note and original audio survived relaunch.")
+
+
+if __name__ == "__main__":
+    os.environ.setdefault("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")
+    main()

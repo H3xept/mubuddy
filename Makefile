@@ -36,7 +36,7 @@ NEED_SIM_PHONE = @test -n '$(SIM_PHONE)' || { echo 'Set SIM_PHONE=<UDID>, a boot
 
 C_FILES := $(wildcard firmware/src/*.[ch] firmware/tests/host/*.[ch] firmware/tests/host/stubs/zephyr/*.h firmware/tests/host/stubs/zephyr/sys/*.h)
 
-.PHONY: help check test build build-rel format format-check flash clean ios-generate ios-provision ios-build ios-compile ios-install ios-test ios-sim-build ios-sim-install sim-serve sim-run
+.PHONY: help check test build build-rel format format-check flash clean ios-generate ios-provision ios-build ios-compile ios-install ios-test ios-sim-build ios-sim-install ios-doctor ios-archive ios-export ios-upload sim-serve sim-run
 
 help: ## List the targets
 	@awk -F':.*## ' '/^[a-z-]+:.*## /{printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -62,13 +62,14 @@ flash: build ## Flash build/abs onto the connected board (macOS)
 	uv run tools/flash.py $(BUILD)/abs/zephyr/zephyr.uf2
 
 ios-test: ## Tests of the Swift packages under ios/Packages and of the simulator rig (seconds, on the Mac)
+	cd ios/Packages/NotesKit && $(XCODE) swift test
 	cd ios/Packages/FrameKit && $(XCODE) swift test
 	cd ios/Packages/AgentKit && $(XCODE) swift test
 	cd ios/Packages/BoardKit && $(XCODE) swift test
 	cd ios/Sim && $(XCODE) swift test
 
 ios-generate: ## Write ios/HIDPhone.xcodeproj from ios/project.yml
-	cd ios && xcodegen generate
+	python3 tools/ios_generate.py
 
 ios-provision: ios-generate ## Build once in the Xcode app, which creates or renews the provisioning profiles
 	osascript tools/xcode_gui_build.applescript $(abspath ios/HIDPhone.xcodeproj) $(IOS_DEVICE)
@@ -92,6 +93,21 @@ ios-sim-build: ios-generate ## Build the app for the iOS simulator, which also c
 ios-sim-install: ios-sim-build ## Install the app on the booted simulator IOS_SIM and launch it
 	$(XCODE) xcrun simctl install '$(IOS_SIM)' $(IOS_SIM_APP)
 	$(XCODE) xcrun simctl launch --terminate-running-process '$(IOS_SIM)' com.leonardocascianelli.hidphone
+
+# Keep the archive's owner explicit: the repository's Personal Team is not assumed to be a distribution team.
+export IOS_TEAM IOS_BUILD_NUMBER IOS_ARCHIVE_PATH
+
+ios-doctor: ## Check Xcode, simulator runtimes, connected devices, and visible signing identities
+	python3 tools/ios_release.py doctor
+
+ios-archive: ios-generate ## Archive for the selected paid team: IOS_TEAM=<team> IOS_BUILD_NUMBER=<new build>
+	python3 tools/ios_release.py archive
+
+ios-export: ## Export a signed archive to an App Store Connect IPA: IOS_TEAM=<team>
+	python3 tools/ios_release.py export
+
+ios-upload: ## Upload the verified signed archive to App Store Connect: IOS_TEAM=<team>
+	python3 tools/ios_release.py upload
 
 sim-serve: ## Run the simulator rig on SIM_PHONE: frames on :8765, board on :8766 (docs/simulator.md)
 	$(NEED_SIM_PHONE)

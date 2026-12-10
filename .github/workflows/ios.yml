@@ -1,0 +1,93 @@
+name: iOS
+
+on:
+  pull_request:
+    paths:
+      - 'ios/**'
+      - 'tools/ios_*'
+      - 'tools/notes_storage_probe.swift'
+      - 'tools/verify_notes_audio.py'
+      - 'Makefile'
+      - '.github/workflows/ios.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-ios:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare Xcode and tools
+        id: tools
+        run: |
+          xcodebuild -version
+          brew install xcodegen ffmpeg
+          mkdir -p build/setup
+
+      - name: Swift package tests
+        id: packages
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        continue-on-error: true
+        run: make ios-test 2>&1 | tee build/setup/cloud-ios-tests.log
+
+      - name: Audio and backup interoperability
+        id: audio
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        continue-on-error: true
+        run: python3 tools/verify_notes_audio.py 2>&1 | tee build/setup/cloud-notes-audio.log
+
+      - name: Build iOS simulator app
+        id: simulator
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        continue-on-error: true
+        run: make ios-sim-build 2>&1 | tee build/setup/cloud-ios-sim-build.log
+
+      - name: Compile iOS device app without signing
+        id: device
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        continue-on-error: true
+        run: make ios-compile 2>&1 | tee build/setup/cloud-ios-compile.log
+
+      - name: Launch and reopen the app on an iPhone simulator
+        id: smoke
+        if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
+        continue-on-error: true
+        run: python3 tools/ios_sim_smoke.py 2>&1 | tee build/setup/cloud-ios-smoke.log
+
+      - name: Retain build and simulator evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-verification
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            build/setup/cloud-*
+            build/ios-sim/Build/Products/Debug-iphonesimulator/HIDPhone.app
+
+      - name: Require every native check to pass
+        if: ${{ !cancelled() }}
+        env:
+          TOOLS_RESULT: ${{ steps.tools.outcome }}
+          PACKAGE_RESULT: ${{ steps.packages.outcome }}
+          AUDIO_RESULT: ${{ steps.audio.outcome }}
+          SIMULATOR_RESULT: ${{ steps.simulator.outcome }}
+          DEVICE_RESULT: ${{ steps.device.outcome }}
+          SMOKE_RESULT: ${{ steps.smoke.outcome }}
+        run: |
+          python3 - <<'PY'
+          import os
+          names = ['TOOLS', 'PACKAGE', 'AUDIO', 'SIMULATOR', 'DEVICE', 'SMOKE']
+          results = {name: os.environ[name + '_RESULT'] for name in names}
+          for name, result in results.items():
+              print(f'{name}: {result}')
+          if any(result != 'success' for result in results.values()):
+              raise SystemExit(1)
+          PY

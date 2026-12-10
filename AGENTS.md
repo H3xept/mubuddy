@@ -5,6 +5,27 @@ A host sends text commands to the board, and the board sends HID reports to the 
 An iOS app captures the phone's screen and serves it as JPEG frames over HTTP.
 The app also runs the agent loop: a model reads a screenshot, decides one action, and the board carries it out.
 
+## Product principle: user control and model independence
+
+People must have full access to the data this app collects from their devices or generates for them. They choose
+how to keep, inspect, edit, export, delete, and process it. Access to their data and the core recorder must not depend
+on our LLMs, our backend, an account with us, or an AI subscription.
+
+- Preserve original recordings alongside notes, transcripts, timestamps, markers, clips, and their relationships.
+  An AI-generated result must never be the only accessible version of the source data.
+- Provide documented, standard file formats and complete library export and restore. Include the original media
+  and structured metadata; sharing individual audio or text files alone does not meet this requirement.
+- Let people use their own tools, scripts, Shortcuts, services, and compatible model endpoints, including local or
+  self-hosted services. Model-assisted features may require a suitable model, but must not require our provider.
+- Keep capture, playback, editing, search, and data access usable without configuring an LLM. Data must remain
+  accessible if our services are unavailable or the person stops using them.
+- Outbound processing follows the person's selected destinations and permissions. Never silently route data to
+  our models or substitute a cloud provider when a chosen local service is unavailable.
+
+These are implementation requirements, not a statement that every path is already complete. `docs/notes.md`
+records current recorder access and the remaining portability work. They cover app-held data within the platform's
+permissions; they do not imply unrestricted access to other apps' private data.
+
 ## Map
 
 | Path | Content |
@@ -17,6 +38,7 @@ The app also runs the agent loop: a model reads a screenshot, decides one action
 | `ios/BroadcastExtension/` | The broadcast upload extension: captures the screen and runs the frame server. |
 | `ios/Packages/FrameKit/` | The frame server, its client, and the capture decisions that need no device, with tests. |
 | `ios/Packages/AgentKit/` | The agent loop and its three seams, with tests: `Decider` (which action comes next), `Locator` (where an element is) and `Phone` (carry out the action, return the next screenshot). Its README gives the shape and how to add a control method. |
+| `ios/App/Notes/`, `ios/Packages/NotesKit/` | Local voice/written notes, playback, saved clips, on-device transcription, and explicit sends to webhooks and iOS Shortcuts. `docs/notes.md` describes the storage and outbound payload. |
 | `ios/Packages/BoardKit/` | The app's Bluetooth link to the board: the client side of the board command protocol and its coordinates, with tests. |
 | `ios/Probes/BoardProbe/` | A separate app, with its own Xcode project and bundle ID, that measures BoardKit on the phone. |
 | `ios/Sim/` | The simulator rig `simphone`: it makes an iOS simulator look like the phone hardware (frame API and an emulated board on TCP), and runs the agent loop on a simulator without the app. |
@@ -34,6 +56,8 @@ The app also runs the agent loop: a model reads a screenshot, decides one action
 - A control method, a model role, or the loop's rules (stop, stuck, ask the user, give up): `ios/Packages/AgentKit/README.md`.
 - A run on the simulator, with the app or without it: `docs/simulator.md`. It also lists what the simulator cannot prove.
 - Signing, provisioning, or a way to watch the phone from the Mac: `docs/spikes.md`. It also records each case where the phone did something the plan did not expect.
+- Local notes, audio clips, or outbound note connections: `docs/notes.md`.
+- Local Xcode/team setup and TestFlight commands: `docs/ios-release.md`. `docs/ios-verification.md` records the latest checked results and remaining native-device checks.
 - A dimension of the card, a pocket, or the wiring between the bought parts: `cad/README.md`. `uv run cad/shell.py` rebuilds `cad/out/` and exits with status 1 when a check in `cad/out/checks.md` fails.
 
 ## Verify loop
