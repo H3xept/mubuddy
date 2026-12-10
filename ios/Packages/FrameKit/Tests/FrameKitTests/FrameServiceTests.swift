@@ -94,7 +94,7 @@ import Testing
         let store = FrameStore(now: clock.function)
         let service = makeService(store: store)
         publish(store, 1)
-        publish(store, 2, width: 600, height: 1300)
+        publish(store, 2, width: 600, height: 1300, orientation: .right)
         clock.advance(.milliseconds(42))
         let reply = await service.respond(to: request("/frame.jpg"))
         guard case .frame(let response) = reply else {
@@ -108,6 +108,7 @@ import Testing
         #expect(response.header("X-Frame-Age-Ms") == "42")
         #expect(response.header("X-Frame-Width") == "600")
         #expect(response.header("X-Frame-Height") == "1300")
+        #expect(response.header("X-Frame-Orientation") == "right")
         let head = String(decoding: response.head, as: UTF8.self)
         #expect(head.hasPrefix("HTTP/1.1 200 OK\r\n"))
         #expect(head.contains("Content-Length: \(fakeJPEG(2).count)\r\n"))

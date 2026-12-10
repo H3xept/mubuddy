@@ -92,6 +92,7 @@ struct FrameService: Sendable {
             ("X-Frame-Age-Ms", "\(store.ageMs(of: encoded))"),
             ("X-Frame-Width", "\(encoded.width)"),
             ("X-Frame-Height", "\(encoded.height)"),
+            ("X-Frame-Orientation", encoded.orientation.rawValue),
         ], body: encoded.jpeg))
     }
 

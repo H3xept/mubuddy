@@ -1,6 +1,7 @@
 package com.leonardocascianelli.hidphone.agentkit
 
 import com.leonardocascianelli.hidphone.framekit.FrameClient
+import com.leonardocascianelli.hidphone.framekit.FrameOrientation
 import com.leonardocascianelli.hidphone.framekit.JpegFrame
 import com.leonardocascianelli.hidphone.framekit.ScreenChange
 import com.leonardocascianelli.hidphone.framekit.settle
@@ -59,9 +60,9 @@ class FramePhone internal constructor(
     /** Gets what each action's time went into: `commands`, `launch`, `settle`, `home`. Null: nothing is traced. */
     var trace: StepTrace? = null
 
-    /** Where the last action left the mouse pointer, as far as the phone knows. */
+    /** The orientation of the frame that [screenshot] returned last: the screen that the model saw. */
     @Volatile
-    private var pointer: ScreenPoint? = null
+    private var shownOrientation: FrameOrientation? = null
 
     /** How long each wait of an action lasts. */
     internal data class Waits(
@@ -76,10 +77,6 @@ class FramePhone internal constructor(
         /** The quiet time after `open_app`. An app that loads pauses longer than an animation: Settings on the rig
          * sent its launch in bursts 0.8 s apart. */
         val launchQuiet: Duration = 1.seconds,
-        /** The quiet time when the first frame after an action changed nothing but the pointer's place. The pointer
-         * moves at once and the screen's own change can follow up to 0.6 s after the board's reply, so the shorter
-         * [settleQuiet] could end the wait between the two. */
-        val pointerQuiet: Duration = 800.milliseconds,
         /** The wait of the check after a `home`. On the iPhone 16, Safari left the screen 0.78 to 0.90 s after the
          * board's reply (docs/spikes.md), so the bound of 1.5 s covers the animation, and the home screen does not
          * load in bursts as an app does: a quiet time of 0.5 s ends the animation. Twice the bound is what a `home`
@@ -90,14 +87,18 @@ class FramePhone internal constructor(
 
     override suspend fun screenshot(): Screenshot {
         val frame = framesCall { frames.frame(0, FIRST_FRAME_WAIT) } ?: throw PhoneError(noFrames)
+        shownOrientation = frame.orientation
         return frame.screenshot
     }
 
     /**
      * Runs the steps of [action] and returns the first result that is not ok at once: the next screenshot shows what
      * it did. Otherwise waits until the screen is quiet, counting only the frames that [ScreenWatch] counts as a
-     * change since the frame before the action; [ActionResult.Unchanged] when none arrived within the bound. On the
-     * phone a tap moves the mouse pointer, so a tap is almost never unchanged.
+     * change since the frame before the action; [ActionResult.Unchanged] when none arrived within the bound.
+     *
+     * The points of an action lie on the last screenshot, so the planner turns them with that screenshot's
+     * orientation (the newest frame's before the first screenshot). When the newest frame has another orientation,
+     * an action with points fails with [TURNED_SINCE_SCREENSHOT] and sends nothing: its points would land elsewhere.
      *
      * A `wait` is never unchanged. After its pause it compares the newest frame with the frame before, and waits for
      * a quiet screen only when that frame counts as a change: on a still screen the bound would only make it longer,
@@ -112,15 +113,8 @@ class FramePhone internal constructor(
      */
     override suspend fun perform(action: AgentAction): ActionResult {
         val guarded = when (action) {
-            AgentAction.Home -> {
-                // The key of `home` leaves the app, and the user may move the pointer in the app that opens.
-                pointer = null
-                return home()
-            }
-            is AgentAction.OpenApp -> {
-                pointer = null
-                return openApp(action.appName)
-            }
+            AgentAction.Home -> return home()
+            is AgentAction.OpenApp -> return openApp(action.appName)
             is AgentAction.Wait -> false
             else -> {
                 if (inOwnApp()) return REFUSED_IN_OWN_APP
@@ -128,13 +122,10 @@ class FramePhone internal constructor(
             }
         }
         val before = latestFrame()
-        val pointerBefore = pointer
-        val pointerAfter = pointer(action) ?: pointerBefore
-        val watch = ScreenWatch(codec, before, pointerBefore, pointerAfter)
-        // A command that failed can leave the pointer anywhere on its way.
-        pointer = null
-        run(ActionPlanner.steps(action), guarded)?.let { return it }
-        pointer = pointerAfter
+        val orientation = shownOrientation ?: before?.orientation ?: FrameOrientation.UP
+        if (hasPoints(action) && before != null && before.orientation != orientation) return TURNED_SINCE_SCREENSHOT
+        val watch = ScreenWatch(codec, before)
+        run(ActionPlanner.steps(action, orientation), guarded)?.let { return it }
         if (action is AgentAction.Wait) {
             val newest = latestFrame()
             if (newest == null || newest.seq == before?.seq || !watch.counts(newest)) return ActionResult.Ok
@@ -253,27 +244,20 @@ class FramePhone internal constructor(
 
     /**
      * Waits until the screen is quiet after an action, counting the frames after [seq] that [watch] counts.
-     * [ActionResult.Unchanged] when none came within the bound. The quiet time is [quiet], or [Waits.pointerQuiet] if
-     * that is longer and the first counted frame changed only the pointer's place. So the wait has two parts: up to
-     * the first counted frame, and from that frame to the quiet screen.
+     * [ActionResult.Unchanged] when none came within the bound. The wait has two parts: up to the first counted
+     * frame, and from that frame to the quiet screen, [quiet] long.
      */
     private suspend fun settle(seq: Long, watch: ScreenWatch, quiet: Duration): ActionResult {
         val start = TimeSource.Monotonic.markNow()
         var lastCounted = start
         fun seconds(mark: TimeSource.Monotonic.ValueTimeMark): Double = (mark - start).toDouble(DurationUnit.SECONDS)
         fun traced(end: String, first: TimeSource.Monotonic.ValueTimeMark?) {
-            val numbers = mutableMapOf(
-                "seen" to watch.seen.toDouble(),
-                "counted" to watch.counted.toDouble(),
-                "spot_ignored" to watch.ignoredAtSpot.toDouble(),
-            )
-            val labels = mutableMapOf("end" to end)
+            val numbers = mutableMapOf("seen" to watch.seen.toDouble(), "counted" to watch.counted.toDouble())
             if (first != null) {
                 numbers["first_s"] = seconds(first)
                 numbers["last_s"] = seconds(lastCounted)
-                labels["first"] = if (watch.firstWasPointerOnly) "pointer" else "screen"
             }
-            trace?.add("settle", start, numbers, labels)
+            trace?.add("settle", start, numbers, mapOf("end" to end))
         }
         val first = framesCall { frames.settle(seq, waits.settleBound, Duration.ZERO) { watch.counts(it) } }
         if (first !is ScreenChange.Settled) {
@@ -282,9 +266,8 @@ class FramePhone internal constructor(
         }
         val firstAt = TimeSource.Monotonic.markNow()
         lastCounted = firstAt
-        val quietTime = if (watch.firstWasPointerOnly) maxOf(quiet, waits.pointerQuiet) else quiet
         val rest = framesCall {
-            frames.settle(first.frame, waits.settleBound - (firstAt - start), quietTime) {
+            frames.settle(first.frame, waits.settleBound - (firstAt - start), quiet) {
                 if (!watch.counts(it)) return@settle false
                 lastCounted = TimeSource.Monotonic.markNow()
                 true
@@ -328,13 +311,19 @@ class FramePhone internal constructor(
                 "open_app or home",
         )
 
-        /** Where [action] leaves the mouse pointer; null for an action that does not move it. */
-        private fun pointer(action: AgentAction): ScreenPoint? = when (action) {
-            is AgentAction.Tap -> ScreenPoint(action.x, action.y)
-            is AgentAction.Longpress -> ScreenPoint(action.x, action.y)
-            is AgentAction.Drag -> ScreenPoint(action.x2, action.y2)
-            is AgentAction.Swipe -> pointer(ActionPlanner.drag(action.direction))
-            else -> null
+        /**
+         * The result of an action with points when the screen turned since the screenshot that the model saw: its
+         * points lie on that screenshot, so they would land elsewhere.
+         */
+        val TURNED_SINCE_SCREENSHOT: ActionResult = ActionResult.Failed(
+            "the screen turned since the screenshot, so nothing was sent. Choose the action again on the new " +
+                "screenshot",
+        )
+
+        /** Whether [action] touches points of the screen. */
+        private fun hasPoints(action: AgentAction): Boolean = when (action) {
+            is AgentAction.Tap, is AgentAction.Longpress, is AgentAction.Drag, is AgentAction.Swipe -> true
+            else -> false
         }
     }
 }
@@ -343,40 +332,20 @@ private val JpegFrame.screenshot: Screenshot get() = Screenshot(jpeg, width, hei
 
 /**
  * Tells which frames of a settle wait show a change of the screen, by [SameScreen.changedCells] against the frames
- * that counted before. Three kinds of frame neither start nor restart the quiet time:
+ * that counted before. Two kinds of frame neither start nor restart the quiet time:
  * - the same screen again: on a still screen the capture can send it again;
- * - a text cursor that blinks between two states;
- * - after the first counted frame, a change at the mouse pointer's place alone: the system dims and hides a pointer
- *   that rests, long after the action's own change.
+ * - a text cursor that blinks between two states.
  *
  * @param reference the frame before the action; null when the server had none, and then the first frame counts.
- * @param pointerBefore where the pointer was before the action; null when that is not known.
- * @param pointer where the action leaves the pointer; null when that is not known, and then no frame is taken as a
- *   change of the pointer alone.
  */
-internal class ScreenWatch(
-    private val codec: ImageCodec,
-    reference: JpegFrame?,
-    pointerBefore: ScreenPoint? = null,
-    pointer: ScreenPoint? = null,
-) {
+internal class ScreenWatch(private val codec: ImageCodec, reference: JpegFrame?) {
     private var last: SameScreen.Thumbnail? = reference?.let { SameScreen.Thumbnail.of(it.jpeg, codec) }
     private var beforeLast: SameScreen.Thumbnail? = null
 
-    /** The pointer's place after the action, and both of its places: the action moves it from one to the other. */
-    private val spot = pointer?.let { SameScreen.Spot(it.x, it.y) }
-    private val bothSpots = listOfNotNull(pointerBefore, pointer).map { SameScreen.Spot(it.x, it.y) }
-
-    /** The frames that [counts] got, those that counted, and those that changed the pointer's place alone. */
+    /** The frames that [counts] got, and those that counted. */
     var seen = 0
         private set
     var counted = 0
-        private set
-    var ignoredAtSpot = 0
-        private set
-
-    /** Whether the first counted frame changed nothing outside the pointer's two places. */
-    var firstWasPointerOnly = false
         private set
 
     /**
@@ -385,8 +354,7 @@ internal class ScreenWatch(
      * - A frame with no changed cell against the last counted one does not count.
      * - A frame with at most [BLINK_CELLS] changed cells against the last counted one, and none against the one
      *   before it, does not count: the screen went back, as at a cursor blink.
-     * - The first frame that passes these rules counts, also when only the pointer moved: the action did reach the
-     *   phone. A later frame whose changed cells all lie at the pointer's place does not count.
+     * - Any other frame counts.
      */
     fun counts(frame: JpegFrame): Boolean {
         seen += 1
@@ -398,14 +366,6 @@ internal class ScreenWatch(
             val beforeLast = beforeLast
             if (cells <= BLINK_CELLS && beforeLast != null && SameScreen.changedCells(beforeLast, thumbnail) == 0) {
                 return false
-            }
-            if (spot != null) {
-                if (counted == 0) {
-                    firstWasPointerOnly = SameScreen.changedCells(last, thumbnail, bothSpots) == 0
-                } else if (SameScreen.changedCells(last, thumbnail, listOf(spot)) == 0) {
-                    ignoredAtSpot += 1
-                    return false
-                }
             }
         }
         counted += 1

@@ -39,7 +39,7 @@ import Testing
         #expect(try await get("\(base)/frame.jpg").1.statusCode == 503)
         #expect(try await get("\(base)/frame.jpg", token: nil).1.statusCode == 401)
 
-        publish(store, 1, width: 590, height: 1280)
+        publish(store, 1, width: 590, height: 1280, orientation: .down)
         let (jpeg, frameResponse) = try await get("\(base)/frame.jpg")
         #expect(frameResponse.statusCode == 200)
         #expect(jpeg == fakeJPEG(1))
@@ -47,6 +47,7 @@ import Testing
         #expect(frameResponse.value(forHTTPHeaderField: "X-Frame-Seq") == "1")
         #expect(frameResponse.value(forHTTPHeaderField: "X-Frame-Width") == "590")
         #expect(frameResponse.value(forHTTPHeaderField: "X-Frame-Height") == "1280")
+        #expect(frameResponse.value(forHTTPHeaderField: "X-Frame-Orientation") == "down")
         #expect(frameResponse.value(forHTTPHeaderField: "X-Frame-Age-Ms") != nil)
 
         async let polled = get("\(base)/frame.jpg?after=1&wait=5000")

@@ -91,6 +91,9 @@ class CommandFailure(val reason: String) : Exception(reason) {
         fun unknownId() = CommandFailure("unknown id")
         fun usage(synopsis: String) = CommandFailure("usage: $synopsis")
 
+        /** A verb that the board's pointer build lacks, such as `scroll` on the touch build. */
+        fun notInThisPointerBuild() = CommandFailure("not in this pointer build")
+
         /** A `type` that stopped at a character with no US key, after [typed] of [total] bytes. */
         fun typed(typed: Int, total: Int) = CommandFailure("typed $typed of $total: bad argument")
 

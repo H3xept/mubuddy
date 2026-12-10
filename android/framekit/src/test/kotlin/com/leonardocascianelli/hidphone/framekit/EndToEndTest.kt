@@ -104,7 +104,7 @@ class EndToEndTest {
             assertEquals(503, http("$base/frame.jpg").status)
             assertEquals(401, http("$base/frame.jpg", token = null).status)
 
-            publish(store, 1, width = 590, height = 1280)
+            publish(store, 1, width = 590, height = 1280, orientation = FrameOrientation.DOWN)
             val frame = http("$base/frame.jpg")
             assertEquals(200, frame.status)
             assertContentEquals(fakeJpeg(1), frame.body)
@@ -112,6 +112,7 @@ class EndToEndTest {
             assertEquals("1", frame.headers["x-frame-seq"])
             assertEquals("590", frame.headers["x-frame-width"])
             assertEquals("1280", frame.headers["x-frame-height"])
+            assertEquals("down", frame.headers["x-frame-orientation"])
             assertNotNull(frame.headers["x-frame-age-ms"])
 
             val polled = async(kotlinx.coroutines.Dispatchers.IO) { http("$base/frame.jpg?after=1&wait=5000") }

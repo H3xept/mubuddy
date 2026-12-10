@@ -90,6 +90,7 @@ internal class FrameService(
                     "X-Frame-Age-Ms" to "${store.ageMs(encoded)}",
                     "X-Frame-Width" to "${encoded.width}",
                     "X-Frame-Height" to "${encoded.height}",
+                    "X-Frame-Orientation" to encoded.orientation.wire,
                 ),
                 encoded.jpeg,
             ),

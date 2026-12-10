@@ -33,7 +33,7 @@ class Board {
                 "info" -> {
                     Form.INFO.integers(rest)
                     val ms = uptime.inWholeMilliseconds
-                    Step.Reply(remember(id, "ok fw=sim ptr=abs ready=1 buttons=$buttons bonds=1 pair=0 up=$ms"))
+                    Step.Reply(remember(id, "ok fw=sim ptr=touch ready=1 buttons=$buttons bonds=1 pair=0 up=$ms"))
                 }
                 "result" -> {
                     val asked = Form.RESULT.integers(rest)[0]

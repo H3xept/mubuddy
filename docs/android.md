@@ -67,6 +67,13 @@ make android-install   # installs the debug app on ANDROID_SERIAL (default emula
 - **Actions.** `home` starts the home screen and `open_app` starts the app from the app itself, without the board;
   `back` is an action of its own; paste is `ctrl+v`; `find` reads the screen with ML Kit (`docs/protocol.md`
   section 3, "On Android"). The app reads one word at its start, so the first `find` does not wait for ML Kit to load.
+- **Points.** The board runs the touch build (`ptr=touch`), whose units follow the phone's natural (portrait)
+  orientation. `FramePhone` remembers the orientation of the screenshot that the model saw (`X-Frame-Orientation`), and
+  `ActionPlanner` turns each point of `tap`, `longpress`, `drag` and `swipe` into natural units with it. When the
+  newest frame has another orientation, the action sends nothing and fails: the screen turned since the screenshot.
+  The Aim test turns its point the same way, and refuses a tap while the display's rotation and `/status` disagree.
+- **The wait after an action** has no pointer rules: a touch screen draws no pointer. The `settle` event of a step's
+  trace has `seen`, `counted`, `first_s`, `last_s` and `end`, without `spot_ignored` and `first`.
 - **Not ported:** the Live Activity widget, `BroadcastSignal` and `SharedToken` (one process holds both sides),
   `SpotlightAppCheck`, the Probes app, and `simphone run` (`rig run` starts a run in the app instead). `rig run` does
   not take an answer to `ask_user` from its input, and Ctrl+C does not stop the run: answer and stop in the app.
@@ -86,14 +93,17 @@ the rig on the Mac; `--port` moves only the Mac's side. On an emulator
 (`Build.HARDWARE` is `ranchu` or `goldfish`) the app uses `TcpBoardTransport` on `127.0.0.1:8766` in place of
 Bluetooth. The rig speaks `docs/protocol.md` section 1 to one client at a time, and turns each command into input on
 the emulator through one long-lived `adb shell`: `input tap`, `input motionevent` for a drag, `input keycombination` for
-a key combo, `input text` for `type`. Board units map to the screen as it is shown, read again before each command
-that points.
+a key combo, `input text` for `type`. The rig is the touch build: board units follow the emulator's natural (portrait)
+orientation, and each point lands on the pixel of the screen as shown, turned by the default display's rotation. The
+rig reads the size and the rotation again before each command that points.
 
 The emulated board differs from the board in these ways:
 
 - It has no queue and never answers `busy`.
-- It also takes `move`, `moveby`, `press`, `release`, `click`, `flick` and `scroll`, and the media keys as Android key
-  codes. `home` (the verb) is Android's Home key.
+- It also takes `move`, `moveby`, `press`, `release`, `click` and `flick`, and the media keys as Android key codes.
+  `home` (the verb) is Android's Home key. `info` reports `ptr=touch`, and `scroll` answers
+  `err not in this pointer build`, as on the touch build. `moveby` adds its deltas in natural units, and a `move`
+  without `press` shows nothing: a touch screen has no hover.
 - A `press` stays down until `release` or `reset`; the firmware lets go after 5 s without a report.
 
 Typical times on an M-series Mac: `ping` under 10 ms, `tap` about 25 ms, `key` about 12 ms, a 400 ms `drag` 0.7 s, a
@@ -128,23 +138,34 @@ starts the capture), `hidphone.goal` (starts a run once the capture runs and the
 
 ## Use it on a phone
 
-1. Install the app: `make android-install ANDROID_SERIAL=<serial from adb devices>`.
-2. Pair the board: Settings › Connected devices › Pair new device, within the board's pairing window
-   (`docs/protocol.md` section 1, "Pairing").
-3. In the app's Status tab, allow Bluetooth, then tap Start Capture and Start in the dialog that opens.
-4. In the Settings tab, set the model keys, then type a goal in the Agent tab and tap Run.
+1. Flash the touch build: `make flash-touch`, with the owner's go-ahead (rule 1 of `AGENTS.md`). `info` then reports
+   `ptr=touch`. Android shows no pointer for the absolute mouse of `make flash`, so that build does nothing there
+   (`docs/firmware.md`, "The touch build").
+2. Install the app: `make android-install ANDROID_SERIAL=<serial from adb devices>`.
+3. Turn Bluetooth off on each other phone that has a bond with the board. The board takes one connection, and a bonded
+   phone that reconnects first keeps the Android phone out.
+4. Pair the board: reset it (RST to GND once), then, within 2 minutes, Settings › Connected devices › Pair new device
+   (`docs/protocol.md` section 1, "Pairing"). Android keeps the report map of each bond: after a switch to another
+   build, forget the board on the phone first, then pair again.
+5. In the app's Status tab, allow Bluetooth, then tap Start Capture and Start in the dialog that opens.
+6. Check the aim before a run: in the Status tab, open the Aim test and tap the preview in portrait and in landscape.
+   Each touch must land where the preview was tapped.
+7. In the Settings tab, set the model keys, then type a goal in the Agent tab and tap Run.
 
-Rule 1 of `AGENTS.md` holds: the board drives a person's real phone.
+Rule 1 of `AGENTS.md` holds: the board drives a person's real phone. The touch build needs Linux 4.10 or later on the
+phone for the keys; an older kernel takes the touches and loses `type` and `key`.
 
 ## What the emulator cannot prove
 
-- **The Bluetooth link and the HID reports.** The board is TCP on loopback, and each command becomes `adb shell input`.
-  Neither `BleBoardLink` nor the board's reports on Android ran: whether Android takes the absolute pointer of the
-  `abs` firmware build as a pointer whose units span the screen, how its pointer shows, and whether the GATT client
-  shares the link that Android's HID host holds. A first check on a phone uses the Aim test of the Status tab.
-- **The keys of a Bluetooth keyboard.** `adb shell input` presses keys on a virtual keyboard, the board on a Bluetooth
-  one, and the two can have different key character maps. On the API 35 emulator Meta+Escape goes back and
-  Alt+Escape goes home (the fallback of `home`); a phone maker can ship its own map or shortcuts.
+- **The Bluetooth link.** The board is TCP on loopback, and each command becomes `adb shell input`. The touch build's
+  report map and gestures ran on the emulator through uhid, and its hid-multitouch driver and input reader took the
+  board as a touch screen (`docs/firmware.md`, "The touch build"). Neither `BleBoardLink` nor HID over GATT ran:
+  the bond, the reconnection, the board's release after a disconnect, and whether the GATT client shares the link
+  that Android's HID host holds. The first check on a phone is step 6 above.
+- **A phone maker's keys and kernel.** In the uhid check, the board's keyboard report took the emulator's key
+  character map for a Bluetooth keyboard: Meta+Escape went back, and `type` filled a text field. Through
+  `adb shell input`, Alt+Escape goes home on the emulator (the fallback of `home`). A phone maker can ship its own
+  map, shortcuts, or kernel.
 - **A phone's own MediaProjection rules.** Some makers stop a capture when the screen locks or after a time; the
   emulator does not.
 - **ML Kit's read time on a phone.** Each read has a limit of 5 s.

@@ -1,5 +1,7 @@
 package com.leonardocascianelli.hidphone.agentkit
 
+import com.leonardocascianelli.hidphone.framekit.FrameOrientation
+
 /** One step that carries out part of an action on the phone, in order. */
 sealed interface PlanStep {
     /** A board command line without the id and without `\n`, e.g. `tap 16384 2883`. The runner sends it and waits
@@ -23,6 +25,9 @@ sealed interface PlanStep {
 object ActionPlanner {
     /** The most text bytes one `type` command carries. */
     const val maxTypeChunkBytes = 200
+
+    /** The largest board unit, on each axis. */
+    const val maxUnit = 32767
 
     /**
      * The board's key that leaves the app in front. Android's key character map turns Alt+Escape into HOME, only as
@@ -57,31 +62,43 @@ object ActionPlanner {
         }
     }
 
-    fun steps(action: AgentAction): List<PlanStep> = when (action) {
-        is AgentAction.Tap -> listOf(PlanStep.Command("tap ${boardUnits(action.x)} ${boardUnits(action.y)}"))
-        is AgentAction.Longpress ->
-            listOf(PlanStep.Command("longpress ${boardUnits(action.x)} ${boardUnits(action.y)} ${action.ms}"))
-        is AgentAction.Drag -> listOf(
-            PlanStep.Command(
-                "drag ${boardUnits(action.x1)} ${boardUnits(action.y1)} " +
-                    "${boardUnits(action.x2)} ${boardUnits(action.y2)} ${action.ms}",
-            ),
-        )
-        is AgentAction.Swipe -> steps(drag(action.direction))
-        is AgentAction.Type -> typingSteps(action.text)
-        is AgentAction.Key -> listOf(PlanStep.Command("key ${action.combo}"))
-        AgentAction.Home -> listOf(home)
-        AgentAction.Back -> listOf(back)
-        is AgentAction.Wait -> listOf(PlanStep.Pause(action.ms))
-        is AgentAction.OpenApp, is AgentAction.Find, is AgentAction.Done, is AgentAction.AskUser,
-        is AgentAction.GiveUp -> emptyList()
+    /**
+     * The steps of [action] on a screen shown in [orientation], the orientation of the screenshot the model saw. The
+     * touch build's units follow the phone's natural (portrait) frame, so each point turns from the screen as shown
+     * into natural units (docs/protocol.md section 3, "On Android").
+     */
+    fun steps(action: AgentAction, orientation: FrameOrientation = FrameOrientation.UP): List<PlanStep> =
+        when (action) {
+            is AgentAction.Tap -> listOf(PlanStep.Command("tap ${point(action.x, action.y, orientation)}"))
+            is AgentAction.Longpress ->
+                listOf(PlanStep.Command("longpress ${point(action.x, action.y, orientation)} ${action.ms}"))
+            is AgentAction.Drag -> listOf(
+                PlanStep.Command(
+                    "drag ${point(action.x1, action.y1, orientation)} ${point(action.x2, action.y2, orientation)} " +
+                        "${action.ms}",
+                ),
+            )
+            is AgentAction.Swipe -> steps(drag(action.direction), orientation)
+            is AgentAction.Type -> typingSteps(action.text)
+            is AgentAction.Key -> listOf(PlanStep.Command("key ${action.combo}"))
+            AgentAction.Home -> listOf(home)
+            AgentAction.Back -> listOf(back)
+            is AgentAction.Wait -> listOf(PlanStep.Pause(action.ms))
+            is AgentAction.OpenApp, is AgentAction.Find, is AgentAction.Done, is AgentAction.AskUser,
+            is AgentAction.GiveUp -> emptyList()
+        }
+
+    /** The board's units of a screenshot point (0..1000 each) shown in [orientation], as `X Y` in natural units. */
+    private fun point(x: Int, y: Int, orientation: FrameOrientation): String {
+        val (naturalX, naturalY) = orientation.toNatural(boardUnits(x), boardUnits(y), maxUnit)
+        return "$naturalX $naturalY"
     }
 
     /**
      * Maps a screenshot coordinate (0..1000) to board units (0..32767): `round(v * 32767 / 1000)`, halves rounded
      * up, in exact integer math.
      */
-    fun boardUnits(v: Int): Int = (v * 32767 + 500) / 1000
+    fun boardUnits(v: Int): Int = (v * maxUnit + 500) / 1000
 
     /**
      * Typing rules from docs/protocol.md section 3.

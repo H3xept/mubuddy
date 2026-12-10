@@ -28,6 +28,7 @@ struct EncodedFrame: Sendable {
     let seq: UInt64
     let width: Int
     let height: Int
+    let orientation: FrameOrientation
     let capturedAt: ContinuousClock.Instant
     let jpeg: Data
 }

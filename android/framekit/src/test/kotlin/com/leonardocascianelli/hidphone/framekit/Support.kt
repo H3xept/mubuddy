@@ -17,8 +17,15 @@ const val TEST_TOKEN = "secret-token"
 fun fakeJpeg(n: Int): ByteArray = "jpeg-$n".encodeToByteArray()
 
 /** Publishes a frame whose encoder returns `fakeJpeg(n)` and counts its runs in [counter]. */
-fun publish(store: FrameStore, n: Int, width: Int = 590, height: Int = 1280, counter: AtomicInteger? = null): Long =
-    store.publish(FrameMeta(width, height, FrameOrientation.UP)) {
+fun publish(
+    store: FrameStore,
+    n: Int,
+    width: Int = 590,
+    height: Int = 1280,
+    orientation: FrameOrientation = FrameOrientation.UP,
+    counter: AtomicInteger? = null,
+): Long =
+    store.publish(FrameMeta(width, height, orientation)) {
         counter?.incrementAndGet()
         fakeJpeg(n)
     }

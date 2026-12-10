@@ -36,14 +36,18 @@ class JpegFrame(
     val ageMs: Int,
     val width: Int,
     val height: Int,
+    /** The orientation of the phone at the capture. */
+    val orientation: FrameOrientation,
     val jpeg: ByteArray,
 ) {
     override fun equals(other: Any?): Boolean = other is JpegFrame && seq == other.seq && ageMs == other.ageMs &&
-        width == other.width && height == other.height && jpeg.contentEquals(other.jpeg)
+        width == other.width && height == other.height && orientation == other.orientation &&
+        jpeg.contentEquals(other.jpeg)
 
-    override fun hashCode(): Int = ((seq.hashCode() * 31 + ageMs) * 31 + width) * 31 + height
+    override fun hashCode(): Int = (((seq.hashCode() * 31 + ageMs) * 31 + width) * 31 + height) * 31 + orientation.hashCode()
 
-    override fun toString(): String = "JpegFrame(seq=$seq, ${width}x$height, ageMs=$ageMs, ${jpeg.size} bytes)"
+    override fun toString(): String =
+        "JpegFrame(seq=$seq, ${width}x$height, ${orientation.wire}, ageMs=$ageMs, ${jpeg.size} bytes)"
 }
 
 /**
@@ -87,9 +91,18 @@ class FrameClient(
         val waitMs = (wait.inWholeNanoseconds + 999_999) / 1_000_000
         val answer = send("GET", "/frame.jpg?after=$after&wait=$waitMs", readTimeout = wait + READ_TIMEOUT)
         if (answer.status == 204) return null
-        fun header(name: String): Long =
-            answer.headers["x-frame-$name"]?.toLongOrNull() ?: throw ProtocolException("no X-Frame-$name header")
-        return JpegFrame(header("seq"), header("age-ms").toInt(), header("width").toInt(), header("height").toInt(), answer.body)
+        fun text(name: String): String = answer.headers["x-frame-$name"] ?: throw ProtocolException("no X-Frame-$name header")
+        fun number(name: String): Long = text(name).toLongOrNull() ?: throw ProtocolException("no X-Frame-$name header")
+        val orientation = text("orientation").let { wire -> FrameOrientation.entries.firstOrNull { it.wire == wire } }
+            ?: throw ProtocolException("no X-Frame-orientation header")
+        return JpegFrame(
+            number("seq"),
+            number("age-ms").toInt(),
+            number("width").toInt(),
+            number("height").toInt(),
+            orientation,
+            answer.body,
+        )
     }
 
     /**

@@ -15,6 +15,26 @@ enum class FrameOrientation(val wire: String) {
     @SerialName("left") LEFT("left"),
     @SerialName("right") RIGHT("right");
 
+    /**
+     * Turns a point of the screen as shown into the same point in the phone's natural (portrait) frame. Both are
+     * integer units of a `0..max` square, as the touch build's units: they follow the natural frame whatever the
+     * rotation. `RIGHT` (the top of the phone points left) maps `(x, y)` to `(max - y, x)`.
+     */
+    fun toNatural(x: Int, y: Int, max: Int): Pair<Int, Int> = when (this) {
+        UP -> x to y
+        RIGHT -> (max - y) to x
+        LEFT -> y to (max - x)
+        DOWN -> (max - x) to (max - y)
+    }
+
+    /** The inverse of [toNatural]: a point of the natural frame as the screen shows it. */
+    fun toShown(x: Int, y: Int, max: Int): Pair<Int, Int> = when (this) {
+        UP -> x to y
+        RIGHT -> y to (max - x)
+        LEFT -> (max - y) to x
+        DOWN -> (max - x) to (max - y)
+    }
+
     companion object {
         /**
          * Maps `Display.getRotation()` (`Surface.ROTATION_0` to `ROTATION_270`, 0 to 3). `ROTATION_90` is `RIGHT`:
@@ -44,6 +64,7 @@ internal class EncodedFrame(
     val seq: Long,
     val width: Int,
     val height: Int,
+    val orientation: FrameOrientation,
     val capturedAt: ComparableTimeMark,
     val jpeg: ByteArray,
 )

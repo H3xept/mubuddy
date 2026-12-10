@@ -138,6 +138,7 @@ public final class FrameStore: Sendable {
             seq: frame.seq,
             width: frame.meta.width,
             height: frame.meta.height,
+            orientation: frame.meta.orientation,
             capturedAt: frame.capturedAt,
             jpeg: try frame.encode()
         )

@@ -3,6 +3,7 @@ package com.leonardocascianelli.hidphone.agentkit
 import com.leonardocascianelli.hidphone.agentkit.PlanStep.Command
 import com.leonardocascianelli.hidphone.agentkit.PlanStep.Paste
 import com.leonardocascianelli.hidphone.agentkit.PlanStep.Pause
+import com.leonardocascianelli.hidphone.framekit.FrameOrientation
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -34,6 +35,39 @@ class ActionPlannerTest {
             AgentAction.Swipe(SwipeDirection.RIGHT) to listOf(Command("drag 8192 16384 24575 16384 400")),
         )
         for ((action, steps) in cases) assertEquals(steps, ActionPlanner.steps(action), "$action")
+    }
+
+    /**
+     * The touch build's units follow the phone's natural (portrait) frame. In `right` the top of the phone points
+     * left, so the shown top-left area is near the natural top-right corner.
+     */
+    @Test
+    fun aTapInRightLandsInNaturalUnits() {
+        assertEquals(
+            listOf(Command("tap 26214 3277")),
+            ActionPlanner.steps(AgentAction.Tap(100, 200), FrameOrientation.RIGHT),
+        )
+    }
+
+    @Test
+    fun everyPointActionTurnsWithTheOrientation() {
+        assertEquals(
+            listOf(Command("longpress 6553 29490 800")),
+            ActionPlanner.steps(AgentAction.Longpress(100, 200, 800), FrameOrientation.LEFT),
+        )
+        assertEquals(
+            listOf(Command("drag 16383 6553 16383 26214 400")),
+            ActionPlanner.steps(AgentAction.Drag(500, 800, 500, 200, 400), FrameOrientation.DOWN),
+        )
+    }
+
+    /** A swipe up on the screen as shown in `right` moves the finger toward the phone's right edge. */
+    @Test
+    fun aSwipeUpInRightIsADragAlongNaturalX() {
+        assertEquals(
+            listOf(Command("drag 8192 16384 24575 16384 400")),
+            ActionPlanner.steps(AgentAction.Swipe(SwipeDirection.UP), FrameOrientation.RIGHT),
+        )
     }
 
     /** Android's key character map turns Alt+Escape into HOME and Meta+Escape into BACK (docs/protocol.md, "On
