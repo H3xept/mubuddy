@@ -54,6 +54,8 @@ public struct JevClient: Sendable {
     public var timeout: TimeInterval
     /// Off for the settings screen's check, so that it takes at most one timeout.
     var retries = true
+    /// Gets one `jev` event per request that got a 2xx body: the time with the retries, and the request's size.
+    public var trace: StepTrace?
     private let transport: any HTTPTransport
 
     public init(endpoint: Endpoint, timeout: TimeInterval = 30, transport: any HTTPTransport = URLSessionTransport()) {
@@ -66,14 +68,17 @@ public struct JevClient: Sendable {
     /// state key "screen" points at. Always sends `TypeSafe-Danger-Zone-Images: true`, which images and Box need.
     /// Jev takes an image of 280 to 1568 px per side and never resizes one.
     ///
-    /// The state keys go out in alphabetical order, or with "screen" before the others when `screenFirst` is set.
-    /// Jev's scores depend on that order: the same Spotlight frame scored 0.97 on one question with "screen" first
-    /// and 0.22 to 0.86 with "name" first. So a caller sends the order that its thresholds were measured with.
+    /// The state keys go out in alphabetical order. Jev's scores depend on that order: one Spotlight frame scored
+    /// 0.97 on a question with "screen" first and 0.22 to 0.86 with "name" first. So a threshold holds only for the
+    /// order that it was measured with.
+    ///
+    /// `op` names the caller's use in the `jev` trace event, because every request goes to one path. It is a static
+    /// string, so that no model text reaches the trace.
     ///
     /// Throws `ModelClientError`, or `CancellationError` when the task is cancelled.
     /// Retries a transient failure, as `HTTPTransport.send` describes.
     public func ask(
-        state: [String: String], screen: Screenshot?, questions: [String: JevQuestion], screenFirst: Bool = false
+        state: [String: String], screen: Screenshot?, questions: [String: JevQuestion], op: StaticString? = nil
     ) async throws -> JevAnswers {
         var request = endpoint.jsonPost(path: "systemone", timeout: timeout)
         request.setValue("true", forHTTPHeaderField: "TypeSafe-Danger-Zone-Images")
@@ -91,12 +96,14 @@ public struct JevClient: Sendable {
             ])
             body.append(("assets", .object([(ref, asset)])))
         }
-        let ordered = state.sorted {
-            screenFirst && ($0.key == "screen") != ($1.key == "screen") ? $0.key == "screen" : $0.key < $1.key
-        }
-        body.append(("state", .object(ordered.map { ($0.key, .string($0.value)) })))
-        request.httpBody = Data(WireJSON.object(body).text.utf8)
+        body.append(("state", .object(state.sorted { $0.key < $1.key }.map { ($0.key, .string($0.value)) })))
+        let wire = Data(WireJSON.object(body).text.utf8)
+        request.httpBody = wire
+        let start = ContinuousClock.now
         let data = try await retries ? transport.send(request) : transport.send(request, retryDelays: [])
+        trace?.add(
+            "jev", since: start, numbers: ["request_bytes": Double(wire.count)],
+            labels: op.map { ["op": $0.description] } ?? [:])
         do {
             return JevAnswers(answers: try JSONDecoder().decode(Response.self, from: data).answers)
         } catch {

@@ -140,4 +140,40 @@ struct ModelClientTests {
             try await client(FakeTransport(status: 200, body: body)).complete(prompt: prompt, jpeg: jpeg)
         }
     }
+
+    @Test func aCompletionAddsAChatEventWithTheTokenCountsOfUsage() async throws {
+        let body = #"""
+            {"choices": [{"message": {"content": "hi"}}], "usage": {"prompt_tokens": 1200, "completion_tokens": 80,
+             "completion_tokens_details": {"reasoning_tokens": 50}}}
+            """#
+        let transport = FakeTransport(status: 200, body: body)
+        var traced = client(transport)
+        traced.trace = StepTrace()
+
+        #expect(try await traced.complete(prompt: prompt, jpeg: jpeg) == "hi")
+        let sent = try #require(await transport.requests.first?.httpBody)
+        let events = try #require(traced.trace).drain()
+        #expect(events.map(\.name) == ["chat"])
+        #expect(events.first?.numbers == [
+            "request_bytes": Double(sent.count), "prompt_tokens": 1200, "completion_tokens": 80,
+            "reasoning_tokens": 50,
+        ])
+    }
+
+    @Test(arguments: [
+        #"{"choices": [{"message": {"content": "hi"}}]}"#,
+        // A server's own shape of `usage` must not cost the reply.
+        #"{"choices": [{"message": {"content": "hi"}}], "usage": {"prompt_tokens": "many"}}"#,
+    ])
+    func aCompletionWithoutReadableUsageStillAddsItsChatEvent(body: String) async throws {
+        let transport = FakeTransport(status: 200, body: body)
+        var traced = client(transport)
+        traced.trace = StepTrace()
+
+        #expect(try await traced.complete(prompt: prompt, jpeg: jpeg) == "hi")
+        let sent = try #require(await transport.requests.first?.httpBody)
+        let events = try #require(traced.trace).drain()
+        #expect(events.map(\.name) == ["chat"])
+        #expect(events.first?.numbers == ["request_bytes": Double(sent.count)])
+    }
 }

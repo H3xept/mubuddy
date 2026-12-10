@@ -92,6 +92,8 @@ public struct RunLog: Sendable {
         public var outcome: StepOutcome
         public var decideSeconds: Double
         public var actSeconds: Double
+        /// The step's trace events; empty for a log from before the trace.
+        public var trace: [TraceEvent]
     }
 
     public var directory: URL
@@ -102,14 +104,16 @@ public struct RunLog: Sendable {
     public var info: [String: String]
     public var end: End?
     public var steps: [Step]
+    /// The trace events that no step took, e.g. of a decision that failed or was stopped; empty when there were none.
+    public var endTrace: [TraceEvent]
 
     public var name: String { directory.lastPathComponent }
     public var goal: String { info["goal"] ?? "" }
     /// The time the steps took, without the time spent waiting for the user's answer outside a step.
     public var seconds: Double { steps.reduce(0) { $0 + $1.decideSeconds + $1.actSeconds } }
 
-    /// Reads `run.json` and `steps.jsonl`. A line of `steps.jsonl` that is not a step is left out: the app can end
-    /// in the middle of a write.
+    /// Reads `run.json` and `steps.jsonl`. A line of `steps.jsonl` that is neither a step nor the `end_trace` is left
+    /// out: the app can end in the middle of a write.
     public init(directory: URL) throws {
         self.directory = directory
         started = Self.nameFormat.date(from: directory.lastPathComponent)
@@ -122,8 +126,17 @@ public struct RunLog: Sendable {
         self.info = info
         self.end = end.map { End(isDone: $0 == "done", reason: reason, text: text ?? "") }
         let lines = try String(contentsOf: directory.appending(path: "steps.jsonl"), encoding: .utf8)
-        steps = lines.split(separator: "\n").compactMap { line in
-            (try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any]).flatMap(Step.init)
+        steps = []
+        endTrace = []
+        for line in lines.split(separator: "\n") {
+            guard let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else {
+                continue
+            }
+            if let events = object["end_trace"] as? [[String: Any]] {
+                endTrace = events.compactMap(TraceEvent.init(logObject:))
+            } else if let step = Step(object) {
+                steps.append(step)
+            }
         }
     }
 
@@ -164,6 +177,7 @@ private extension RunLog.Step {
         title = line["title"] as? String
         decideSeconds = line["decide_s"] as? Double ?? 0
         actSeconds = line["act_s"] as? Double ?? 0
+        trace = (line["trace"] as? [[String: Any]] ?? []).compactMap(TraceEvent.init(logObject:))
         let grounding = line["grounding"] as? [String: Any]
         confidence = grounding?["confidence"] as? Double
         box = (grounding?["box"] as? [Int]).flatMap { $0.count == 4 ? $0 : nil }
@@ -200,6 +214,22 @@ private extension RunLog.Step {
             return (ScreenPoint(x: x1, y: y1), ScreenPoint(x: x2, y: y2))
         default:
             return (nil, nil)
+        }
+    }
+}
+
+private extension TraceEvent {
+    /// One object of a step's `trace`, as `RunRecorder` flattened it: a JSON number is a number, a JSON string a
+    /// label. Nil without a name.
+    init?(logObject object: [String: Any]) {
+        guard let name = object["name"] as? String else { return nil }
+        self.init(name: name, seconds: object["s"] as? Double ?? 0)
+        for (key, value) in object where key != "name" && key != "s" {
+            if let label = value as? String {
+                labels[key] = label
+            } else if let number = value as? Double {
+                numbers[key] = number
+            }
         }
     }
 }

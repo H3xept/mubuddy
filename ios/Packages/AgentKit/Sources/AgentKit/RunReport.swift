@@ -3,8 +3,9 @@ import ImageIO
 
 /// A run log as one HTML page, to find the step where a run went wrong: the goal, the end, a table of the steps with
 /// their outcomes, then each step with the screenshot that the model saw (the touch and the locator's box drawn on
-/// it), the screenshot after the action, the decision, and the result. The page needs no network: it loads the
-/// screenshots from its own directory, so it works in the app and in a copy of the directory on the Mac.
+/// it), the screenshot after the action, the decision, the result, and where its time went. The page needs no
+/// network: it loads the screenshots from its own directory, so it works in the app and in a copy of the directory on
+/// the Mac.
 public enum RunReport {
     /// The report of one run, in the run directory.
     public static let fileName = "report.html"
@@ -54,6 +55,11 @@ public enum RunReport {
         for (position, step) in log.steps.enumerated() {
             let next = position + 1 < log.steps.count ? log.steps[position + 1] : nil
             page += section(step, next: next, directory: log.directory)
+        }
+        if !log.endTrace.isEmpty {
+            // The events of a decision that failed or was stopped: no step took them.
+            page += "<section class=\"step\">\n<h2>After the last step</h2>\n<dl>\n"
+            page += item("Trace", trace(log.endTrace)) + "</dl>\n</section>\n"
         }
         return page + "</body>\n</html>\n"
     }
@@ -108,7 +114,15 @@ public enum RunReport {
         html += item("Result", escape(step.result))
         html += item(
             "Time", "decided in \(seconds(step.decideSeconds)), acted in \(seconds(step.actSeconds))")
+        if !step.trace.isEmpty {
+            html += item("Trace", trace(step.trace))
+        }
         return html + "</dl>\n</section>\n"
+    }
+
+    /// One line per event.
+    private static func trace(_ events: [TraceEvent]) -> String {
+        "<pre>\(escape(events.map(\.text).joined(separator: "\n")))</pre>"
     }
 
     /// A screenshot, with the touch and the box of `marks` drawn over it in the screenshot's own pixels, so that a

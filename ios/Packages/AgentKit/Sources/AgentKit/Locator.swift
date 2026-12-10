@@ -42,7 +42,7 @@ public struct JevLocator: Locator {
     ]
 
     public func locate(_ target: String, in screen: Screenshot) async throws -> Location {
-        try location(of: target, in: await ask(target, in: screen))
+        try location(of: target, in: await ask(target, in: screen, op: "locate"))
     }
 
     /// The question of `holds` and its threshold. Jev cannot tell whether the cursor is in an element, so the check
@@ -61,7 +61,8 @@ public struct JevLocator: Locator {
     /// One request: the locator's two questions on `target` and `typedQuestion` on `text`. True only when the
     /// element is visible and holds the text, each at its threshold.
     public func holds(_ text: String, in target: String, on screen: Screenshot) async throws -> Bool {
-        let answers = try await ask(target, in: screen, with: ["typed": Self.typedQuestion], state: ["text": text])
+        let answers = try await ask(
+            target, in: screen, with: ["typed": Self.typedQuestion], state: ["text": text], op: "holds")
         guard let visible = answers.noul("visible"), let typed = answers.noul("typed") else {
             throw ModelClientError.malformedResponse("no answer to the visible or typed question")
         }
@@ -70,13 +71,14 @@ public struct JevLocator: Locator {
 
     /// One request with the locator's two questions on `target` (state key `task`), plus `questions` on the same
     /// screenshot with `state`. `PlanDecider` asks its own questions in the request that locates its target.
+    /// `op` names the use in the trace.
     func ask(
         _ target: String, in screen: Screenshot, with questions: [String: JevQuestion] = [:],
-        state: [String: String] = [:]
+        state: [String: String] = [:], op: StaticString
     ) async throws -> JevAnswers {
         try await client.ask(
             state: state.merging(["task": target]) { $1 }, screen: screen.fitted(maxSide: maxSide, quality: quality),
-            questions: questions.merging(Self.questions) { $1 })
+            questions: questions.merging(Self.questions) { $1 }, op: op)
     }
 
     /// What the locator's two questions in `answers` say about `target`.

@@ -8,6 +8,9 @@ public struct ModelClient: Sendable {
     public var timeout: TimeInterval
     /// Off for the settings screen's check, so that it takes at most one timeout.
     var retries = true
+    /// Gets one `chat` event per completion that got a 2xx body: the time with the retries, the request's size and,
+    /// when the server sends `usage`, its token counts.
+    public var trace: StepTrace?
     private let transport: any HTTPTransport
 
     public init(endpoint: Endpoint, timeout: TimeInterval = 60, transport: any HTTPTransport = URLSessionTransport()) {
@@ -23,8 +26,18 @@ public struct ModelClient: Sendable {
     /// Retries a transient failure, as `HTTPTransport.send` describes.
     public func complete(prompt: Prompt, jpeg: Data) async throws -> String {
         let request = try makeRequest(prompt: prompt, jpeg: jpeg)
+        let start = ContinuousClock.now
         let data = try await retries ? transport.send(request) : transport.send(request, retryDelays: [])
-        return try Self.assistantText(in: data)
+        let decoded = try? JSONDecoder().decode(ChatResponse.self, from: data)
+        if let trace {
+            var numbers = decoded?.usage?.numbers ?? [:]
+            numbers["request_bytes"] = Double(request.httpBody?.count ?? 0)
+            trace.add("chat", since: start, numbers: numbers)
+        }
+        guard let decoded else {
+            throw ModelClientError.malformedResponse("no chat completion in body: \(errorMessage(in: data))")
+        }
+        return try Self.assistantText(in: decoded)
     }
 
     /// The body carries each option that the endpoint sets and no key for one that it leaves unset, so a server
@@ -51,13 +64,7 @@ public struct ModelClient: Sendable {
         return request
     }
 
-    static func assistantText(in data: Data) throws -> String {
-        let decoded: ChatResponse
-        do {
-            decoded = try JSONDecoder().decode(ChatResponse.self, from: data)
-        } catch {
-            throw ModelClientError.malformedResponse("no chat completion in body: \(errorMessage(in: data))")
-        }
+    private static func assistantText(in decoded: ChatResponse) throws -> String {
         guard let choice = decoded.choices.first else {
             throw ModelClientError.malformedResponse("no choices")
         }
@@ -185,5 +192,47 @@ private struct ChatResponse: Decodable {
         }
     }
 
+    /// The token counts, and nil when the server sent none or sent them in a shape that this does not read: the
+    /// reply's text does not depend on them.
+    struct Usage: Decodable {
+        struct Details: Decodable {
+            let reasoningTokens: Double?
+
+            private enum CodingKeys: String, CodingKey {
+                case reasoningTokens = "reasoning_tokens"
+            }
+        }
+
+        let promptTokens: Double?
+        let completionTokens: Double?
+        let completionTokensDetails: Details?
+
+        private enum CodingKeys: String, CodingKey {
+            case promptTokens = "prompt_tokens"
+            case completionTokens = "completion_tokens"
+            case completionTokensDetails = "completion_tokens_details"
+        }
+
+        /// The counts that the server sent, by their trace names.
+        var numbers: [String: Double] {
+            var numbers: [String: Double] = [:]
+            numbers["prompt_tokens"] = promptTokens
+            numbers["completion_tokens"] = completionTokens
+            numbers["reasoning_tokens"] = completionTokensDetails?.reasoningTokens
+            return numbers
+        }
+    }
+
     let choices: [Choice]
+    let usage: Usage?
+
+    private enum CodingKeys: String, CodingKey {
+        case choices, usage
+    }
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        choices = try c.decode([Choice].self, forKey: .choices)
+        usage = try? c.decodeIfPresent(Usage.self, forKey: .usage)
+    }
 }

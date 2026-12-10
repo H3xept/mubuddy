@@ -140,7 +140,7 @@ public actor PlanDecider: Decider {
             var state = ["check": opened ? Self.appLoaded : subgoal.doneWhen]
             state["text"] = subgoal.text
             let answers = try await locator.ask(
-                subgoal.goal, in: input.screen, with: PlanOperation.questions(operations), state: state)
+                subgoal.goal, in: input.screen, with: PlanOperation.questions(operations), state: state, op: "plan")
             guard let done = answers.noul("done"), let choice = answers.choice("operation"),
                 let chosen = operations.first(where: { $0.option == choice })
             else { throw ModelClientError.malformedResponse("no answer to the done or operation question") }

@@ -15,6 +15,8 @@ struct ActionParserTests {
         (#"{"action": "home"}"#, .home),
         (#"{"action": "open_app", "name": "Settings"}"#, .openApp(name: "Settings")),
         (#"{"action": "wait", "ms": 1500}"#, .wait(ms: 1500)),
+        (#"{"action": "find", "text": "About", "direction": "down"}"#, .find(text: "About", direction: .down)),
+        (#"{"action": "find", "text": "Wi-Fi Calling"}"#, .find(text: "Wi-Fi Calling", direction: .up)),
         (#"{"action": "done", "summary": "Wi-Fi is on."}"#, .done(summary: "Wi-Fi is on.")),
         (#"{"action": "ask_user", "question": "Which network?"}"#, .askUser(question: "Which network?")),
         (#"{"action": "give_up", "reason": "This phone has no Camera app."}"#,
@@ -43,6 +45,15 @@ struct ActionParserTests {
     @Test func aNullPlanOrNoteIsAbsent() throws {
         #expect(try ActionParser.parse(#"{"action": "home", "plan": null, "note": null}"#)
             == AgentDecision(action: .home))
+    }
+
+    /// Two models wrote the plan of their first step as a list, and the step was lost to a parse error.
+    @Test func aPlanWrittenAsAListBecomesOneLineEach() throws {
+        #expect(try ActionParser.parse(#"{"action": "home", "plan": ["Open Amazon", "Search"]}"#)
+            == AgentDecision(action: .home, plan: "Open Amazon\nSearch"))
+        #expect(throws: ActionParseError.wrongType(
+            field: "plan", expected: "a string or a list of strings", got: "a list that holds an integer")
+        ) { try ActionParser.parse(#"{"action": "home", "plan": ["Open Amazon", 2]}"#) }
     }
 
     /// The prompt shows the plan and the notes on their own, so a history line would only repeat them.
@@ -158,6 +169,13 @@ struct ActionParserTests {
          .outOfRange(field: "name", allowed: "a single line", got: "a line break")),
         (#"{"action": "swipe", "direction": "north"}"#,
          .outOfRange(field: "direction", allowed: #"one of "up", "down", "left", "right""#, got: #""north""#)),
+        (#"{"action": "find", "text": " "}"#, .outOfRange(field: "text", allowed: "a non-empty string", got: "an empty string")),
+        (#"{"action": "find", "text": "About\nPhone"}"#,
+         .outOfRange(field: "text", allowed: "a single line", got: "a line break")),
+        (#"{"action": "find", "text": "\#(String(repeating: "a", count: 81))"}"#,
+         .outOfRange(field: "text", allowed: "1 to 80 characters", got: "81 characters")),
+        (#"{"action": "find", "text": "About", "direction": "left"}"#,
+         .outOfRange(field: "direction", allowed: #"one of "up", "down""#, got: #""left""#)),
         (#"{"action": "give_up"}"#, .missingField(field: "reason", action: "give_up")),
         (#"{"action": "scroll", "direction": "up"}"#, .unknownAction("scroll")),
         (#"{"action": "Tap", "x": 5, "y": 5}"#, .unknownAction("Tap")),
@@ -172,7 +190,7 @@ struct ActionParserTests {
         #expect(ActionParseError.missingField(field: "y", action: "tap").message
             == #"Missing field "y" for action "tap"."#)
         #expect(ActionParseError.unknownAction("scroll").message
-            == #"Unknown action "scroll". Use one of: tap, longpress, drag, swipe, type, key, home, open_app, wait, done, ask_user, give_up."#)
+            == #"Unknown action "scroll". Use one of: tap, longpress, drag, swipe, find, type, key, home, open_app, wait, done, ask_user, give_up."#)
     }
 
     /// Models answered `"x": [336, 599]` and pixel values; the error must show the shape that works.
@@ -191,6 +209,7 @@ struct ActionParserTests {
         AgentDecision(action: .longpress(x: 3, y: 4, ms: 900)),
         AgentDecision(action: .drag(x1: 1, y1: 2, x2: 3, y2: 4, ms: 500)),
         AgentDecision(action: .swipe(.down), reason: "See what is above"),
+        AgentDecision(action: .find(text: "About", direction: .down)),
         AgentDecision(action: .giveUp(reason: "No Camera app")),
         AgentDecision(action: .type(text: "line\nnext ☕️")),
         AgentDecision(action: .key(combo: "cmd++")),

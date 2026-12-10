@@ -10,10 +10,12 @@ public struct StepRecord: Sendable, Equatable {
     public var result: String
     public var decideSeconds: Double
     public var actSeconds: Double
+    /// Where the step's time went: the events that the run's `StepTrace` got since the step before.
+    public var trace: [TraceEvent]
 
     public init(
         index: Int, screen: Screenshot, decision: StepDecision, result: String, decideSeconds: Double,
-        actSeconds: Double
+        actSeconds: Double, trace: [TraceEvent] = []
     ) {
         self.index = index
         self.screen = screen
@@ -21,6 +23,7 @@ public struct StepRecord: Sendable, Equatable {
         self.result = result
         self.decideSeconds = decideSeconds
         self.actSeconds = actSeconds
+        self.trace = trace
     }
 }
 
@@ -85,13 +88,18 @@ public struct AgentLoop: Sendable {
     private let phone: any Phone
     private let decider: any Decider
     private let apps: KnownApps?
+    private let trace: StepTrace?
 
     /// - Parameter apps: what `open_app` found; the phone writes it, and each step shows it to the decider.
-    public init(phone: any Phone, decider: any Decider, stepLimit: Int = 30, apps: KnownApps? = nil) {
+    /// - Parameter trace: the run's trace, which the decider's clients and the phone add to; each step drains it.
+    public init(
+        phone: any Phone, decider: any Decider, stepLimit: Int = 30, apps: KnownApps? = nil, trace: StepTrace? = nil
+    ) {
         self.phone = phone
         self.decider = decider
         self.stepLimit = stepLimit
         self.apps = apps
+        self.trace = trace
     }
 
     /// Each step takes a screenshot, emits `.deciding`, asks the decider, acts, adds a `HistoryEntry`, and emits `.step`.
@@ -108,6 +116,8 @@ public struct AgentLoop: Sendable {
     /// - A cancelled task ends the run as `.cancelled`, and no action follows: the loop checks before each step,
     ///   after each await, and first after any throw. Otherwise an error of the phone ends it as `.phone`, and an
     ///   error of the decider as `.model`.
+    /// - Each `.step` carries the events that `trace` got since the step before: its screenshot, its decision and its
+    ///   action. An event that arrives after its step was emitted goes into the next step.
     ///
     /// `ask` gets the question of an `ask_user` action and returns the user's answer, or nil to end the run.
     public func run(
@@ -154,7 +164,7 @@ public struct AgentLoop: Sendable {
                         end = .stopped(.gaveUp(reason))
                     case let .askUser(question):
                         if let answer = await ask(question) {
-                            result = "the user answered: \(answer)"
+                            result = PromptText.userAnswered + answer
                         } else {
                             result = Self.noAnswer
                             end = .stopped(.unanswered(question: question))
@@ -175,7 +185,7 @@ public struct AgentLoop: Sendable {
                 }
                 await onEvent(.step(StepRecord(
                     index: index, screen: screen, decision: decision, result: result, decideSeconds: decideSeconds,
-                    actSeconds: actStart.duration(to: .now).seconds)))
+                    actSeconds: actStart.duration(to: .now).seconds, trace: trace?.drain() ?? [])))
                 // A cancellation ends the run as `.cancelled`, whatever else the step said.
                 try checkCancellation()
                 if let end { return end }

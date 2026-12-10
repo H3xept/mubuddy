@@ -19,6 +19,7 @@ struct ActionPlannerTests {
         (.done(summary: "Wi-Fi is on."), []),
         (.askUser(question: "Which network?"), []),
         (.giveUp(reason: "No Camera app"), []),
+        (.find(text: "About", direction: .up), []),
         (.swipe(.up), [.command("drag 16384 24575 16384 8192 400")]),
         (.swipe(.down), [.command("drag 16384 8192 16384 24575 400")]),
         (.swipe(.left), [.command("drag 24575 16384 8192 16384 400")]),
@@ -87,8 +88,8 @@ struct ActionPlannerTests {
             .command("home"),
             .command("key cmd+space"),
             .pause(milliseconds: 600),
+            .command("key cmd+a"),
             .command("type App Store"),
-            .pause(milliseconds: 400),
             .command("key return"),
         ])
     }
@@ -98,9 +99,9 @@ struct ActionPlannerTests {
             .command("home"),
             .command("key cmd+space"),
             .pause(milliseconds: 600),
+            .command("key cmd+a"),
             .paste("微信"),
             .command("key cmd+v"),
-            .pause(milliseconds: 400),
             .command("key return"),
         ])
     }

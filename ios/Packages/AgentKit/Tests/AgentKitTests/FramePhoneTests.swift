@@ -26,13 +26,19 @@ import Testing
         _ = server.store.publish(FrameMeta(width: 590, height: 1280)) { jpeg }
     }
 
-    /// A phone with waits short enough for a test.
+    /// A phone with waits short enough for a test, and an app check that is never sure.
     private func phone(
         _ frames: FrameClient, settleBound: Duration = .milliseconds(300), settleQuiet: Duration = .milliseconds(100),
+        pointerQuiet: Duration? = nil, resultsWait: Duration = .milliseconds(200),
         execute: @escaping FramePhone.Executor
     ) -> FramePhone {
-        FramePhone(frames: frames, noFrames: Self.noFrames, settleBound: settleBound, settleQuiet: settleQuiet,
-                   homeBound: .milliseconds(300), homeQuiet: .milliseconds(100), execute: execute)
+        let waits = FramePhone.Waits(
+            settleBound: settleBound, settleQuiet: settleQuiet, launchQuiet: settleQuiet,
+            pointerQuiet: pointerQuiet ?? settleQuiet, homeBound: .milliseconds(300), homeQuiet: .milliseconds(100),
+            resultsWait: resultsWait)
+        var phone = FramePhone(frames: frames, noFrames: Self.noFrames, waits: waits, execute: execute)
+        phone.appCheck = ScriptedAppCheck(.unsure)
+        return phone
     }
 
     /// Publishes `jpegs` in turn, one every 25 ms, until the task is cancelled.
@@ -46,10 +52,11 @@ import Testing
     }
 
     /// A phone with the app check whose executor records each step and shows a new screen after it.
-    private func openAppPhone(_ frames: FrameClient, check: ScriptedAppCheck, apps: KnownApps, ran: Steps)
-        -> FramePhone
-    {
-        var phone = phone(frames) { step in
+    private func openAppPhone(
+        _ frames: FrameClient, check: ScriptedAppCheck, apps: KnownApps, ran: Steps,
+        resultsWait: Duration = .milliseconds(200)
+    ) -> FramePhone {
+        var phone = phone(frames, resultsWait: resultsWait) { step in
             await ran.append(step)
             let count = await ran.steps.count
             publish(Data("after-\(count)".utf8))
@@ -99,7 +106,7 @@ import Testing
         let phone = FramePhone(frames: frames, noFrames: Self.noFrames) { _ in .ok }
         let started = ContinuousClock.now
         #expect(try await phone.perform(.wait(ms: 100)) == .ok)
-        #expect(ContinuousClock.now - started < FramePhone.settleBound / 2)
+        #expect(ContinuousClock.now - started < FramePhone.Waits().settleBound / 2)
     }
 
     @Test func noFrameServerGivesTheTextPassedIn() async throws {
@@ -169,9 +176,9 @@ import Testing
             await ran.append(step)
             return .ok
         }
-        let action = AgentAction.openApp(name: "Notes")
-        #expect(try await phone.perform(action) == .unchanged)
-        #expect(await ran.steps == [ActionPlanner.home] + ActionPlanner.steps(for: action))
+        #expect(try await phone.perform(.openApp(name: "Notes")) == .unchanged)
+        #expect(await ran.steps
+            == [ActionPlanner.home] + ActionPlanner.openAppSearch(for: "Notes") + [ActionPlanner.openTopHit])
     }
 
     /// A text cursor blinks in one cell: the wait ends one quiet time after the first change, not at the bound.
@@ -233,31 +240,113 @@ import Testing
         #expect(ContinuousClock.now - begin >= .milliseconds(400))
     }
 
+    /// A pointer that rests fades in steps: the wait ends one quiet time after the first frame, not at the bound.
+    @Test func aPointerThatFadesAfterATapDoesNotHoldTheWait() async throws {
+        let frames = try await start()
+        defer { server.stop() }
+        publish(try makeCellScreen())
+        // (500, 500) is cell (16, 16).
+        let fading = cycle(try [0.1, 0.25, 0.4].map { try makeCellScreen(cells: [(16, 16)], ink: $0) })
+        defer { fading.cancel() }
+        let phone = phone(frames, settleBound: .seconds(2), settleQuiet: .milliseconds(200)) { _ in .ok }
+        let begin = ContinuousClock.now
+        #expect(try await phone.perform(.tap(x: 500, y: 500)) == .ok)
+        #expect(ContinuousClock.now - begin < .milliseconds(1000))
+    }
+
+    /// The pointer moves at once and the screen follows later: the wait must not end between the two.
+    @Test func aFirstFrameThatShowsOnlyThePointerGetsTheLongerQuietTime() async throws {
+        let frames = try await start()
+        defer { server.stop() }
+        publish(try makeCellScreen())
+        let pointerOnly = try makeCellScreen(cells: [(16, 16)])
+        let opened = try makeCellScreen(cells: [(16, 16), (5, 5), (6, 5), (7, 5)])
+        var phone = phone(
+            frames, settleBound: .seconds(2), settleQuiet: .milliseconds(100), pointerQuiet: .milliseconds(600)
+        ) { _ in
+            publish(pointerOnly)
+            Task {
+                try? await Task.sleep(for: .milliseconds(300))
+                publish(opened)
+            }
+            return .ok
+        }
+        let trace = StepTrace()
+        phone.trace = trace
+        #expect(try await phone.perform(.tap(x: 500, y: 500)) == .ok)
+        let settle = try #require(trace.drain().first { $0.name == "settle" })
+        #expect(settle.labels == ["end": "settled", "first": "pointer"])
+        #expect(settle.numbers["counted"] == 2)
+    }
+
     @Test func anOpenAppOfAMissingAppGoesHomeInsteadOfPressingReturnAndFails() async throws {
         let frames = try await start()
         defer { server.stop() }
         let ran = Steps(), apps = KnownApps()
-        let phone = openAppPhone(frames, check: ScriptedAppCheck(.success(.absent)), apps: apps, ran: ran)
+        let phone = openAppPhone(frames, check: ScriptedAppCheck(.absent), apps: apps, ran: ran)
         #expect(try await phone.perform(.openApp(name: "Notes")) == .failed("Spotlight shows no app named \"Notes\""))
-        #expect(await ran.steps
-            == ActionPlanner.openAppSearch(for: "Notes") + [FramePhone.resultsPause, ActionPlanner.home])
+        #expect(await ran.steps == ActionPlanner.openAppSearch(for: "Notes") + [ActionPlanner.home])
         #expect(await apps.list == AppList(missing: ["Notes"]))
     }
 
+    /// The check reads the screen that the typed name ended on, and its "present" ends the read at once.
     @Test func anOpenAppOfAnAppThatSpotlightShowsPressesReturnAndRecordsIt() async throws {
         let frames = try await start()
         defer { server.stop() }
-        let ran = Steps(), apps = KnownApps(), check = ScriptedAppCheck(.success(.present))
-        let phone = openAppPhone(frames, check: check, apps: apps, ran: ran)
+        let ran = Steps(), apps = KnownApps(), check = ScriptedAppCheck(.present)
+        let phone = openAppPhone(frames, check: check, apps: apps, ran: ran, resultsWait: .seconds(5))
         let search = ActionPlanner.openAppSearch(for: "Notes")
+        let begin = ContinuousClock.now
         #expect(try await phone.perform(.openApp(name: "Notes")) == .ok)
-        #expect(await ran.steps == search + [FramePhone.resultsPause, ActionPlanner.openTopHit])
+        #expect(ContinuousClock.now - begin < .seconds(3))
+        #expect(await ran.steps == search + [ActionPlanner.openTopHit])
         #expect(await apps.list == AppList(installed: ["Notes"]))
-        // The check reads the screen that the pause after the typed name ended on.
-        #expect(await check.screens.map(\.jpeg) == [Data("after-\(search.count + 1)".utf8)])
+        #expect(await check.screens.map(\.jpeg) == [Data("after-\(search.count)".utf8)])
     }
 
-    /// Without a sure answer `open_app` does what it does without a check.
+    /// Spotlight fills its list while the check reads: "not there" on the first frame is no answer yet.
+    @Test func anAppThatSpotlightShowsLateIsStillOpened() async throws {
+        let frames = try await start()
+        defer { server.stop() }
+        let ran = Steps(), apps = KnownApps(), check = ScriptedAppCheck(.absent, .present)
+        let search = ActionPlanner.openAppSearch(for: "Notes")
+        var phone = phone(frames, resultsWait: .seconds(5)) { step in
+            await ran.append(step)
+            publish(Data("typed".utf8))
+            if await ran.steps.count == search.count {
+                Task {
+                    try? await Task.sleep(for: .milliseconds(100))
+                    publish(Data("listed".utf8))
+                }
+            }
+            return .ok
+        }
+        phone.appCheck = check
+        phone.apps = apps
+        #expect(try await phone.perform(.openApp(name: "Notes")) == .ok)
+        #expect(await ran.steps == search + [ActionPlanner.openTopHit])
+        #expect(await apps.list == AppList(installed: ["Notes"]))
+        #expect(await check.screens.map(\.jpeg) == [Data("typed".utf8), Data("listed".utf8)])
+    }
+
+    /// The capture sends a still screen again about once a second; the same results need no second read.
+    @Test func aResultScreenThatOnlyRepeatsIsReadOnce() async throws {
+        let frames = try await start()
+        defer { server.stop() }
+        let results = try makeCellScreen(cells: [(5, 5)])
+        let check = ScriptedAppCheck(.absent)
+        var phone = phone(frames, resultsWait: .milliseconds(400)) { _ in
+            publish(results)
+            return .ok
+        }
+        phone.appCheck = check
+        let repeats = cycle([results])
+        defer { repeats.cancel() }
+        #expect(try await phone.perform(.openApp(name: "Notes")) == .failed("Spotlight shows no app named \"Notes\""))
+        #expect(await check.screens.count == 1)
+    }
+
+    /// Without a sure answer Return goes out, because the top hit can be the app; nothing is recorded.
     @Test(arguments: [Result<AppPresence, ModelClientError>.success(.unsure), .failure(.timeout)])
     func anOpenAppWithoutASureAnswerPressesReturnAndRecordsNothing(answer: Result<AppPresence, ModelClientError>)
         async throws
@@ -265,11 +354,38 @@ import Testing
         let frames = try await start()
         defer { server.stop() }
         let ran = Steps(), apps = KnownApps()
-        let phone = openAppPhone(frames, check: ScriptedAppCheck(answer), apps: apps, ran: ran)
+        let phone = openAppPhone(frames, check: ScriptedAppCheck(answers: [answer]), apps: apps, ran: ran)
+        #expect(try await phone.perform(.openApp(name: "Notes")) == .ok)
+        #expect(await ran.steps == ActionPlanner.openAppSearch(for: "Notes") + [ActionPlanner.openTopHit])
+        #expect(await apps.list == AppList())
+    }
+
+    /// The typed name changed the screen, and Return opened nothing: the model must not read that as a launch.
+    @Test func aReturnThatChangesNothingIsUnchanged() async throws {
+        let frames = try await start()
+        defer { server.stop() }
+        let phone = phone(frames) { step in
+            if step != ActionPlanner.openTopHit { publish(Data("typed \(step)".utf8)) }
+            return .ok
+        }
+        #expect(try await phone.perform(.openApp(name: "Notes")) == .unchanged)
+    }
+
+    /// A tap would land on the agent's own screen. `home` and `open_app` are the ways out.
+    @Test func withTheAgentsAppInFrontOnlyTheWaysOutAreSent() async throws {
+        let frames = try await start()
+        defer { server.stop() }
+        let ran = Steps()
+        var phone = openAppPhone(frames, check: ScriptedAppCheck(.present), apps: KnownApps(), ran: ran)
+        phone.ownAppInFront = { true }
+        for action in [AgentAction.tap(x: 500, y: 500), .type(text: "a"), .key(combo: "return"), .swipe(.up)] {
+            #expect(try await phone.perform(action) == FramePhone.refusedInOwnApp)
+        }
+        #expect(await ran.steps == [])
+        #expect(try await phone.perform(.home) == .ok)
         #expect(try await phone.perform(.openApp(name: "Notes")) == .ok)
         #expect(await ran.steps
-            == ActionPlanner.openAppSearch(for: "Notes") + [FramePhone.resultsPause, ActionPlanner.openTopHit])
-        #expect(await apps.list == AppList())
+            == [ActionPlanner.home] + ActionPlanner.openAppSearch(for: "Notes") + [ActionPlanner.openTopHit])
     }
 
     /// Stop holds between the commands of one action (AGENTS.md rule 18).
@@ -303,17 +419,21 @@ private func sleepingThroughPauses(_ step: PlanStep) async throws -> ActionResul
     return .ok
 }
 
-/// An app check with one fixed answer that records each screen it got.
+/// An app check that gives its answers in turn, the last one for every further read, and records each screen it got.
 private actor ScriptedAppCheck: AppCheck {
-    private let answer: Result<AppPresence, ModelClientError>
+    private var answers: [Result<AppPresence, ModelClientError>]
     private(set) var screens: [Screenshot] = []
 
-    init(_ answer: Result<AppPresence, ModelClientError>) {
-        self.answer = answer
+    init(answers: [Result<AppPresence, ModelClientError>]) {
+        self.answers = answers
+    }
+
+    init(_ answers: AppPresence...) {
+        self.init(answers: answers.map(Result.success))
     }
 
     func presence(of name: String, in screen: Screenshot) throws -> AppPresence {
         screens.append(screen)
-        return try answer.get()
+        return try (answers.count > 1 ? answers.removeFirst() : answers[0]).get()
     }
 }

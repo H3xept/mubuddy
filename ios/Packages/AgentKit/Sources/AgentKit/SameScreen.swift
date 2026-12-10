@@ -73,8 +73,31 @@ enum SameScreen {
         return Double(sum) / Double(a.pixels.count * 255)
     }
 
-    /// The number of cells that differ by more than `cellLimit`, without the `skippedRows` top rows.
-    static func changedCells(_ a: Thumbnail, _ b: Thumbnail) -> Int {
-        (skippedRows * side..<a.pixels.count).count { abs(Int(a.pixels[$0]) - Int(b.pixels[$0])) > cellLimit }
+    /// The cells around a point of the screen: the cell of the point and its 8 neighbours, so a mouse pointer that
+    /// lies across a cell border stays inside. A cell of a 590 x 1280 px frame is 18 x 40 px.
+    struct Spot: Equatable {
+        let columns: ClosedRange<Int>
+        let rows: ClosedRange<Int>
+
+        init(_ point: ScreenPoint) {
+            func cells(_ value: Int) -> ClosedRange<Int> {
+                let cell = min(side - 1, max(0, value * side / 1000))
+                return max(0, cell - 1)...min(side - 1, cell + 1)
+            }
+            columns = cells(point.x)
+            rows = cells(point.y)
+        }
+
+        func holds(cell index: Int) -> Bool {
+            columns.contains(index % side) && rows.contains(index / side)
+        }
+    }
+
+    /// The number of cells that differ by more than `cellLimit`, without the `skippedRows` top rows and without the
+    /// cells of `spots`.
+    static func changedCells(_ a: Thumbnail, _ b: Thumbnail, outside spots: [Spot] = []) -> Int {
+        (skippedRows * side..<a.pixels.count).count { index in
+            abs(Int(a.pixels[index]) - Int(b.pixels[index])) > cellLimit && !spots.contains { $0.holds(cell: index) }
+        }
     }
 }

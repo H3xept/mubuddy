@@ -1,3 +1,4 @@
+import AgentKit
 import SwiftUI
 
 @main
@@ -9,6 +10,8 @@ struct HIDPhoneApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        // The first read of a screen's text after an install is slow, so it happens now and not during a run.
+        Task.detached { await VisionScreenReader.warmUp() }
         let capture = CaptureModel()
         let board = BoardModel()
         let agent = AgentSettings()

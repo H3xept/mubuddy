@@ -27,6 +27,19 @@ struct PromptBuilderTests {
         #expect(!system.contains(#""x": X, "y": Y"#))
     }
 
+    /// Each example reply of a system prompt passes the parser of its pointing mode, and one of them carries `then`.
+    @Test(arguments: [Pointing.coordinates, .target])
+    func systemPromptExamplesParseAndShowThen(pointing: Pointing) throws {
+        let system = PromptBuilder(pointing: pointing).build(input()).system
+        let examples = system.split(separator: "\n").filter { $0.hasPrefix("Example: ") }
+            .map { String($0.dropFirst("Example: ".count)) }
+
+        let replies = try examples.map { try ActionParser.reply($0, pointing: pointing) }
+
+        #expect(replies.count >= 2)
+        #expect(replies.contains { !$0.then.isEmpty })
+    }
+
     @Test func firstStepHasGoalAndNoHistory() {
         let user = PromptBuilder().build(input(goal: "Turn on Wi-Fi")).user
         #expect(user.hasPrefix("Goal: Turn on Wi-Fi\n"))
@@ -42,6 +55,20 @@ struct PromptBuilderTests {
         #expect(!user.contains("action2 "))
         #expect(user.contains("3. action3 -> result3\n"))
         #expect(user.contains("10. action10 -> result10\n"))
+    }
+
+    /// A reply with `then` fills the steps fast, and the model must not lose what the user said.
+    @Test func keepsTheUsersAnswersFromTheStepsNotShown() {
+        var history = (1...12).map { HistoryEntry(action: "action\($0)", result: "ok") }
+        history[1] = HistoryEntry(action: #"{"action":"ask_user","question":"Which size?"}"#, result: "the user answered: XL")
+
+        let user = PromptBuilder().build(input(history: history)).user
+
+        #expect(user.contains(#"2. {"action":"ask_user","question":"Which size?"} -> the user answered: XL"#))
+        #expect(!user.contains("action3 "))
+        #expect(user.contains("12. action12 -> ok"))
+        let answer = user.range(of: "the user answered: XL")!.lowerBound
+        #expect(answer < user.range(of: "5. action5")!.lowerBound)
     }
 
     @Test func historyEntryFromDecisionUsesContractJSON() {

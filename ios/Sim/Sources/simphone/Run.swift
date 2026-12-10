@@ -3,8 +3,9 @@ import Foundation
 import os
 import SimRig
 
-/// `simphone run`: the agent loop on simulator `udid`, one line per step on standard output. Returns the exit status:
-/// 0 when the model said the goal is done, 1 when the run stopped, 2 when it could not start.
+/// `simphone run`: the agent loop on simulator `udid`, one line per step on standard output, each followed by the
+/// step's trace events, indented. Returns the exit status: 0 when the model said the goal is done, 1 when the run
+/// stopped, 2 when it could not start.
 func run(goal: String, udid: String, method: ControlMethod, stepLimit: Int?, log directory: String?) async -> Int32 {
     let models: ModelSettings
     do {
@@ -22,14 +23,19 @@ func run(goal: String, udid: String, method: ControlMethod, stepLimit: Int?, log
         return 2
     }
 
+    // The first read of a screen's text after a build of simphone takes about 26 s. A run that started during it
+    // would get no answer from the app check, so the run waits.
+    let warmUp = await ContinuousClock().measure { await VisionScreenReader.warmUp() }
+    if warmUp > .seconds(2) {
+        log("built the model of the text reader in \(warmUp.components.seconds) s: the first run after a build")
+    }
     var phone: FramePhone
     let recorder: RunRecorder?
     do {
         phone = try await SimPhone.start(axe: AXe.locate(), udid: udid)
-        var info = ["goal": goal, "method": method.rawValue, "simulator": udid]
-        for role in method.needs {
-            info[role.rawValue] = models[role].model
-        }
+        var info = method.runInfo(models)
+        info["goal"] = goal
+        info["simulator"] = udid
         recorder = try directory.map { try RunRecorder(directory: URL(fileURLWithPath: $0), info: info) }
     } catch {
         log("\(error)")
@@ -40,22 +46,36 @@ func run(goal: String, udid: String, method: ControlMethod, stepLimit: Int?, log
     // The found apps live for this run only: each simulator has its own apps, and a run should not depend on the one
     // before it.
     let apps = KnownApps()
-    phone.appCheck = method.makeAppCheck(models)
+    // One trace for the run: the loop drains it into each step.
+    let trace = StepTrace()
+    phone.trace = trace
+    phone.appCheck = SpotlightAppCheck(trace: trace)
     phone.apps = apps
-    var loop = AgentLoop(phone: phone, decider: method.makeDecider(models), apps: apps)
+    var loop = AgentLoop(phone: phone, decider: method.makeDecider(models, trace: trace), apps: apps, trace: trace)
     if let stepLimit { loop.stepLimit = stepLimit }
     let end = await loop.run(goal: goal, ask: answer) { event in
         guard case let .step(record) = event else { return }
         say(line(record))
+        for event in record.trace {
+            say("    " + event.text)
+        }
         do {
             try recorder?.record(record)
         } catch {
             log("cannot record step \(record.index): \(error)")
         }
     }
+    // The events of a decision that failed or was stopped: no step took them.
+    let endTrace = trace.drain()
+    if !endTrace.isEmpty {
+        say("after the last step:")
+        for event in endTrace {
+            say("    " + event.text)
+        }
+    }
     do {
         if let recorder {
-            try recorder.finish(end)
+            try recorder.finish(end, trace: endTrace)
             let report = try RunReport.write(RunLog(directory: recorder.directory))
             log("report: \(report.path)")
         }
