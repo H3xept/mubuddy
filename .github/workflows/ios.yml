@@ -58,21 +58,21 @@ jobs:
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
         run: make ios-sim-build 2>&1 | tee build/setup/cloud-ios-sim-build.log
 
-      - name: Start the matching iPhone simulator
-        id: warm
-        timeout-minutes: 3
-        if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
-        run: python3 tools/ios_sim_smoke.py --prepare-only
-
       - name: Compile iOS device app without signing
         id: device
         timeout-minutes: 15
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
         run: make ios-compile 2>&1 | tee build/setup/cloud-ios-compile.log
 
+      - name: Start the matching iPhone simulator
+        id: warm
+        timeout-minutes: 3
+        if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
+        run: python3 tools/ios_sim_smoke.py --prepare-only
+
       - name: Launch and reopen the app on an iPhone simulator
         id: smoke
-        timeout-minutes: 10
+        timeout-minutes: 15
         if: ${{ !cancelled() && steps.simulator.outcome == 'success' && steps.warm.outcome == 'success' }}
         run: python3 tools/ios_sim_smoke.py 2>&1 | tee build/setup/cloud-ios-smoke.log
 

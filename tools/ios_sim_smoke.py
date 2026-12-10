@@ -47,10 +47,22 @@ def main(prepare_only=False):
         simctl("boot", udid)
     print(f"Selected {device['name']} ({udid}) for iOS SDK {sdk}", flush=True)
     if prepare_only:
-        # Boot asynchronously before compilation so migration and installation services can settle.
+        # Let callers start booting separately from installation.
         return
     simctl("bootstatus", udid, "-b", timeout=300)
-    simctl("install", udid, app, timeout=300)
+    # A fresh runtime can report boot completion before its installation services settle.
+    if os.environ.get("CI") == "true":
+        time.sleep(30)
+    try:
+        simctl("install", udid, app, timeout=300)
+    except subprocess.TimeoutExpired:
+        if os.environ.get("CI") != "true":
+            raise
+        print("Simulator installation timed out; restarting this CI simulator once before retrying.", flush=True)
+        simctl("shutdown", udid, timeout=60)
+        simctl("boot", udid, timeout=60)
+        simctl("bootstatus", udid, "-b", timeout=180)
+        simctl("install", udid, app, timeout=180)
     container = Path(simctl("get_app_container", udid, BUNDLE, "data", capture=True).strip())
     notes = container / "Library/Application Support/Notes"
     fixture = ROOT / "ios/Packages/NotesKit/Tests/NotesKitTests/Fixtures/recording.m4a"
@@ -90,5 +102,5 @@ def main(prepare_only=False):
 if __name__ == "__main__":
     os.environ.setdefault("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--prepare-only", action="store_true", help="Start the simulator before compilation, without installing the app.")
+    parser.add_argument("--prepare-only", action="store_true", help="Start the simulator without installing the app.")
     main(prepare_only=parser.parse_args().prepare_only)
