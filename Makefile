@@ -103,3 +103,35 @@ sim-run: ## Run the agent loop on SIM_PHONE without the app: make sim-run SIM_PH
 
 clean: ## Delete the build output
 	rm -rf $(BUILD)
+
+## Android
+
+# The Android emulator or phone that the Android targets use (a serial from `adb devices`).
+ANDROID_SERIAL ?= emulator-5554
+# The step limit of `android-run`; empty: the app's.
+STEPS          ?=
+ANDROID_GRADLE := cd android && ./gradlew --console=plain
+# The rig's start script, which `installDist` writes; it passes stdin, stdout and the exit status through.
+RIG            := android/rig/build/install/rig/bin/rig
+
+.PHONY: android-test android-build android-install android-rig android-serve android-run
+
+android-test: ## Tests of the Android libraries, the rig, and the app's unit tests (seconds, on the Mac)
+	$(ANDROID_GRADLE) :boardkit:test :framekit:test :agentkit:test :rig:test :app:testDebugUnitTest
+
+android-build: ## Build the Android app (debug): android/app/build/outputs/apk/debug/app-debug.apk
+	$(ANDROID_GRADLE) :app:assembleDebug
+
+android-install: ## Install the Android app (debug) on ANDROID_SERIAL and launch it
+	cd android && ANDROID_SERIAL='$(ANDROID_SERIAL)' ./gradlew --console=plain :app:installDebug
+	adb -s '$(ANDROID_SERIAL)' shell am start -n com.leonardocascianelli.hidphone/.MainActivity
+
+android-rig:
+	$(ANDROID_GRADLE) -q :rig:installDist
+
+android-serve: android-rig ## The emulated board for the app on ANDROID_SERIAL: TCP 127.0.0.1:8766, reached through adb reverse
+	$(RIG) serve --serial '$(ANDROID_SERIAL)'
+
+android-run: android-rig ## A run of the app on ANDROID_SERIAL: make android-run GOAL="..." [METHOD=model] [LOG=dir] [STEPS=N]
+	@test -n "$$GOAL" || { echo 'Set GOAL="...", the goal of the run' >&2; exit 2; }
+	$(RIG) run --goal "$$GOAL" --serial '$(ANDROID_SERIAL)' $(if $(METHOD),--method '$(METHOD)') $(if $(LOG),--log "$$LOG") $(if $(STEPS),--step-limit '$(STEPS)')

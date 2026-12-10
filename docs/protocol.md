@@ -121,9 +121,13 @@ The board serves one custom GATT service next to the HID service, on the same co
 
 The board registers the command service before the HID service, so its handles stay stable, and it supports Service Changed. iOS caches the GATT table and the HID report map per bond: after a firmware change to either, forget the board on the iPhone and pair again.
 
+The Android app (`docs/android.md`) uses the same service through `BleBoardLink`: it connects to the bonded board, asks for an ATT MTU of 247, and subscribes to `reply` and `status`.
+
 ### Transport: TCP (simulator)
 
 A simulator has no Bluetooth, so the simulator build of the app reaches an emulated board, the simulator rig in `ios/Sim`, over TCP on `127.0.0.1:8766`. The device build never uses it. The rig serves one client at a time. The byte stream is the same as on the command service: the app writes `<id> <verb> [args]\n` and reads reply lines, and the "Client rules" below apply unchanged.
+
+The Android app does the same on an emulator: `TcpBoardTransport` in `:boardkit` connects to `127.0.0.1:8766`, which `adb reverse` forwards to the Android rig in `android/rig`.
 
 `TCPBoardTransport` in BoardKit gives the session the events of the Bluetooth transport:
 
@@ -153,6 +157,8 @@ A `? err` reply while a command is in flight means that the byte stream is damag
 ## 2. Frame API
 
 The broadcast extension serves HTTP/1.1 on `127.0.0.1:8765`. With LAN mode on, it also listens on the phone's LAN address, same port: the Wi-Fi address, or the Personal Hotspot address when Wi-Fi has none (the phone then hosts the network). It never listens on a cellular, VPN, or wildcard address.
+
+The Android app serves the same API from `CaptureService`, a foreground service of the app's own process, with the same addresses and port (`docs/android.md`). The server code is the port of FrameKit in `android/framekit`, so the routes, fields and status codes below hold for both.
 
 ### Requests
 
@@ -199,6 +205,8 @@ Config fields:
 ### Token
 
 The app and the extension share the token through a keychain item: the first one that needs it creates it, and the extension starts the server with it. The Personal Team provisions Keychain Sharing (`docs/spikes.md`, S4). The server also implements a claim fallback for a build without Keychain Sharing: for 10 s after the broadcast starts, the first `POST /claim` gets a fresh random token, and every later claim gets `403`. The app does not use it.
+
+On Android one process holds the server and its client, so the token is a random string in the app's private storage, and no claim happens.
 
 ## 3. Agent action schema
 
@@ -303,3 +311,24 @@ Every object, `give_up` and `done` included, may also carry `plan` and `note`, t
 - Board units: `round(v * 32767 / 1000)`, for `x` and `y` alike.
 - Typing: text with only printable ASCII and tab goes out as `type` commands of at most 200 bytes of text each. A newline becomes `key return`. Each leading space of a chunk goes out as `key space`, because the board drops leading spaces. Text with any other character goes through the clipboard: the app writes it to the pasteboard, then sends `key cmd+v`.
 - An object with an unknown `action`, a missing field, or a value out of range is a parse error. The loop shows the error to the model and asks again.
+
+### On Android
+
+The Android app keeps this contract with the differences below; the parser, the planner and the prompts of `android/agentkit` follow them. Each key command was checked on the API 35 emulator.
+
+| `action` | Fields | Board commands |
+| --- | --- | --- |
+| `home` | none | none: the app starts the home screen; when the screen stayed, `key alt+escape`; the check after each try |
+| `back` | none | `key cmd+escape` |
+| `open_app` | `name`, with no line break | none; see below |
+
+- **`home`.** The app starts the home screen itself, as it starts an app for `open_app` (the same grant), and sends no board command. Then the check after `home` follows. When the screen stayed, the second try sends `key alt+escape`: Android's key character map turns Alt+Escape into HOME, but only as a fallback, so a focused text field (a search field, say) consumes the Escape and the key does nothing; the start of the home screen leaves any app. The key stays as the fallback when Android refuses the start. `cmd+h` and `cmd+return` do nothing there. The check after the second try is as before, and one `home` makes at most two tries.
+- **`back`.** A further action, on Android only, without fields: `{"action": "back"}`. It sends `key cmd+escape`, the system's Back shortcut, then the wait after an action. An extra field is ignored, as for `home`. `then` refuses `back`, as it refuses `home`: the screen after it cannot be foreseen. A parse error that lists the actions names `back` after `home`.
+- **`open_app`.** No board command. The app looks the name up among the apps that the launcher shows, and starts the launch activity of the app it finds. Android allows the start from the background while a screen capture runs, because it then grants `SYSTEM_ALERT_WINDOW`. A name finds a label by the first of these rules that gives an answer: the same text without regard to case and diacritics; the same letters and digits (`Wi-Fi` is `WiFi`); one label holds the name's words in order, the last one perhaps cut (`Play Store` finds `Google Play Store`); the name holds one label's words with a word too many (`Settings app` finds `Settings`), the label at the end of the name first (`Google Chrome` finds `Chrome`, not `Google`). The last two rules hold only when one label fits.
+  - Found: the name is recorded as installed, then the wait after an action follows (1 s quiet, as after `open_app` on iOS).
+  - Not found: no command. The name counts as missing for the rest of the run and leaves the installed names, and the result is `failed: no app named "NAME" is installed`.
+  - There is no Spotlight, no `key cmd+space`, no `key cmd+a`, and no app check. Each later prompt lists the installed names and the missing ones, as on iOS.
+- **Paste.** Text that the Typing rule sends through the clipboard goes to the `ClipboardManager`, then `key ctrl+v`, Android's paste shortcut. The app clears its own clip 60 s later, or once HIDPhone is in front again when it was in the background at that time; a clip from another app stays.
+- **`find`.** The app reads each screenshot with the text recognition of ML Kit, on the device and without a model request. The rule of `find` is the same.
+- **The app's own screen.** The rule holds: while HIDPhone is in front and resumed, only `home`, `open_app` and `wait` send anything, and every other action, `back` too, gets the same `failed` result. The app checks again right before each board command of such an action. When HIDPhone came to the front after the first command went out, the rest is not sent, and the result is `failed: the agent's own app came to the front, so the rest of the action was not sent. Leave it first with open_app or home`.
+- **The prompts** speak of an Android phone: they name no iPhone, iOS, Spotlight, Dynamic Island or AssistiveTouch, list `back`, and send the model to Chrome where the iPhone's prompt names Safari.
