@@ -13,7 +13,7 @@ concurrency:
 jobs:
   screenshots:
     runs-on: macos-26-intel
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - name: Prepare capture-only checkout
@@ -28,7 +28,9 @@ jobs:
           xcodebuild -project ios/HIDPhone.xcodeproj -scheme HIDPhone -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build/ios-sim build 2>&1 | tee build/ux/native-build.log
       - name: Capture every native screen
-        timeout-minutes: 20
+        timeout-minutes: 30
+        env:
+          UX_CAPTURE_ONLY: write,recording,paused,minimized,exports,send-note,share-note,data,connections-empty,run-report,settings,settings-capture,model-chat,model-local,model-picker
         run: python3 tools/capture_ux.py 2>&1 | tee build/ux/capture.log
       - name: Retain screenshots and logs
         if: always()

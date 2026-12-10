@@ -81,7 +81,7 @@ final class UXCaptureContext {
                 var clip = try note.clip(title: "Use your own tools — clip", start: 1, end: 3.2)
                 clip.id = UXCapture.clipID
                 let clipAudio = try await notes.repository.prepareAudio(for: clip.id)
-                _ = try await AudioClipExporter.export(source: audio, destination: clipAudio, start: 1, end: 3.2)
+                try fm.copyItem(at: Bundle.main.url(forResource: "ux-clip", withExtension: "m4a")!, to: clipAudio)
                 try await notes.repository.save(clip)
                 let deleted = LocalNote(title: "Earlier draft", body: "A sample deleted note that can be restored.")
                 try await notes.repository.save(deleted)
@@ -173,6 +173,11 @@ struct UXCaptureRoot: View {
                 try? await Task.sleep(for: .seconds(1))
                 sharing = true
             }
+            try? await Task.sleep(for: .seconds(5))
+            let status = ["screen": UXCapture.screen, "status": context.failure == nil ? "ready" : "failed",
+                          "message": context.failure ?? ""]
+            let marker = URL.applicationSupportDirectory.appendingPathComponent("UXCaptureReady.json")
+            try? JSONEncoder().encode(status).write(to: marker, options: .atomic)
         }
         .sheet(isPresented: $sharing) {
             UXNativeShare(file: NotesModel.directory.appendingPathComponent(UXCapture.noteID.uuidString).appendingPathComponent("recording.m4a"))

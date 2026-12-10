@@ -79,22 +79,44 @@ def main():
     simctl("status_bar", udid, "override", "--time", "9:41", "--dataNetwork", "wifi",
            "--wifiMode", "active", "--wifiBars", "3", "--batteryState", "charged", "--batteryLevel", "100")
     simctl("ui", udid, "appearance", "light")
+    container = Path(simctl("get_app_container", udid, BUNDLE, "data", capture=True).strip())
+    marker = container / "Library/Application Support/UXCaptureReady.json"
+    selected = set(filter(None, os.environ.get("UX_CAPTURE_ONLY", "").split(",")))
     manifest = {"device": device["name"], "sdk": sdk, "source": "fbe00535120f5f8d80842c5ee02b449e865689e0",
                 "description": "Native production SwiftUI views, rendered in an isolated simulator with synthetic data and staged screen state.",
                 "limits": "Recorder activity, model lists, and agent outcomes are sample states. No real microphone, model call, board, or iPhone was exercised.",
-                "screens": []}
+                "screens": [], "errors": []}
     for index, (screen, title) in enumerate(SCREENS, 1):
-        env = os.environ | {"SIMCTL_CHILD_UX_CAPTURE_SCREEN": screen}
-        simctl("launch", "--terminate-running-process", udid, BUNDLE, env=env, timeout=90)
-        time.sleep(6 if index > 1 else 12)
-        filename = f"{index:02d}-{screen}.png"
-        simctl("io", udid, "screenshot", OUT / filename, timeout=60)
-        processes = simctl("spawn", udid, "launchctl", "list", capture=True)
-        assert any(f"UIKitApplication:{BUNDLE}[" in line and line.split()[0].isdigit()
-                   for line in processes.splitlines()), f"App exited on {screen}"
-        manifest["screens"].append({"file": filename, "title": title, "state": screen})
+        if selected and screen not in selected:
+            continue
+        try:
+            marker.unlink(missing_ok=True)
+            env = os.environ | {"SIMCTL_CHILD_UX_CAPTURE_SCREEN": screen}
+            simctl("launch", "--terminate-running-process", udid, BUNDLE, env=env, timeout=90)
+            deadline = time.monotonic() + 120
+            while time.monotonic() < deadline:
+                if marker.exists():
+                    status = json.loads(marker.read_text())
+                    if status["screen"] == screen:
+                        assert status["status"] == "ready", status
+                        break
+                time.sleep(0.5)
+            else:
+                raise RuntimeError(f"The app did not prepare {screen} in time.")
+            time.sleep(25 if screen == "run-report" else (12 if screen == "share-note" else 4))
+            filename = f"{index:02d}-{screen}.png"
+            simctl("io", udid, "screenshot", OUT / filename, timeout=60)
+            processes = simctl("spawn", udid, "launchctl", "list", capture=True)
+            assert any(f"UIKitApplication:{BUNDLE}[" in line and line.split()[0].isdigit()
+                       for line in processes.splitlines()), f"App exited on {screen}"
+            manifest["screens"].append({"file": filename, "title": title, "state": screen})
+        except Exception as error:
+            print(f"FAIL: {screen}: {error}", flush=True)
+            manifest["errors"].append({"state": screen, "error": str(error)})
         (OUT / "manifest.json").write_text(json.dumps(manifest, indent=2))
-    print(f"PASS: captured {len(SCREENS)} native screens.", flush=True)
+    if manifest["errors"]:
+        raise SystemExit("One or more screens did not finish; inspect the retained manifest.")
+    print(f"PASS: captured {len(manifest['screens'])} ready native screens.", flush=True)
 
 
 if __name__ == "__main__":

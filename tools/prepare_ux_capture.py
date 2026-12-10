@@ -16,6 +16,7 @@ def edit(path, before, after, count=1):
 shutil.copyfile(ROOT / "tools/UXCaptureApp.swift", ROOT / "ios/App/HIDPhoneApp.swift")
 shutil.copyfile(ROOT / "tools/ux-frame.png", ROOT / "ios/App/ux-frame.png")
 shutil.copyfile(ROOT / "ios/Packages/NotesKit/Tests/NotesKitTests/Fixtures/recording.m4a", ROOT / "ios/App/ux-tone.m4a")
+shutil.copyfile(ROOT / "tools/ux-clip.m4a", ROOT / "ios/App/ux-clip.m4a")
 
 # Only the library's first body gets the capture initializer.
 p = ROOT / "ios/App/Notes/NotesView.swift"
@@ -48,7 +49,7 @@ edit("ios/App/Notes/NoteDetailView.swift", """                    } footer: {
 edit("ios/App/Notes/NoteDetailView.swift", """                .navigationTitle(note.displayTitle)""", """                .task {
                     try? await Task.sleep(for: .seconds(1))
                     if UXCapture.screen == "transcript" { captureScroll.scrollTo("capture-transcript", anchor: .top) }
-                    if UXCapture.screen == "exports" { captureScroll.scrollTo("capture-exports", anchor: .bottom) }
+                    if UXCapture.screen == "exports" { captureScroll.scrollTo("capture-export-row", anchor: .top) }
                 }
                 }
                 .navigationTitle(note.displayTitle)""")
@@ -59,6 +60,8 @@ edit("ios/App/Notes/NoteDetailView.swift", """                        Text("Crea
 """)
 edit("ios/App/Notes/NoteDetailView.swift", """        _end = State(initialValue: note.audio?.duration ?? 0)""", """        _start = State(initialValue: 0.7)
         _end = State(initialValue: min(3.2, note.audio?.duration ?? 0))""")
+edit("ios/App/Notes/NoteDetailView.swift", '.accessibilityIdentifier("notes.send")',
+     '.accessibilityIdentifier("notes.send").id("capture-export-row")')
 
 edit("ios/App/Notes/NoteDataView.swift", "    var body: some View {\n        NavigationStack {", """    @State private var capturePath = UXCapture.screen == "trash" ? ["trash"] : []
     init() {
