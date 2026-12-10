@@ -12,7 +12,8 @@ let package = Package(
     ],
     targets: [
         .target(name: "AgentKit", dependencies: ["FrameKit"]),
-        .testTarget(name: "AgentKitTests", dependencies: ["AgentKit", "FrameKit"]),
+        .testTarget(
+            name: "AgentKitTests", dependencies: ["AgentKit", "FrameKit"], resources: [.copy("Fixtures")]),
     ],
     swiftLanguageModes: [.v6]
 )

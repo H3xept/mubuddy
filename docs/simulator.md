@@ -165,9 +165,19 @@ AXe.stopAll()                                                     // before the 
 - **Paste with a hardware key.** `key cmd+v` reached the simulator, but the Reminders title field did not paste with it
   in our test on iOS 27.2, also when AXe sent the keys alone. A goal that types emoji or other non-ASCII text through
   the clipboard may not complete on the rig.
-- **Settle times on the phone.** `FramePhone` waits for a quiet time of 1 s, at most 3 s, after an action. Both values
-  come from AXe's capture on the simulator (a first frame 0.1 to 0.6 s after the reply, bursts 0.8 s apart), not from
-  ReplayKit on a phone.
+- **Settle times on the phone.** `FramePhone` waits for a quiet time of 0.5 s (1 s after `open_app`), at most 3 s,
+  after an action. The values come from AXe's capture on the simulator (a first frame 0.1 to 0.6 s after the reply,
+  bursts 0.8 s apart), not from ReplayKit on a phone.
+- **The mouse pointer.** The simulator draws no pointer, so the rig proves neither of the two pointer rules of the
+  wait after an action (`docs/protocol.md` section 3).
+- **`open_app` by URL, and the agent's own screen.** `simphone run` has no `AppLauncher`: every `open_app` goes
+  through Spotlight, and no action is refused because HIDPhone is in front.
+- **The first text read on the phone.** `simphone run` waits until Vision has built its model, about 26 s in the
+  first run after a build of `simphone`. The app does not wait: it starts the build when it starts. How long the
+  build takes on a phone is not measured; a read during it ends after 2 s without an answer.
+- **Spotlight's layout on the phone.** `SpotlightAppCheck` decides from the place of each text line, measured on the
+  iPhone 17 simulator in English. Another screen size, language or iOS version can move a line out of its range; the
+  rule then answers "unsure", and `open_app` presses Return.
 - **The firmware's own gestures.** The board's touch paths and timing are AXe's, not the firmware's: a `drag` is AXe's
   swipe, and `reset` has nothing to release.
 - **Spotlight from inside an app.** On the simulator `key cmd+space` opens Spotlight only from the home screen, also

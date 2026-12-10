@@ -12,6 +12,7 @@ public enum PlanStep: Equatable, Sendable {
 
 /// Expands an `AgentAction` into board commands per docs/protocol.md sections 1 and 3.
 /// `done`, `ask_user` and `give_up` expand to no step: the agent loop handles them and the phone never sees them.
+/// `find` expands to no step either: `ChatDecider` turns it into swipes.
 public enum ActionPlanner {
     /// The most text bytes one `type` command carries.
     public static let maxTypeChunkBytes = 200
@@ -53,10 +54,11 @@ public enum ActionPlanner {
         case .home:
             return [home]
         case let .openApp(name):
-            return openAppSearch(for: name) + openAppSubmit
+            // `FramePhone` reads Spotlight's results between the two.
+            return openAppSearch(for: name) + [openTopHit]
         case let .wait(ms):
             return [.pause(milliseconds: ms)]
-        case .done, .askUser, .giveUp:
+        case .find, .done, .askUser, .giveUp:
             return []
         }
     }
@@ -64,15 +66,16 @@ public enum ActionPlanner {
     /// The first half of `open_app`: Spotlight with `name` typed in its field. Home comes first: on the simulator
     /// `cmd+space` opens Spotlight only from the home screen, and not sooner than 0.6 s after `home`. `FramePhone`
     /// waits for the quiet screen after `home`, so no pause follows.
+    ///
+    /// `cmd+a` selects what the field holds, so that the name replaces it. On the simulator, Spotlight opened 5 s
+    /// after a search for "Maps" still held "Maps", and "Settings" typed then gave "MapsSettings", whose Return
+    /// opens a web search. In an empty field the key does nothing.
     public static func openAppSearch(for name: String) -> [PlanStep] {
-        [home, .command("key cmd+space"), .pause(milliseconds: 600)] + typingSteps(for: name)
+        [home, .command("key cmd+space"), .pause(milliseconds: 600), .command("key cmd+a")] + typingSteps(for: name)
     }
 
-    /// The key that opens Spotlight's top hit.
+    /// The second half of `open_app`: the key that opens Spotlight's top hit.
     public static let openTopHit = PlanStep.command("key return")
-
-    /// The second half of `open_app`: a pause for the results to appear, then their top hit.
-    public static let openAppSubmit: [PlanStep] = [.pause(milliseconds: 400), openTopHit]
 
     /// Maps a screenshot coordinate (0...1000) to board units (0...32767):
     /// `round(v * 32767 / 1000)`, halves rounded up, in exact integer math.

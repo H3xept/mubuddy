@@ -80,17 +80,22 @@ final class RunModel {
         let goal = goal.trimmingCharacters(in: .whitespacesAndNewlines)
         let method = settings.method
         let models = settings.models
-        var info = ["goal": goal, "method": method.rawValue]
-        for role in method.needs {
-            info[role.rawValue] = models[role].model
-        }
+        var info = method.runInfo(models)
+        info["goal"] = goal
         // A run without its log is still a run: the log is for later study, not for the user now.
         let recorder = try? RunRecorder(directory: Self.newRunDirectory(), info: info)
         let apps = Self.knownApps()
+        // One trace for the run: the loop drains it into each step.
+        let trace = StepTrace()
         var phone = FramePhone.board(frames: frames, session: board)
-        phone.appCheck = method.makeAppCheck(models)
+        phone.trace = trace
+        phone.appCheck = SpotlightAppCheck(trace: trace)
+        #if !targetEnvironment(simulator)
+        // On the simulator rig the app and the driven phone are two devices: this app cannot open an app there.
+        phone.launcher = SchemeLauncher()
+        #endif
         phone.apps = apps
-        let loop = AgentLoop(phone: phone, decider: method.makeDecider(models), apps: apps)
+        let loop = AgentLoop(phone: phone, decider: method.makeDecider(models, trace: trace), apps: apps, trace: trace)
 
         self.method = method
         steps = []
@@ -104,11 +109,6 @@ final class RunModel {
         task = Task {
             // At the first run iOS asks whether HIDPhone may notify, and the run waits for the answer.
             await notifier.requestPermission()
-            #if !targetEnvironment(simulator)
-            // The user just pressed Run, so the screen shows this app; leaving it costs no model call. A failure here
-            // shows again at the loop's first step. On the simulator rig the app and the driven phone are two devices.
-            _ = try? await phone.perform(.home)
-            #endif
             let end = await loop.run(
                 goal: goal,
                 ask: { question in await self.ask(question) },
@@ -121,7 +121,8 @@ final class RunModel {
                         await self.add(Step(record: record, thumbnail: Self.thumbnail(record.screen)))
                     }
                 })
-            try? recorder?.finish(end)
+            // The events of a decision that failed or was stopped: no step took them.
+            try? recorder?.finish(end, trace: trace.drain())
             let status = RunStatus.ended(end, steps: steps.count)
             await notifier.ended(status, goal: goal)
             await activity.finish(status)

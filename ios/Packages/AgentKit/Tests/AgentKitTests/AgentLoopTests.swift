@@ -300,4 +300,18 @@ struct AgentLoopTests {
         }
         #expect(await phone.performed.count == 5)
     }
+
+    @Test func eachStepGetsTheTraceEventsOfItsOwnTime() async {
+        let trace = StepTrace()
+        let first = act(tap), second = act(.done(summary: "Wi-Fi is on"))
+        let decider = FakeDecider([
+            { _ in trace.add(TraceEvent(name: "decide 1", seconds: 1)); return first },
+            { _ in trace.add(TraceEvent(name: "decide 2", seconds: 1)); return second },
+        ])
+        let phone = FakePhone(onPerform: { trace.add(TraceEvent(name: "act 1", seconds: 1)) })
+        let events = EventLog()
+        let loop = AgentLoop(phone: phone, decider: decider, trace: trace)
+        _ = await loop.run(goal: "Turn on Wi-Fi", ask: { _ in nil }, onEvent: { await events.add($0) })
+        #expect(await events.steps.map { $0.trace.map(\.name) } == [["decide 1", "act 1"], ["decide 2"]])
+    }
 }

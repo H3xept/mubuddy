@@ -93,6 +93,68 @@ struct RunLogTests {
         #expect(StepOutcome(action: nil, result: "the target is not on the screen: x") == .skipped)
     }
 
+    @Test func aStepsTraceReadsBackAndAStepWithoutOneReadsAsBefore() throws {
+        let run = TemporaryRun()
+        defer { run.remove() }
+        let screen = Screenshot(jpeg: Data([0xFF, 0xD8]), width: 590, height: 1280)
+        let recorder = try RunRecorder(directory: run.directory, info: ["goal": "Turn on Wi-Fi"])
+        var traced = record(1, act(.tap(x: 500, y: 300)), "ok", screen: screen)
+        traced.trace = [
+            TraceEvent(
+                name: "http", seconds: 5.2104, numbers: ["wait_s": 4.80049, "sent_bytes": 1234],
+                labels: ["connection": "new", "status": "200"]),
+            TraceEvent(name: "chat", seconds: 5.3, numbers: ["prompt_tokens": 1200.5]),
+        ]
+        try recorder.record(traced)
+        try recorder.record(record(2, act(.done(summary: "Wi-Fi is on")), "Wi-Fi is on", screen: screen))
+
+        let steps = try RunLog(directory: run.directory).steps
+        #expect(steps.map(\.trace) == [
+            [
+                TraceEvent(
+                    name: "http", seconds: 5.21, numbers: ["wait_s": 4.8, "sent_bytes": 1234],
+                    labels: ["connection": "new", "status": "200"]),
+                TraceEvent(name: "chat", seconds: 5.3, numbers: ["prompt_tokens": 1200.5]),
+            ],
+            [],
+        ])
+    }
+
+    /// A log from before the end trace has no such line, and reads as a run whose steps took every event.
+    @Test(arguments: [[], [TraceEvent(name: "chat", seconds: 30.5, numbers: ["request_bytes": 4096])]])
+    func theEventsThatNoStepTookReadBackAfterTheSteps(trace: [TraceEvent]) throws {
+        let run = TemporaryRun()
+        defer { run.remove() }
+        let screen = Screenshot(jpeg: Data([0xFF, 0xD8]), width: 590, height: 1280)
+        let recorder = try RunRecorder(directory: run.directory, info: ["goal": "Turn on Wi-Fi"])
+        try recorder.record(record(1, act(.tap(x: 500, y: 300)), "ok", screen: screen))
+        try recorder.finish(.stopped(.cancelled), trace: trace)
+
+        let log = try RunLog(directory: run.directory)
+        #expect(log.steps.map(\.index) == [1])
+        #expect(log.endTrace == trace)
+        #expect(log.end?.reason == "cancelled")
+    }
+
+    @Test func theReportShowsEachTraceEventOnItsOwnLine() throws {
+        let run = TemporaryRun()
+        defer { run.remove() }
+        let screen = Screenshot(jpeg: Data([0xFF, 0xD8]), width: 590, height: 1280)
+        let recorder = try RunRecorder(directory: run.directory, info: ["goal": "Turn on Wi-Fi"])
+        var traced = record(1, act(.tap(x: 500, y: 300)), "ok", screen: screen)
+        traced.trace = [
+            TraceEvent(
+                name: "http", seconds: 5.2104, numbers: ["wait_s": 4.8, "sent_bytes": 1234],
+                labels: ["status": "200", "connection": "new"]),
+            TraceEvent(name: "settle", seconds: 0.4, labels: ["end": "<settled>"]),
+        ]
+        try recorder.record(traced)
+
+        let html = RunReport.html(try RunLog(directory: run.directory))
+        #expect(html.contains(
+            "http 5.21 s: connection=new status=200 sent_bytes=1234 wait_s=4.80\nsettle 0.40 s: end=&lt;settled&gt;"))
+    }
+
     @Test func theReportShowsEachStepWithTheScreenAfterIt() throws {
         let run = TemporaryRun()
         defer { run.remove() }

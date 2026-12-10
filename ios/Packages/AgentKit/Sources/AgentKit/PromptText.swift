@@ -13,7 +13,9 @@ enum PromptText {
         """
     private static let jsonOnly = "Reply with exactly one JSON object and nothing else: no prose, no code fence."
     private static let ownApp = """
-        HIDPhone is the agent's own app. If the screenshot shows it, leave it first (home) and never act inside it.
+        HIDPhone is the agent's own app. If the screenshot shows it, leave it first with open_app or home: there \
+        every other action is refused. Use open_app when the goal needs an app, because from HIDPhone it can open \
+        the app at once.
         """
     private static let permission = """
         A system dialog that asks for a permission (location, contacts, notifications, tracking, photos) is the \
@@ -24,8 +26,7 @@ enum PromptText {
         """
 
     /// The two system prompts differ only where Jev takes part: the paragraph on pointing, the fields of `tap`,
-    /// `longpress` and `type`, the example, and `open_app`, whose app check runs only with Jev. Every other paragraph
-    /// is shared.
+    /// `longpress` and `type`, and the example. Every other paragraph is shared.
     private static func system(_ pointing: Pointing) -> String {
         let c = ActionLimits.coordinate
         let lp = ActionLimits.longpressMs
@@ -43,7 +44,14 @@ enum PromptText {
             ms is optional, \(lp.lowerBound) to \(lp.upperBound), default \(ActionLimits.longpressDefaultMs).
             """
         let typeLength = "\(t.lowerBound) to \(t.upperBound) characters"
-        let pointingText, tap, longpress, type, openApp, example: String
+        let thenEntries = ActionParser.thenKinds.map(\.rawValue).joined(separator: ", ")
+        let f = ActionLimits.findTextLength
+        let openApp = """
+            Open an app by its name. The agent opens it directly when it can, and else through Spotlight. It reads \
+            Spotlight's results first: when they show no app of that name, nothing opens and the result says so. \
+            Else Spotlight opens its top hit: check on the next screenshot that the right app opened.
+            """
+        let pointingText, tap, longpress, type, example, thenPointing: String
         switch pointing {
         case .coordinates:
             pointingText = """
@@ -58,16 +66,17 @@ enum PromptText {
                 {"action": "longpress", "x": X, "y": Y, "ms": MS}
                   Touch and hold. \(longpressMs)
                 """
-            openApp = """
-                Open an app by its name through Spotlight, which opens its top hit: check on the next screenshot \
-                that the right app opened.
-                """
             type = """
                 {"action": "type", "text": TEXT}
                   Type \(typeLength) into the focused text field. Tap the field first. A "\\n" in the text \
                 presses Return.
                 """
             example = #"{"action": "tap", "x": 512, "y": 88, "reason": "Open the Wi-Fi row"}"#
+            thenPointing = """
+                A tap, longpress or drag in then goes out only while the screen still looks as on this screenshot, \
+                because its coordinates point at this screenshot. A type in then must not hold a "\\n": send the \
+                Return in a later reply, once the screenshot shows the text in the field.
+                """
         case .target:
             pointingText = """
                 Targets: tap and longpress take no coordinates. They name the element in "target": a short \
@@ -86,11 +95,6 @@ enum PromptText {
                 {"action": "longpress", "target": TARGET, "ms": MS}
                   Touch and hold the element. \(longpressMs)
                 """
-            openApp = """
-                Open an app by its name through Spotlight. Another model reads Spotlight's results first: when they \
-                show no app of that name, nothing opens and the result says so. Else Spotlight opens its top hit: \
-                check on the next screenshot that the right app opened.
-                """
             type = """
                 {"action": "type", "text": TEXT, "target": TARGET}
                   Type \(typeLength) into a text field. A "\\n" in the text presses Return. target is optional: \
@@ -100,6 +104,12 @@ enum PromptText {
                 already holds the cursor.
                 """
             example = #"{"action": "tap", "target": "the Wi-Fi row", "reason": "Open the Wi-Fi settings"}"#
+            thenPointing = """
+                A target in then is found on the screenshot of its own step, and the action goes out only when the \
+                element is there. A drag in then goes out only while the screen still looks as on this screenshot, \
+                because its coordinates point at this screenshot. A type in then may hold a "\\n" only with a target, \
+                whose Return goes out only once the screenshot shows the text in the field.
+                """
         }
         return """
             \(role) Each step you get the user's goal, the steps taken \
@@ -114,6 +124,12 @@ enum PromptText {
             {"action": "swipe", "direction": "up"|"down"|"left"|"right"}
               Move one finger across the middle of the screen in that direction, which scrolls by about a page. \
             Swipe up to see what is below, down to see what is above.
+            {"action": "find", "text": WORDS, "direction": "up"|"down"}
+              Swipe until a line of the screen shows WORDS, \(f.lowerBound) to \(f.upperBound) characters on one \
+            line, such as the label of a row. direction is the way of the swipes, as for swipe: up, the default, \
+            looks below; down looks above. The agent reads the screen after each swipe without asking you, and \
+            stops after \(ActionLimits.findSwipes) swipes or at the end of the list. A longer line that holds the \
+            words counts too, so check on the next screenshot that they are what you want.
             {"action": "drag", "x1": X1, "y1": Y1, "x2": X2, "y2": Y2, "ms": MS}
               Press at (x1, y1), glide to (x2, y2) over ms, and lift: a real drag, such as moving a slider or an \
             icon. To scroll, swipe. ms is optional, \(dr.lowerBound) to \(dr.upperBound), default \
@@ -148,6 +164,17 @@ enum PromptText {
             Leave each out when it has nothing new.
             Example: \(example)
 
+            Several actions in one reply: an action may also have "then", an array of \
+            \(ActionLimits.thenCount.lowerBound) to \(ActionLimits.thenCount.upperBound) more actions in the same \
+            JSON object. The agent sends them in order after it, each as a step of its own, without asking you. Use \
+            then for actions whose outcome you can predict from this screenshot: a field and its text, the digits of \
+            a keypad, several switches of one page, a find and the tap on what it finds. Only \(thenEntries) go into \
+            then, without a then of their own, and done, ask_user and give_up take no then. plan and note belong to \
+            the first action. Each action of then goes out only while the steps go as expected; else the agent \
+            sends none of the rest and asks you again, with a note on what was not sent. \(thenPointing) Never put a \
+            step that cannot be undone into then.
+            Example: \(thenExample(pointing))
+
             Rules:
             - \(jsonOnly)
             - Base each action on the screenshot. If the last action did not change the screen as \
@@ -165,6 +192,19 @@ enum PromptText {
             - \(ownApp)
             - If a step result is a parse error, send a corrected JSON object.
             """
+    }
+
+    /// The example of `then` in the system prompt of `pointing`. It parses in that mode, so the prompt teaches a
+    /// reply that the parser takes.
+    static func thenExample(_ pointing: Pointing) -> String {
+        switch pointing {
+        case .coordinates:
+            #"{"action": "tap", "x": 500, "y": 140, "reason": "Open the search field", "#
+                + #""then": [{"action": "type", "text": "milk"}]}"#
+        case .target:
+            #"{"action": "find", "text": "About", "reason": "About is further down", "#
+                + #""then": [{"action": "tap", "target": "the About row"}]}"#
+        }
     }
 
     /// The system prompt of `PlanDecider`: the chat model writes the plan that Jev carries out.
@@ -239,9 +279,14 @@ enum PromptText {
     /// to parse) is cut and ends in "...".
     static let maxHistoryActionLength = 300
 
+    /// The start of the result of an `ask_user` step that got an answer, as `AgentLoop` writes it.
+    static let userAnswered = "the user answered: "
+
     /// The goal; the model's plan and notes and the app list, each only when it holds something; the last
-    /// `historyLimit` steps; and the request for one JSON object. `note`, when given, goes on its own line before the
-    /// last one, e.g. why the plan must change. `PlanDecider` passes no memory and no apps.
+    /// `historyLimit` steps, after the user's answers among the earlier ones, because a reply with `then` fills the
+    /// steps fast and the model must not lose an answer; and the request for one JSON object. `note`, when given,
+    /// goes on its own line before the last one, e.g. why the plan must change. `PlanDecider` passes no memory and no
+    /// apps.
     static func user(
         goal: String, history: [HistoryEntry], memory: RunMemory = RunMemory(), apps: AppList = AppList(),
         note: String? = nil
@@ -270,14 +315,23 @@ enum PromptText {
         } else {
             lines.append("Steps so far, oldest first:")
             let skipped = history.count - shown.count
-            if skipped > 0 {
-                lines.append("(\(skipped) earlier steps not shown)")
-            }
-            for (offset, entry) in shown.enumerated() {
+            func line(_ number: Int, _ entry: HistoryEntry) -> String {
                 let action = entry.action.count > maxHistoryActionLength
                     ? String(entry.action.prefix(maxHistoryActionLength)) + "..."
                     : entry.action
-                lines.append("\(skipped + offset + 1). \(action) -> \(entry.result)")
+                return "\(number). \(action) -> \(entry.result)"
+            }
+            if skipped > 0 {
+                let answers = history.prefix(skipped).enumerated().filter { $0.element.result.hasPrefix(userAnswered) }
+                if answers.isEmpty {
+                    lines.append("(\(skipped) earlier steps not shown)")
+                } else {
+                    lines.append("(\(skipped) earlier steps not shown, but for the user's answers among them)")
+                    lines += answers.map { line($0.offset + 1, $0.element) }
+                }
+            }
+            for (offset, entry) in shown.enumerated() {
+                lines.append(line(skipped + offset + 1, entry))
             }
         }
         lines.append("")
@@ -295,6 +349,58 @@ enum PromptText {
             + "confirm that the screenshot shows it in that element, so the rest was not sent: \(jsonString(rest)). "
             + "If the screenshot shows the text in the right field, send the rest with a type without target. Do "
             + "not type the text again."
+    }
+
+    /// Why the decider did not send the rest of a reply.
+    enum Dropped {
+        case stepNotOk
+        case screenChanged
+        case notVisible(String)
+        case noLocation(String, why: String)
+        case textCheck
+        case findEnded
+
+        var text: String {
+            switch self {
+            case .stepNotOk: "the step before did not end ok"
+            case .screenChanged:
+                "the screen changed since your reply, so their coordinates would point at a screen you did not see"
+            case let .notVisible(target): "the target \(PromptText.jsonString(target)) is not on the screen"
+            case let .noLocation(target, why):
+                "the target \(PromptText.jsonString(target)) gave no usable location (\(why))"
+            case .textCheck: "the text check failed"
+            case .findEnded: "the find ended without its words"
+            }
+        }
+    }
+
+    /// The note after the decider stopped sending a reply: `lead` says what ended, `actions` (compact JSON) lists
+    /// what was not sent, and `reason` says why.
+    static func dropped(_ actions: [String], because reason: Dropped, after lead: String? = nil) -> String {
+        var parts = lead.map { [$0] } ?? []
+        if !actions.isEmpty {
+            parts.append(
+                "These actions of your last reply were not sent, because \(reason.text): "
+                    + actions.joined(separator: ", ") + ".")
+        }
+        parts.append("Decide again from the screenshot.")
+        return parts.joined(separator: " ")
+    }
+
+    /// What a `find` did when the screen shows its words and nothing of its reply follows.
+    static func findShown(_ words: String, swipes: Int) -> String {
+        swipes == 0
+            ? "The screen shows \(jsonString(words)) already, so find needed no swipe. Act on it."
+            : "The screen now shows \(jsonString(words)), after \(count(swipes, "swipe")) of your find. Act on it."
+    }
+
+    /// How a `find` ended without its words.
+    static func findEnded(_ words: String, swipes: Int, why: String) -> String {
+        "Your find for \(jsonString(words)) ended without the words after \(count(swipes, "swipe")): \(why)."
+    }
+
+    private static func count(_ n: Int, _ noun: String) -> String {
+        n == 1 ? "1 \(noun)" : "\(n) \(noun)s"
     }
 
     /// The names as JSON strings, joined by ", ". A name is text that a model wrote in an earlier step or run, so a

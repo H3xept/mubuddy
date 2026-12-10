@@ -6,6 +6,9 @@ import Foundation
 /// - `steps.jsonl`: one JSON object per step: `step`, `title` (for an action), `action` (the decision's fields,
 ///   with `x`, `y` and `target` for a located tap and the reply's `plan` and `note`; the raw reply for a skip),
 ///   `grounding` (`confidence`, `box`), `result`, `decide_s`, `act_s`, and `screen`, the name of its screenshot.
+///   A step with trace events has `trace`: one flat object per event, `{"name": ..., "s": ...}` plus each of its
+///   numbers and labels, oldest first. The seconds and each number whose key ends in `_s` are rounded to milliseconds.
+///   The last line can be `{"end_trace": [...]}` instead: the events that no step took, in the same shape.
 /// - `NNN.jpg`: the screenshot that the decider saw at step NNN. With the grounding it is the record of each Box answer.
 public struct RunRecorder: Sendable {
     public let directory: URL
@@ -40,14 +43,29 @@ public struct RunRecorder: Sendable {
         case let .skip(entry):
             line["action"] = entry.action
         }
-        let file = try FileHandle(forWritingTo: url("steps.jsonl"))
-        defer { try? file.close() }
-        try file.seekToEnd()
-        try file.write(contentsOf: Data((compactJSON(line) + "\n").utf8))
+        if !step.trace.isEmpty {
+            line["trace"] = step.trace.map(Self.object)
+        }
+        try append(line)
     }
 
-    /// Adds the end to run.json.
-    public func finish(_ end: RunEnd) throws {
+    /// One trace event as one flat object, which a reader of the log can filter without nesting.
+    private static func object(_ event: TraceEvent) -> [String: Any] {
+        var object: [String: Any] = event.labels
+        for (key, value) in event.numbers {
+            object[key] = key.hasSuffix("_s") ? rounded(value) : value
+        }
+        object["name"] = event.name
+        object["s"] = rounded(event.seconds)
+        return object
+    }
+
+    /// Adds the end to run.json. `trace` holds the events that no step took, e.g. of a decision that failed or was
+    /// stopped; when there are any, they go into steps.jsonl as its last line.
+    public func finish(_ end: RunEnd, trace: [TraceEvent] = []) throws {
+        if !trace.isEmpty {
+            try append(["end_trace": trace.map(Self.object)])
+        }
         var object: [String: Any] = info
         switch end {
         case let .done(summary):
@@ -59,6 +77,13 @@ public struct RunRecorder: Sendable {
             object["reason"] = reason.code
         }
         try write(object, to: "run.json")
+    }
+
+    private func append(_ line: [String: Any]) throws {
+        let file = try FileHandle(forWritingTo: url("steps.jsonl"))
+        defer { try? file.close() }
+        try file.seekToEnd()
+        try file.write(contentsOf: Data((compactJSON(line) + "\n").utf8))
     }
 
     private func url(_ name: String) -> URL {

@@ -141,6 +141,28 @@ actor FakeLocator: Locator {
     }
 }
 
+/// A screen reader that answers each read from a script, the last entry repeated, and records each screenshot.
+/// An entry is the texts of the lines, or the error that the read throws.
+actor FakeReader: ScreenReader {
+    private var reads: [Result<[String], PhoneError>]
+    private(set) var screens: [Screenshot] = []
+
+    init(_ reads: [Result<[String], PhoneError>]) {
+        self.reads = reads
+    }
+
+    /// Reads that each find these lines.
+    init(lines: [String]...) {
+        self.init(lines.map { .success($0) })
+    }
+
+    func lines(in screen: Screenshot) throws -> [TextLine] {
+        screens.append(screen)
+        let read = reads.count > 1 ? reads.removeFirst() : reads[0]
+        return try read.get().map { TextLine(text: $0, box: [0, 0, 1000, 50]) }
+    }
+}
+
 /// Cancels the task that runs the caller.
 func cancelCurrentTask() {
     withUnsafeCurrentTask { $0?.cancel() }

@@ -14,11 +14,15 @@ Locator        a sentence + a screenshot in, a point or "not visible" out; and w
                element.  JevLocator
 Phone          screenshot() and perform(action).  FramePhone is the one adapter; the loop's tests use a fake
 FramePhone     frames from a frame server; runs the steps of ActionPlanner through an executor (the app's
-               ActionRunner, the rig's SimulatorBoard); settles 1 s without a changed frame, at most 3 s; after `home`
-               0.5 s without a new frame, at most 1.5 s, and `home` once more when SameScreen finds that frame equal
-               to the frame before; in open_app asks its AppCheck before Return
+               ActionRunner, the rig's SimulatorBoard); settles 0.5 s without a changed frame (1 s after open_app),
+               at most 3 s; after `home` 0.5 s without a new frame, at most 1.5 s, and `home` once more when
+               SameScreen finds that frame equal to the frame before; in open_app asks its AppLauncher first, and
+               its AppCheck before Return
 SameScreen     the 32 x 32 grey thumbnail of a frame: the changed cells of two frames, and the mean check of `home`
-AppCheck       a Spotlight screenshot + an app name in, present / absent / unsure out.  JevAppCheck
+AppCheck       a Spotlight screenshot + an app name in, present / absent / unsure out.  SpotlightAppCheck reads
+               the frame on the device (ScreenReader) and decides from the place of each line
+AppLauncher    opens an app without the board, and says whether the agent's own app is in front.  The app's
+               SchemeLauncher opens the URL that AppSchemes has for the name; the rig has no launcher
 KnownApps      the apps that open_app found (kept for later runs) and did not find (this run)
 ControlMethod  the methods, their names, the model roles each needs, and makeDecider
 ModelClient    OpenAI-compatible chat/completions with one image     } both send through HTTPTransport.send:
@@ -39,7 +43,7 @@ import AgentKit
 let decider = settings.method.makeDecider(settings.models)     // one per run: an adapter may keep state
 let apps = KnownApps(installed: savedNames, save: { names in store(names) })   // one per run
 var phone = FramePhone(frames: frames, noFrames: noFramesText, execute: runner.run)
-phone.appCheck = settings.method.makeAppCheck(settings.models)  // nil for the method model
+phone.launcher = launcher                                       // only where the agent runs on the phone it drives
 phone.apps = apps
 let loop = AgentLoop(phone: phone, decider: decider, apps: apps)  // stepLimit: 30
 let recorder = try RunRecorder(directory: runDirectory, info: ["goal": goal, "method": settings.method.rawValue])
@@ -104,20 +108,20 @@ about three times the timeout.
 
 ## Pointing
 
-`ChatDecider(client:locator:)` has two modes, and each has its own system prompt in `PromptText.swift`. The two prompts
-share every paragraph except the one on pointing, the fields of `tap`, `longpress` and `type`, the example, and
-`open_app`: with Jev, the phone checks Spotlight's results before Return, and the prompt says that a result can name a
-missing app.
+`ChatDecider(client:locator:reader:)` has two modes, and each has its own system prompt in `PromptText.swift`. The two
+prompts share every paragraph except the one on pointing, the fields of `tap`, `longpress` and `type`, the examples,
+the pointing rules of `then`, and `open_app`: with Jev, the phone checks Spotlight's results before Return, and the
+prompt says that a result can name a missing app. `reader` (default `VisionScreenReader`) reads the screen for `find`.
 
 - `locator: nil`, method `model`: the model gives `tap` and `longpress` as `x`, `y` from 0 to 1000. Models answered
   `"x": [336, 599]` and pixel values, so the prompt shows a complete `tap` and `drag`, and the parse error for a bad
   coordinate (`badCoordinate`) shows the right shape for its action.
 - With a locator, method `modelWithJev`: the model gives `"target": "the Wi-Fi row"`. A reply with `x` or `y` is a
-  parse error, so a model that sends coordinates cannot get past Jev. The decider checks the other fields first, so a
-  bad reply spends no Jev request, then locates the target, writes the point into the reply's JSON object, and parses
-  it with the same `ActionParser` as the other mode. A target that is not visible is a skip with the result `the
-  target is not on the screen: <target>`. `drag` keeps its coordinates. To scroll, both prompts teach `swipe`, which
-  needs no point at all.
+  parse error, so a model that sends coordinates cannot get past Jev. `ActionParser.reply(_:pointing:)` checks the
+  whole reply first, the first action and every entry of `then`, so a bad reply spends no Jev request; then the
+  decider locates the target and puts the point into the action. A target that is not visible is a skip with the
+  result `the target is not on the screen: <target>`. `drag` keeps its coordinates. To scroll, both prompts teach
+  `swipe`, which needs no point at all, and `find`.
 
 `JevLocator` sends one request with a Box question and a Noul `visible` question, on the screenshot fitted to 1024 px
 at JPEG quality 0.6. Below `visible` 0.7 it answers `.notVisible`; otherwise the tap point is the centre of the box,
@@ -136,7 +140,8 @@ no plan or note.
    and the text waits. Not visible: the same skip as for a tap, and nothing waits.
 2. The next step: the tap's outcome is `.ok` or `.unchanged` (a tap on a field that holds the cursor already changes
    nothing on the phone). Then the decision is `type` with the text up to its first line break, and the rest, if
-   any, waits. Any other outcome: the chat model decides; the history shows the failed tap.
+   any, waits. Any other outcome: the chat model decides; the history shows the failed tap, and the note lists the
+   `type` that was not sent.
 3. The step after that, when a rest waits: the outcome is `.ok` or `.unchanged` and `Locator.holds(head, in: target,
    on:)` is true. Then the decision is `type` with the rest, which starts with the line break. Otherwise the chat
    model decides, and its prompt carries the note that the rest was not sent, with the rest.
@@ -153,6 +158,39 @@ with a visible target was 0.68, so `minTyped` is 0.85. Of the fields with the te
 59 % in the second: the phone capitalises a first letter, and such a text scores 0.74 to 0.88. A wrong "no" costs
 one chat request. One case passed the `typed` question and stopped only at `visible` (0.60 to 0.66): the text in the
 title of a reminder, with the note row under it as the target. A frame with the on-screen keyboard was not measured.
+
+### Several actions in one reply
+
+A chat request takes about 5 s, so a reply may carry `then`: 1 to 3 further actions that go out in order after its
+first action, each as its own loop step, without a chat request (docs/protocol.md section 3 gives the grammar).
+`ChatDecider` keeps one piece of state for what a reply left: the action in progress (a `type` with a target, or a
+`find`), the entries not sent yet, and the screenshot that the model saw. It takes that state at the start of each
+`decide`, so no skip and no error leaves it for a later step, and works in this order:
+
+1. The action in progress goes on or ends first; the entries never overtake it. When it fails, no entry goes out.
+2. Else the next entry goes out only while its gates hold. Gate 1: the step before ended `.ok`; anything else means
+   that the steps did not go as the model foresaw. Gate 2, for an entry with coordinates (`tap`, `longpress` of
+   method `model`, `drag`): `SameScreen.holds` finds the screen that the model saw, because its coordinates point at
+   that screenshot. Gate 3, for an entry with a target: the locator finds it on the screenshot of this step.
+3. When an entry is not sent, nothing else of the reply is, and the same `decide` asks the chat model, with a note
+   (`PromptText.dropped`) that lists each action not sent, as compact JSON, and the reason. No step is spent on a skip.
+4. Nothing left: one chat request, the checks of the whole reply, and its first action.
+
+The `plan` and `note` of a reply come from its first action; an entry's decision carries its own `reason` only.
+`ChatDecider` reads a chat reply strictly: a `{` before the first valid object that is never closed is a parse error,
+because a reply cut off after a complete entry of `then` would otherwise run that entry as the reply. `PlanDecider`
+and `ModelCheck` keep the lenient scan.
+
+`find` is a decider action: the phone never gets it. The decider reads the screenshot with its `ScreenReader` and looks
+for the words in one line, as whole words in order, without case, diacritics, or the spaces and punctuation between
+them. Shown: the next entry goes on in the same `decide`. Not shown: one `swipe` per step, at most 6. The list's end
+(the screenshot after a swipe is the same screen as before it), a swipe whose outcome is not `.ok`, 6 swipes, or a
+reader error ends it without the words, and the chat model hears how and after how many swipes. One `decide` makes at
+most one chat request, so a `find` that ends in the step of its own reply, found or not, is a skip whose result says
+so.
+
+A prompt lists the last 8 steps, and `then` fills them fast; `PromptText.user` also lists each older step whose
+result is a user answer (`the user answered: ...`), so the model never loses one.
 
 ## Plan
 
@@ -188,10 +226,12 @@ cannot press keys, so `text` ends with `\n` to submit.
 
 ## Parts
 
-- `ActionParser.parse(_:)`: takes the first balanced top-level `{...}` that is valid JSON, so bare JSON, a ```json fence, and prose around the object all work. Throws `ActionParseError`; its `message` is written for the model. Applies the `ms` defaults (longpress 800, drag 400). In `give_up`, `reason` is the action's required field. Every action takes the optional strings `plan` and `note`; `null` counts as absent.
+- `ActionParser.parse(_:)`: the first action of a reply in coordinate pointing, after the checks of the whole reply (`ActionParser.reply(_:pointing:)`, which also gives the entries of `then`). It takes the first balanced top-level `{...}` that is valid JSON, so bare JSON, a ```json fence, and prose around the object all work; a `{` before it that is never closed is `invalidJSON`. Throws `ActionParseError`; its `message` is written for the model, and for an entry of `then` it names the entry. Applies the `ms` defaults (longpress 800, drag 400) and the `find` direction `up`. In `give_up`, `reason` is the action's required field. Every action takes the optional strings `plan` and `note`; `null` counts as absent.
 - `ActionPlanner.steps(for:)`: returns `PlanStep`s. Coordinates map with `round(v * 32767 / 1000)`. Text with only printable ASCII, tab, and newline goes out as `type` chunks of at most 200 bytes, `\n` as `key return`, and each leading space of a chunk as `key space`. Any other text becomes `.paste(text)` followed by `.command("key cmd+v")`. `swipe` is the drag of `ActionPlanner.drag(for:)`: 500 of 1000 across the centre of the screen in 400 ms, about a page of a list on the rig. `open_app` is `home`, `cmd+space`, the name by the same typing rules, a pause, and `openTopHit` (`key return`). `ActionRunner` in `ios/App` runs the steps on the board.
-- `FramePhone`: the wait after an action counts only frames that changed (docs/protocol.md section 3). `SameScreen` turns a frame into the 32 x 32 grey thumbnail; a cell changed when it differs by more than `cellLimit` = 4 grey levels, and rows 0 and 1 (the status bar and the Dynamic Island) do not count. A frame that changes at most `blinkCells` = 2 cells and has none against the frame counted before the last one is a blinking cursor and does not count; a larger two-state loop does, so it waits to the bound. The quiet time is 1 s and the bound 3 s: a screen that keeps changing costs 3 s. `wait` pauses, and settles only when the newest frame differs from the one before the action. `home` has its own wait, 0.5 s without any new frame and at most 1.5 s, and the mean check of `SameScreen` (0.05): its timing is tuned on the phone, and `open_app` depends on it. With `appCheck` set, `open_app` types the name, pauses `resultsPause` = 1000 ms after the last typed character, and asks the check on the newest frame: `.present` records the name in `apps` and sends `openTopHit` alone, `.unsure` or a `ModelClientError` sends `openTopHit` and records nothing, `.absent` sends `home`, records the name as missing and fails with `Spotlight shows no app named "NAME"`. Without `appCheck`, `open_app` runs as it is planned. The measure against live ReplayKit frames and Spotlight on the phone are not proven on the Mac.
-- `JevAppCheck`: the `AppCheck` over Jev. One request on the Spotlight frame, no retry, a timeout of 5 s, so an unreachable Jev cannot hold `open_app` for long. It asks three Noul questions: `app` (the results have a section headed "Top Hit" or "Apps" that holds the app, also under a misspelled or shortened name), `search` (Spotlight is open and its field holds the name) and `top` (the "Top Hit" is the app itself, drawn as an app icon with its name under it, and not a page inside Settings, a website or another app). `search` below 0.7: `.unsure`. Else `.present` when `app` reaches 0.70 and `top` 0.5; `.absent` when `app` is at most 0.25; `.unsure` otherwise. On the iPhone 17 simulator, over 196 requests: no installed app absent (44 of 44 exact names present, 14 near-miss names unsure or present), no frame without Spotlight absent (34 of 34 unsure), no name whose top hit is another app or a Settings page present (14 of 14 unsure), missing apps 58 absent and 4 unsure. `ControlMethod.makeAppCheck(_:transport:)` returns nil for `model`. The app keeps the found names in `Application Support/apps.json`; `simphone run` keeps them for the run only.
+- `FramePhone`: the wait after an action counts only frames that changed (docs/protocol.md section 3). `SameScreen` turns a frame into the 32 x 32 grey thumbnail; a cell changed when it differs by more than `cellLimit` = 4 grey levels, and rows 0 and 1 (the status bar and the Dynamic Island) do not count. A frame that changes at most `blinkCells` = 2 cells and has none against the frame counted before the last one is a blinking cursor and does not count; a larger two-state loop does, so it waits to the bound. `FramePhone.Waits` holds the times: the quiet time is `settleQuiet` = 0.5 s, `launchQuiet` = 1 s after `open_app`, and the bound 3 s, so a screen that keeps changing costs 3 s. `FramePhone` remembers where the last action left the mouse pointer. When the first counted frame changed only the pointer's old and new place, the quiet time is `pointerQuiet` = 0.8 s; a later frame that changes only the pointer's place does not count. `wait` pauses, and settles only when the newest frame differs from the one before the action. `home` has its own wait, 0.5 s without any new frame and at most 1.5 s, and the mean check of `SameScreen` (0.05): its timing is tuned on the phone, and `open_app` depends on it. The times of the wait after an action, the pointer rules and Spotlight on the phone are not proven on the Mac: the `settle`, `app_check` and `launch` events of a step's trace show them on the phone.
+- `FramePhone.openApp`: asks `launcher` first. `.opened` records the name in `apps` and settles; `.unresolved` returns `unknown` and sends nothing; `.refused`, or no launcher, goes through Spotlight. There it types the name and reads the results with `appCheck`: the newest frame, then each frame that counts as a change, until `.present` or `resultsWait` = 1.5 s. `.present` records the name in `apps` and sends `openTopHit`, `.unsure` or a read that throws sends `openTopHit` and records nothing, `.absent` sends `home`, records the name as missing and fails with `Spotlight shows no app named "NAME"`. While `launcher.ownAppInFront()` is true, every action except `home`, `open_app` and `wait` fails without a command.
+- `SpotlightAppCheck`: the `AppCheck` on the device, with no model request. `VisionScreenReader` reads the frame at the accurate level; the fast level misread too many names. Vision builds its model at the first read of each build of a program (26 s on the Mac, then 0.05 to 0.15 s a read). So the app starts `VisionScreenReader.warmUp()` when it starts, `simphone run` waits for it before the run, and a read throws when it is not done after `limit` = 2 s: `open_app` then presses Return, and a `find` ends. `answer(_:_:)` holds the rule, and each constant's comment gives the measured range behind it (iPhone 17 simulator, iOS 27.2, English, on-screen keyboard): `.unsure` unless the search field starts with the name and a section header shows; `.present` when the first tile of the "Top Hit" names the app, also shortened or misspelled (`sameApp`); `.absent` when the "Top Hit" is a wide row or missing, no "Apps" section shows and the header after "Suggestions" was read. Over 109 frames with a known answer: no wrong `.present`, no wrong `.absent`, 3 sure frames `.unsure`. A phone in another language reads `.unsure` every time. `SpotlightAppCheckTests` holds 17 of the line sets and two of the frames.
+- `AppSchemes`: the table of app URLs for a launcher. An entry belongs there only when the URL opens the app's first screen: `sms://` opens a new message and a web URL loads a page in Safari, so Messages and Safari have none.
 - `KnownApps`: the actor that holds the run's `AppList`. `found` adds a name to the installed ones and saves them through the closure it was made with; `absent` adds it to the missing ones of this run and drops it from the installed ones.
 - `AgentDecision`: the action, the model's `reason`, `plan` and `note`, the `grounding`, a `title` for the UI (`Tap "the Wi-Fi row"`, `Swipe up`, `Drag down`, `Wait 1.5 s`; one line, a target or a text never cut, a line break as `⏎`, so the UI limits the lines), and `jsonText`, the compact contract JSON that the history shows. `jsonText` leaves out `plan` and `note`: the prompt shows them on their own, and the stuck rule compares `jsonText`.
 - `ModelClient.complete(prompt:jpeg:)`: `POST {baseURL}/chat/completions` with the system message, then a user message with the text and a `data:image/jpeg;base64,...` image. Returns the assistant text.
@@ -201,11 +241,16 @@ cannot press keys, so `text` ends with `\n` to submit.
 - `ModelRole.check(_:)`: the settings screen's Test button. It sends a 320 x 320 red JPEG and asks its colour, in one word (chat) or as a Choice of four colours (Jev), and passes only when the answer is red. That proves the server, the key, the model name and image input: a server that drops the image cannot know the colour. It sends one request with no retry, so it takes at most the client's timeout (60 s chat, 30 s Jev).
 - `ModelRole.models(at:)`: the settings screen's model picker, so the user picks a model name instead of typing it. It sends `GET {baseURL}/models` with the key and no retry, at most 30 s. A chat server answers in the OpenAI shape; the list keeps a model only when the server's `architecture` says it reads images and writes text, and keeps every model of a server that says nothing (Ollama, LM Studio). TypeSafe lists only its aliases (`jev-latest`, `jev-preview`) but takes versioned names, so the role's default comes first on its default server. The current model also comes first when the server does not list it, so the picker always shows the choice in use.
 - `Screenshot.fitted(maxSide:quality:)`: shrinks the long side with ImageIO and re-encodes the JPEG. A screenshot that already fits comes back unchanged.
-- `RunRecorder`: `run.json` holds the `info` it was given (never a key) and, at the end, `end`, `text` and, for a stopped run, `reason` (`StopReason.code`: `cancelled`, `step_limit`, `stuck`, `unanswered`, `gave_up`, `phone`, `model`). Each line of `steps.jsonl` holds the step, its `title`, the decision's fields (`x`, `y` and `target` for a located tap, `plan` and `note` when the reply had them), the grounding's `confidence` and `box`, the result, and the seconds of the decision and of the action. `NNN.jpg` is the screenshot of step NNN.
-- `RunLog(directory:)`: reads a run directory of any recorder version. A run without `end` never finished, and a line of `steps.jsonl` that the app cut off is left out. Each step gets a `StepOutcome` from its action and its result: `done`; `ok` (the screen changed, a `wait`, an answered question); `unchanged`; `failed` (`failed:` or `unknown:` from the phone, `give_up`, a question without an answer); `skipped` (no action). The outcome reads only the log, so the logs on the phone from before it get one too.
-- `RunReport`: `report.html` of one run: the end, a table of the steps with their outcomes, then each step with the screenshot the model saw (the touch in red, the locator's box in blue), the screenshot of the next step as the screen after the action, the decision as JSON or the raw reply, the result and the seconds. It loads the screenshots from its own directory and needs no network; text from the user and the model is escaped. `index.html` lists several runs.
+- `RunRecorder`: `run.json` holds the `info` it was given (never a key) and, at the end, `end`, `text` and, for a stopped run, `reason` (`StopReason.code`: `cancelled`, `step_limit`, `stuck`, `unanswered`, `gave_up`, `phone`, `model`). `ControlMethod.runInfo(models)` gives the method's part of `info`: `method`, the model of each role, and the chat options `chat_effort`, `chat_max_tokens` and `chat_json`. Each line of `steps.jsonl` holds the step, its `title`, the decision's fields (`x`, `y` and `target` for a located tap, `plan` and `note` when the reply had them), the grounding's `confidence` and `box`, the result, the seconds of the decision and of the action, and `trace` when the step has trace events: one flat object per event, `name`, `s` (its seconds) and each of its numbers and labels, e.g. `{"name": "http", "s": 5.21, "connection": "new", "wait_s": 4.8, ...}`. `finish(end, trace:)` adds the events that no step took (a decision that failed or was stopped) as a last line `{"end_trace": [...]}`. `NNN.jpg` is the screenshot of step NNN.
+- `StepTrace`: one per run. `URLSessionTransport(trace:)` adds an `http` event per attempt (host, path, protocol, new or reused connection, status, bytes, and `connect_s`, `upload_s`, `wait_s`, `download_s`), `ModelClient` a `chat` event per completion (with the token counts of `usage`), `JevClient` a `jev` event per request (with `op`: `locate`, `holds`, `app_check` or `plan`), and `FramePhone` its own events. `AgentLoop(trace:)` drains it into each `StepRecord.trace`; an event that comes after its step was emitted lands in the next step.
+- `RunLog(directory:)`: reads a run directory of any recorder version. A run without `end` never finished, and a line of `steps.jsonl` that the app cut off is left out. Each step gets a `StepOutcome` from its action and its result: `done`; `ok` (the screen changed, a `wait`, an answered question); `unchanged`; `failed` (`failed:` or `unknown:` from the phone, `give_up`, a question without an answer); `skipped` (no action). The outcome reads only the log, so the logs on the phone from before it get one too. A step's `trace` and the `end_trace` read back as `TraceEvent`s (`Step.trace`, `endTrace`): a JSON number is a number, a string a label; a log without them gives none.
+- `RunReport`: `report.html` of one run: the end, a table of the steps with their outcomes, then each step with the screenshot the model saw (the touch in red, the locator's box in blue), the screenshot of the next step as the screen after the action, the decision as JSON or the raw reply, the result, the seconds and the trace events, one line each, and the end trace after the last step. It loads the screenshots from its own directory and needs no network; text from the user and the model is escaped. `index.html` lists several runs.
 - `RunExport`: writes the reports, then zips one run directory or the directory of all runs with `NSFileCoordinator` (`.forUploading`). The zip unpacks into one folder; the next export deletes the zip before.
 - `RunStatus`: what the app shows of a run outside the app, in its Live Activity and its notifications. `after(record)` gives the next step `trouble` when `record` gave no action, or its action failed or left the screen unchanged (a `wait` excepted, as in the stuck rule), and `thinking` otherwise. `ended(end, steps:)` gives `done`, `stopped` for the user's Stop, and `failed` with a title for every other reason (`Stuck`, `Gave up`, `No answer`, `Out of steps`, `Phone error`, `Model error`). `needsUser` is true for a question, `done` and `failed`: the app alerts only for these. A `detail` is one line of at most 200 characters, because ActivityKit refuses a state above 4 KB.
+
+## Credit
+
+Three ideas come from the project [esp32-iphone-agent](https://github.com/onehumanbeing/esp32-iphone-agent) (MIT): several actions in one model reply (`then`), `open_app` by the app's URL (`AppLauncher`), and the mouse pointer's place in the wait after an action (`ScreenWatch`). No code, prompt text or table of that project is in this repository.
 
 ## Test
 

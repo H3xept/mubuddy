@@ -8,6 +8,9 @@ public enum AgentAction: Equatable, Sendable {
     case drag(x1: Int, y1: Int, x2: Int, y2: Int, ms: Int)
     /// One finger across the middle of the screen; `ActionPlanner.drag(for:)` gives the drag.
     case swipe(SwipeDirection)
+    /// Swipes in `direction` until a line of the screen shows `text`, at most `ActionLimits.findSwipes` times. The
+    /// decider expands it into swipes, so the phone never gets it.
+    case find(text: String, direction: SwipeDirection)
     case type(text: String)
     case key(combo: String)
     case home
@@ -26,7 +29,7 @@ public enum AgentAction: Equatable, Sendable {
     /// An action without its fields. The raw values are the contract's `action` names, and `ActionParser` switches
     /// over the cases, so a new action cannot get a name without a parser for it.
     enum Kind: String, CaseIterable {
-        case tap, longpress, drag, swipe, type, key, home
+        case tap, longpress, drag, swipe, find, type, key, home
         case openApp = "open_app"
         case wait, done
         case askUser = "ask_user"
@@ -39,6 +42,7 @@ public enum AgentAction: Equatable, Sendable {
         case .longpress: .longpress
         case .drag: .drag
         case .swipe: .swipe
+        case .find: .find
         case .type: .type
         case .key: .key
         case .home: .home
@@ -109,6 +113,7 @@ public struct AgentDecision: Equatable, Sendable {
             if abs(dy) >= abs(dx) { return dy < 0 ? "Drag up" : "Drag down" }
             return dx < 0 ? "Drag left" : "Drag right"
         case let .swipe(direction): return "Swipe \(direction.rawValue)"
+        case let .find(text, _): return "Find \(q(text))"
         case let .type(text): return "Type \(q(text))"
         case let .key(combo): return "Press \(combo)"
         case .home: return "Go home"
@@ -159,6 +164,9 @@ public struct AgentDecision: Equatable, Sendable {
             object["ms"] = ms
         case let .swipe(direction):
             object["direction"] = direction.rawValue
+        case let .find(text, direction):
+            object["text"] = text
+            object["direction"] = direction.rawValue
         case let .type(text):
             object["text"] = text
         case let .key(combo):
@@ -197,6 +205,12 @@ public enum ActionLimits {
     public static let waitMs = 100...10000
     /// `type.text` length in Swift `Character`s (grapheme clusters).
     public static let textLength = 1...500
+    /// `find.text` length in characters: one line of the screen.
+    public static let findTextLength = 1...80
+    /// The most swipes of one `find`.
+    public static let findSwipes = 6
+    /// How many further actions a reply's `then` holds.
+    public static let thenCount = 1...3
     /// A board line holds at most 255 bytes; `key ` takes 4 of them.
     public static let maxComboBytes = 251
 }

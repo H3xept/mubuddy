@@ -5,7 +5,8 @@ import Foundation
 public enum ActionParseError: Error, Equatable, Sendable, CustomStringConvertible {
     /// The reply has no `{`.
     case noJSONObject
-    /// The reply has `{` but no balanced `{...}` that is valid JSON.
+    /// The reply has `{` but no balanced `{...}` that is valid JSON. In the strict scan also: a `{` before the first
+    /// valid object is never closed, as in a reply that was cut off.
     case invalidJSON
     /// A required field is absent. `action` is nil when `action` itself is missing.
     case missingField(field: String, action: String?)
@@ -22,6 +23,16 @@ public enum ActionParseError: Error, Equatable, Sendable, CustomStringConvertibl
     /// A `type` with `target` whose text starts with a line break: no text comes before the Return, so nothing can
     /// show that the typing reached the element before the Return goes out.
     case lineBreakBeforeTargetText
+    /// `action`, which ends the run or waits for the user, carries `then`.
+    case thenAfterEnd(action: String)
+    /// An entry of `then` is an action that `then` does not allow.
+    case notAllowedInThen(action: String)
+    /// An entry of `then` carries its own `then`.
+    case nestedThen
+    /// A `type` in `then` without `target` holds a line break: a Return that nothing checked before it submits.
+    case returnInThen
+    /// Entry `entry` (1-based) of `then` is not valid for `cause`.
+    indirect case inThen(entry: Int, cause: ActionParseError)
 
     public var message: String {
         let actions = AgentAction.names.joined(separator: ", ")
@@ -51,6 +62,21 @@ public enum ActionParseError: Error, Equatable, Sendable, CustomStringConvertibl
             return #"A "type" with "target" must not start its text with a line break: the text before the "#
                 + "line break is what shows that the typing reached the element. To press Return in the field "
                 + #"that holds the cursor, leave "target" out, like {"action": "type", "text": "\n"}."#
+        case let .thenAfterEnd(action):
+            return #"Action "\#(action)" takes no "then": no action follows it in the same reply. Leave "then" out."#
+        case let .notAllowedInThen(action):
+            let allowed = ActionParser.thenKinds.map(\.rawValue).joined(separator: ", ")
+            return #"Action "\#(action)" cannot go into "then", which takes only \#(allowed). Send "\#(action)" "#
+                + "as the first action of a later reply."
+        case .nestedThen:
+            return #"An action inside "then" cannot have its own "then". Put every further action into the one "#
+                + #""then" of the reply, at most \#(ActionLimits.thenCount.upperBound)."#
+        case .returnInThen:
+            return #"A "type" inside "then" may hold a line break only with "target": nothing would check that the "#
+                + "text went into the right field before the Return submits it. Type the text without the line "
+                + "break, and send the Return in a later reply, once the screenshot shows the text in the field."
+        case let .inThen(entry, cause):
+            return #"Entry \#(entry) of "then": \#(cause.message)"#
         case let .badCoordinate(field, action, got):
             let c = ActionLimits.coordinate
             let example = action == "drag"
@@ -67,11 +93,85 @@ public enum ActionParseError: Error, Equatable, Sendable, CustomStringConvertibl
 
 /// Turns model text into an `AgentDecision`.
 public enum ActionParser {
-    /// Parses the first balanced top-level `{...}` in `text` that is valid JSON.
+    /// The actions that `then` takes: each one's outcome can be foreseen from the screenshot, and none ends the run,
+    /// waits for the user, or leaves the app.
+    static let thenKinds: [AgentAction.Kind] = [.tap, .longpress, .drag, .swipe, .type, .wait, .find]
+
+    /// Parses the first action of a reply in coordinate pointing, after the checks of the whole reply (`reply`).
     /// The text may be a bare object, a ```json fence, or prose around the object.
-    /// Unknown extra fields are ignored. A `null` optional field (`ms`, `reason`, `plan`, `note`) counts as absent.
+    /// Unknown extra fields are ignored. A `null` optional field (`ms`, `reason`, `plan`, `note`, `then`) counts as
+    /// absent.
     public static func parse(_ text: String) throws(ActionParseError) -> AgentDecision {
-        try decision(from: firstJSONObject(in: text))
+        try reply(text, pointing: .coordinates).first.decision
+    }
+
+    /// A reply: its first action and the entries of its `then`, each checked with the rules of `pointing` before any
+    /// of them goes anywhere. One bad entry makes the whole reply an error that names the entry. An entry's `plan`
+    /// and `note` are ignored: the reply's own come from its first action.
+    static func reply(_ text: String, pointing: Pointing) throws(ActionParseError) -> Reply {
+        let object = try firstJSONObject(in: text, strict: true)
+        let first = try action(from: object, pointing: pointing)
+        guard let then = object["then"], then != .null else { return Reply(first: first, then: []) }
+        switch first.decision.action {
+        case .done, .askUser, .giveUp: throw .thenAfterEnd(action: first.decision.action.name)
+        default: break
+        }
+        let count = ActionLimits.thenCount
+        let expected = "an array of \(count.lowerBound) to \(count.upperBound) action objects"
+        guard case let .array(entries) = then else {
+            throw .wrongType(field: "then", expected: expected, got: then.kind)
+        }
+        if let other = entries.first(where: { if case .object = $0 { false } else { true } }) {
+            throw .wrongType(field: "then", expected: expected, got: "an array that holds \(other.kind)")
+        }
+        guard count.contains(entries.count) else {
+            throw .outOfRange(
+                field: "then", allowed: "\(count.lowerBound) to \(count.upperBound) actions",
+                got: "\(entries.count) actions")
+        }
+        var planned: [Planned] = []
+        for case let (offset, .object(entry)) in entries.enumerated() {
+            do throws(ActionParseError) {
+                planned.append(try thenEntry(entry, pointing: pointing))
+            } catch {
+                throw .inThen(entry: offset + 1, cause: error)
+            }
+        }
+        return Reply(first: first, then: planned)
+    }
+
+    /// One entry of `then`.
+    private static func thenEntry(
+        _ object: [String: JSONValue], pointing: Pointing
+    ) throws(ActionParseError) -> Planned {
+        if let nested = object["then"], nested != .null { throw .nestedThen }
+        if case let .string(name)? = object["action"], let kind = AgentAction.Kind(rawValue: name),
+            !thenKinds.contains(kind)
+        {
+            throw .notAllowedInThen(action: name)
+        }
+        var object = object
+        object["plan"] = nil
+        object["note"] = nil
+        let entry = try action(from: object, pointing: pointing)
+        if case let .type(text) = entry.decision.action, entry.target == nil, text.contains(where: \.isNewline) {
+            throw .returnInThen
+        }
+        return entry
+    }
+
+    /// One action object with the rules of `pointing`. In target pointing a `tap`, a `longpress` and a `type` with
+    /// `target` get placeholder coordinates: every other field is checked before a locator spends a request on it.
+    private static func action(
+        from object: [String: JSONValue], pointing: Pointing
+    ) throws(ActionParseError) -> Planned {
+        guard pointing == .target, let target = try target(in: object) else {
+            return Planned(decision: try decision(from: object))
+        }
+        var object = object
+        object["x"] = .number(0)
+        object["y"] = .number(0)
+        return Planned(decision: try decision(from: object), target: target)
     }
 
     // MARK: Object extraction
@@ -79,7 +179,13 @@ public enum ActionParser {
     /// Scans for `{`, follows nesting outside JSON strings, and decodes each balanced span
     /// until one is a valid JSON object. A balanced span that is not JSON (e.g. `{this}` in
     /// prose) is skipped as a whole.
-    static func firstJSONObject(in text: String) throws(ActionParseError) -> [String: JSONValue] {
+    ///
+    /// The lenient scan also skips a `{` that is never closed and goes on inside it. The strict scan, for the reply
+    /// of `ChatDecider`, throws `.invalidJSON` there instead: in a reply that was cut off after a complete entry of
+    /// `then`, that entry would otherwise run as the whole reply.
+    static func firstJSONObject(
+        in text: String, strict: Bool = false
+    ) throws(ActionParseError) -> [String: JSONValue] {
         let bytes = Array(text.utf8)
         let open = UInt8(ascii: "{"), close = UInt8(ascii: "}")
         let quote = UInt8(ascii: "\""), backslash = UInt8(ascii: "\\")
@@ -114,6 +220,7 @@ public enum ActionParser {
                 }
             }
             guard let end else {
+                if strict { throw .invalidJSON }
                 start = begin + 1
                 continue
             }
@@ -173,14 +280,18 @@ public enum ActionParser {
                 x2: try f.coordinate("x2"), y2: try f.coordinate("y2"),
                 ms: try f.optionalInt("ms", in: ActionLimits.dragMs) ?? ActionLimits.dragDefaultMs)
         case .swipe:
-            let direction = try f.string("direction")
-            guard let swipe = SwipeDirection(rawValue: direction) else {
+            action = .swipe(try f.direction(SwipeDirection.allCases))
+        case .find:
+            let words = try f.singleLine("text")
+            let length = ActionLimits.findTextLength
+            guard length.contains(words.count) else {
                 throw .outOfRange(
-                    field: "direction",
-                    allowed: "one of " + SwipeDirection.allCases.map { "\"\($0.rawValue)\"" }.joined(separator: ", "),
-                    got: JSONValue.quote(direction))
+                    field: "text", allowed: "\(length.lowerBound) to \(length.upperBound) characters",
+                    got: "\(words.count) characters")
             }
-            action = .swipe(swipe)
+            let direction = object["direction"] == nil || object["direction"] == .null
+                ? SwipeDirection.up : try f.direction([.up, .down])
+            action = .find(text: words, direction: direction)
         case .type:
             action = .type(text: try f.text("text"))
         case .key:
@@ -204,6 +315,32 @@ public enum ActionParser {
         return AgentDecision(
             action: action, reason: try f.optionalString("reason"), plan: try f.optionalString("plan"),
             note: try f.optionalString("note"))
+    }
+
+    /// A reply that passed every check: its first action and the entries of its `then`, in order.
+    struct Reply: Equatable, Sendable {
+        var first: Planned
+        var then: [Planned]
+    }
+
+    /// One checked action of a reply. With `target`, a `Locator` still has to find the point: the action's `x` and
+    /// `y` are placeholders until then.
+    struct Planned: Equatable, Sendable {
+        var decision: AgentDecision
+        var target: String?
+
+        init(decision: AgentDecision, target: String? = nil) {
+            self.decision = decision
+            self.target = target
+        }
+
+        /// The action as compact contract JSON, with `target` instead of the placeholders, as the model wrote it.
+        var jsonText: String {
+            guard let target else { return decision.jsonText }
+            var located = decision
+            located.grounding = Grounding(target: target, confidence: 0, box: nil)
+            return located.jsonText
+        }
     }
 
     /// The checks of one object's fields; an error names `action`. `PlanReply` checks the plan's fields with them.
@@ -251,6 +388,18 @@ public enum ActionParser {
                 throw .wrongType(field: field, expected: "a string", got: v.kind)
             }
             return s
+        }
+
+        /// `direction`, one of `allowed`.
+        func direction(_ allowed: [SwipeDirection]) throws(ActionParseError) -> SwipeDirection {
+            let name = try string("direction")
+            guard let direction = SwipeDirection(rawValue: name), allowed.contains(direction) else {
+                throw .outOfRange(
+                    field: "direction",
+                    allowed: "one of " + allowed.map { "\"\($0.rawValue)\"" }.joined(separator: ", "),
+                    got: JSONValue.quote(name))
+            }
+            return direction
         }
 
         /// Text to type, kept as it is: whitespace counts, because a lone "\n" presses Return to submit a field.
