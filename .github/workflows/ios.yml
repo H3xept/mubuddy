@@ -30,9 +30,14 @@ jobs:
 
       - name: Prepare Xcode and tools
         id: tools
+        timeout-minutes: 5
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
         run: |
           xcodebuild -version
-          brew install xcodegen ffmpeg
+          if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
+          if ! command -v ffmpeg >/dev/null; then brew install ffmpeg; fi
           mkdir -p build/setup
 
       - name: Swift package tests
