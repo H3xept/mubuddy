@@ -268,7 +268,7 @@ def build(shot):
     hide = tuple(cfg.get("hide", ())) + (("wires",) if ex else ())
     for b in manifest["bodies"]:
         name = b["body"]
-        ob = import_stl(name, card, m[MATMAP[name]])
+        ob = import_stl(name, card, m[MATMAP.get(name, "steel" if name.startswith("screw_") else "shell")])
         ob.location = Vector(b["explode_offset"]) * ex * S
         ob.hide_render = name.startswith(hide)
 

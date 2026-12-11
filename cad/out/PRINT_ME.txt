@@ -1,0 +1,44 @@
+TESSERA — ring loads from inside AFTER printing
+56.6 × 56.6 × 10.8 mm. No glue. No screws. NO PRINT PAUSE.
+
+PRINT
+Open TESSERA-56.6x56.6x10.8-inside-ring.3mf and print the whole plate normally.
+Six printed pieces: tray, lid, magnet_cover, module_clip_1, module_clip_2 and mic_clip.
+All are already placed in print orientation. The internal magnet cover prints flat-side down, with its board seats and four tabs upward.
+Preset: Bambu P2S, 0.4 mm nozzle, 0.2 mm layers, PETG, Textured PEI Plate. Supports disabled.
+For a different printer, change the preset and retain 0.2 mm layers for the thin skin and cover.
+
+MAGNET ASSEMBLY — AFTER PRINTING
+1. Finish the print and take the pieces off the bed.
+2. With the tray open and empty, drop the bare 54.1 / 46.0 × 1.0 mm ring into its inside pocket.
+   The face that attracts the phone points toward the closed phone-facing floor.
+3. Fit magnet_cover above the ring, board seats and spring tabs UP.
+   Orient its long module seat toward the USB opening and its microphone seat toward the microphone end; see preview.png.
+   Align all four tabs with the matching wall recesses, then press the cover down until all four catches engage.
+The ring sits behind a continuous 0.4 mm phone-side skin. The separate 0.4 mm internal cover retains it and isolates it from the electronics.
+The cover also carries central board seats and retainer sockets. There are no clip slots through the phone-facing floor.
+
+ELECTRONICS ASSEMBLY
+Put the module USB end in its wall slot and lower it onto its seats.
+For each small retainer, insert its fixed toe into the internal socket, then press the free end until it snaps under its ledge.
+Put the microphone on its seat, capsule near x=8.8, header at x=21.2.
+Insert the L-shaped retainer left toe into the inner wall pocket and snap its free finger under the opposite ledge.
+Keep 0.4 mm of each 3.0 mm switch leg inward and bend the remaining 2.6 mm upward.
+The two connected legs use short stripped wire ends above them, clear of the battery end.
+Fit the cell, route the wires as in assembly.step, and close the snap lid.
+Bought parts in assembly.step are references; print only the six named printed pieces.
+
+REMOVAL
+To release a board retainer, flex its free tab toward its relief gap, lift that end, then withdraw the fixed toe.
+Remove the electronics before releasing the four internal cover tabs inward and lifting the cover to access the ring.
+
+LOGO
+The supplied 22 mm logo is centred on the phone-facing back.
+It rises 0.4 mm from a shallow recess and stays flush with the phone contact face.
+
+VERIFICATION
+105 geometry checks and 11 sliced-toolpath checks passed.
+The actual slice has zero magnet insertion pauses and zero supports; all six pieces have toolpaths.
+Physical fit, snap/release force, clip strength and fatigue, switch leg forming, thin skin/cover and magnetic holding force remain untested.
+README.md contains the complete dimensions, wiring connections and assembly notes.
+Previous pause-based files are archived in superseded-pause/; use this revision.
