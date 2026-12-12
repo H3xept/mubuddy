@@ -34,17 +34,17 @@ def main():
               "module_clip_1": "#ddd5c4", "module_clip_2": "#ddd5c4", "mic_clip": "#ddd5c4", "magnet_cover": "#ddd5c4"}
     fig = plt.figure(figsize=(12, 12), facecolor="#f6f5f1")
     fig.text(0.055, 0.96, "TESSERA / RING-SIZED SQUARE", fontsize=23, weight="bold", color="#26383c")
-    fig.text(0.055, 0.93, f'{p["X"]:g} × {p["Y"]:g} × {p["Z"]:g} mm  ·  ring OD {p["ring_od"]:g} mm  ·  compliant snap retainers · no screws',
+    fig.text(0.055, 0.93, f'{p["X"]:g} × {p["Y"]:g} × {p["Z"]:g} mm  ·  ring OD {p["ring_od"]:g} mm  ·  integral board clips · 3 printed pieces',
              fontsize=12, color="#526466")
     inside_loading = p.get("ring_loading") == "inside"
     back = meshes["tray"].copy()
     back.apply_transform(trimesh.transformations.rotation_matrix(np.pi, (0, 1, 0), (p["X"] / 2, p["Y"] / 2, p["Z"] / 2)))
     stage_path = out / "render/magnet_stage.stl"
     panels = [
-        ((0.03, 0.56, 0.45, 0.33), "PHONE-FACING BACK / EMBOSSED LOGO", {"back": back}, ("back",), 75),
-        ((0.52, 0.56, 0.45, 0.33), "INSIDE / COMPLIANT SNAP RETAINERS", meshes,
+        ((0.03, 0.56, 0.45, 0.33), "OUTWARD FACE / LOGO + MICROPHONE", meshes, ("lid",), 75),
+        ((0.52, 0.56, 0.45, 0.33), "ASSEMBLED / BOARDS CLIP INTO THE CASE", meshes,
          tuple(n for n in meshes if n not in ("lid", "ring") and not n.startswith("wires")), 62),
-        ((0.03, 0.23, 0.45, 0.31), "CLOSED ENCLOSURE", meshes, ("tray", "lid"), 48),
+        ((0.03, 0.23, 0.45, 0.31), "CASE / BUILT-IN BOARD CLIPS", meshes, ("tray", "magnet_cover"), 62),
     ]
     clips = [n for n in manifest.get("printed_parts", []) if n not in ("tray", "lid", "magnet_cover")]
     if clips:
@@ -71,18 +71,19 @@ def main():
         panels.append(((0.52, 0.23, 0.45, 0.31), "MAGNETS INSIDE / ROOF REMOVED", stage, ("stage", "ring"), 75))
     for bounds, title, bodies, names, elevation in panels:
         ax = fig.add_axes(bounds, facecolor=fig.get_facecolor())
-        pixels = mesh_image(bodies, names, colors, elevation=elevation, azimuth=-90 if "BACK" in title else -63,
-                            recess_plane=p["Z"] - p.get("logo_relief", 0.4) if "BACK" in title else None)
+        pixels = mesh_image(bodies, names, colors, elevation=elevation, azimuth=-90 if "OUTWARD" in title else -63,
+                            recess_plane=p["Z"] - p.get("logo_relief", 0.4) if "OUTWARD" in title else None)
         ax.imshow(pixels)
         ax.set_axis_off()
         ax.set_title(title, fontsize=11, color="#526466", pad=0)
-        if "BACK" in title:
-            plt.imsave(out / "phone_back.png", pixels)
-        if "CLIPS /" in title:
+        if "OUTWARD" in title:
+            plt.imsave(out / "outward_face.png", pixels)
+        if "BUILT-IN" in title:
             plt.imsave(out / "clips.png", pixels)
         if "DROP IN" in title:
             plt.imsave(out / "magnet_loading.png", pixels)
 
+    plt.imsave(out / "phone_back.png", mesh_image({"back": back}, ("back",), colors, elevation=75, azimuth=-90))
     ax = fig.add_axes((0.075, 0.105, 0.85, 0.09), facecolor=fig.get_facecolor())
     for name in (("tray", "ring", "magnet_cover") if inside_loading else ("tray", "ring")):
         segments = trimesh.intersections.mesh_plane(meshes[name], (0, 1, 0), (0, p["ring_cy"], 0))
@@ -95,7 +96,7 @@ def main():
     ax.grid(axis="y", alpha=0.15)
     fig.text(0.075, 0.043, f'Orange: ring inside the case  ·  phone skin {p["ring_skin"]:g} mm  ·  internal cover {p["floor_hi"] - p["groove_depth"]:g} mm  ·  no print pause',
              fontsize=11, color="#9d4c1d")
-    fig.text(0.075, 0.018, "Logo is raised within a recess and stays flush with the phone contact face. Physical fit and magnetic hold untested.",
+    fig.text(0.075, 0.018, "Logo and microphone face outward. Phone contact face is plain. Physical fit and magnetic hold untested.",
              fontsize=9, color="#526466")
     fig.savefig(out / "preview.png", dpi=160)
     plt.close(fig)

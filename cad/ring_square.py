@@ -6,15 +6,15 @@ import math
 
 import cadquery as cq
 
-from shell import box, rbox, cyl, tube, prism, stadium_y, bay, build_lid, build_parts, mic_pads, switch_pins, wire, vol
+from shell import box, rbox, cyl, tube, prism, stadium_y, bay, build_lid, build_parts, mic_pads, switch_pins, wire, vol, grille
 
 
 def logo(p):
-    """The supplied white mark, read correctly when looking at the phone-facing surface."""
+    """The supplied white mark, read from the outward lid (+Z)."""
     data = json.loads((Path(__file__).with_name("logo.json")).read_text())
     mark = cq.Workplane("XY")
     for row in sorted(data["loops"], key=lambda r: r["hole"]):
-        pts = [(p.ring_cx - x * p.logo_size, p.ring_cy + y * p.logo_size) for x, y in row["points"]]
+        pts = [(p.ring_cx + x * p.logo_size, p.ring_cy + y * p.logo_size) for x, y in row["points"]]
         profile = cq.Workplane("XY").polyline(pts).close()
         if not row["hole"] and max(max(abs(x), abs(y)) for x, y in row["points"]) < 0.15:
             profile = profile.offset2D(p.logo_center_bold)
@@ -42,15 +42,14 @@ def wire_paths(p):
         "red_switch": [(xl, yl, 8.4), (23.0, yl, 8.4), (23.0, yl, zl), (23.0, 34.0, zl), (6.2, 34.0, zl)] + end(6.2, bp, zl),
         "white": [(out[0], out[1], p.mic_zt + 0.7), (18.8, out[1], 5.1), (18.8, 35.6, 5.1),
                   (18.8, 35.6, zl), (4.5, 35.6, zl)] + end(4.5, ain, zl),
-        "black_mic": [(ground[0], ground[1], 5.1), (ground[0], ground[1], 6.5), (20.2, ground[1], 6.5),
+        "black_mic": [(ground[0], ground[1], p.mic_zt + 0.7), (20.2, ground[1], 5.1), (20.2, ground[1], 6.5),
                       (20.2, 36.2, 6.5), (20.2, 36.2, zh), (6.2, 36.2, zh)] + end(6.2, gnd, zh),
-        "yellow": [(power[0], power[1], 5.1), (22.8, power[1], 5.1), (22.8, 34.0, 5.1),
-                   (21.2, 33.0, 5.1), (21.2, 31.3, 5.3), (2.8, 31.3, 5.3), (2.8, 31.3, zh)] + end(2.8, vcc, zh),
+        "yellow": [(power[0], power[1], p.mic_zt + 0.7), (20.0, power[1], 5.1), (20.0, power[1], 9.6),
+                   (20.0, 33.0, 9.6), (21.2, 31.3, 9.6), (2.8, 31.3, 9.6), (2.8, 31.3, zh)] + end(2.8, vcc, zh),
     }
 
 
-CLIP_T = 0.6
-CLIP_BEND = 0.3
+COVER_T = 0.6
 
 
 def deflection(s, amount):
@@ -59,57 +58,50 @@ def deflection(s, amount):
     return amount * s * s * (3 - s) / 2
 
 
-def module_clip(p, y, root_y, bend=0.0):
-    sign = 1 if y > root_y else -1
-    start, end = root_y + sign * 0.8, y - sign * 0.8
-    ys = [start + (end - start) * i / 12 for i in range(13)]
-    inner = [(22.0 - deflection(i / 12, bend), yy) for i, yy in enumerate(ys)]
-    outer = [(22.6 - deflection(i / 12, bend), yy) for i, yy in enumerate(ys)]
-    arm = cq.Workplane("XY").workplane(offset=4.8).polyline(inner + outer[::-1]).close().extrude(1.4)
-    root = box(22.0, 22.6, root_y - 0.8, root_y + 0.8, 4.8, 6.2)
-    root = root.union(box(22.5, 23.5, root_y - 0.8, root_y + 0.8, 5.4, 6.2))
-    foot = box(18.5, 22.6, y - 0.8, y + 0.8, p.mod_zt, 6.2)
-    hook = prism([(22.6, y - 0.8, 4.8), (23.15, y - 0.8, 5.5),
-                  (23.15, y - 0.8, 6.2), (22.6, y - 0.8, 6.2)], (0, 1.6, 0))
-    return root.union(arm).union(foot.translate((-bend, 0, 0))).union(hook.translate((-bend, 0, 0))).clean()
+BOARD_BEND = 0.24
+BOARD_ROOT_Z = 0.4
 
 
-def microphone_clip(p, bend=0.0):
-    z = p.mic_zt
-    frame = box(1.2, 3.4, 33.5, 48.2, z, 6.2).union(box(2.1, 18.9, 47.3, 49.1, z, 6.2))
-    frame = frame.union(box(18.9, 24.3, 47.3, 47.9, z, 6.2))
-    # A fixed toe enters a blind pocket in the inner side wall.
-    frame = frame.union(box(0.8, 1.8, 32.7, 34.3, 5.4, 6.2))
-    xs = [18.9 + 4.6 * i / 12 for i in range(13)]
-    inner = [(x, 48.5 - deflection(i / 12, bend)) for i, x in enumerate(xs)]
-    outer = [(x, 49.1 - deflection(i / 12, bend)) for i, x in enumerate(xs)]
-    arm = cq.Workplane("XY").workplane(offset=4.8).polyline(inner + outer[::-1]).close().extrude(1.4)
-    tip = box(23.5, 25.1, 48.5, 49.1, 4.8, 6.2)
-    hook = prism([(23.5, 49.1, 4.8), (23.5, 49.65, 5.5),
-                  (23.5, 49.65, 6.2), (23.5, 49.1, 6.2)], (1.6, 0, 0))
-    return frame.union(arm).union(tip.translate((0, -bend, 0))).union(hook.translate((0, -bend, 0))).clean()
+def board_clip_specs(p):
+    # (name, PCB edge x, centre y, width, spring thickness, PCB top)
+    return [("module_front", p.mod_x1, 9.0, 3.6, 1.1, p.mod_zt),
+            ("module_rear", p.mod_x1, 29.6, 3.6, 1.1, p.mod_zt),
+            ("microphone", p.mic_x1, 47.5, 3.6, 1.1, p.mic_zt)]
 
 
-def fixtures(p):
-    """Separate printed retainers: fixed toe at one end, releasable compliant catch at the other."""
-    return {"module_clip_1": module_clip(p, 7.5, 13.5),
-            "module_clip_2": module_clip(p, 29.6, 23.6),
-            "mic_clip": microphone_clip(p)}
+def board_clip(p, spec, bend=0.0):
+    name, edge, y, width, thickness, pcb_top = spec
+    xi, catch_z = edge + 0.1, pcb_top + 0.25
+    zs = [BOARD_ROOT_Z + (catch_z - BOARD_ROOT_Z) * i / 16 for i in range(17)]
+    inner = [(xi + deflection(i / 16, bend), y - width / 2, z) for i, z in enumerate(zs)]
+    outer = [(xi + thickness + deflection(i / 16, bend), y - width / 2, z) for i, z in enumerate(zs)]
+    arm = prism(inner + outer[::-1], (0, width, 0))
+    root = box(xi, xi + thickness, y - width / 2, y + width / 2, 0.3, BOARD_ROOT_Z + 0.01)
+    tip = box(xi, xi + thickness, y - width / 2, y + width / 2, catch_z, catch_z + 1.0)
+    tooth = prism([(xi - BOARD_BEND, y - width / 2, catch_z),
+                   (xi, y - width / 2, catch_z + 1.0), (xi, y - width / 2, catch_z)], (0, width, 0))
+    return root.union(arm).union(tip.union(tooth).translate((bend, 0, 0))).clean()
 
 
-def clip_sockets(p):
-    sockets = cq.Workplane("XY")
-    for y, root_y in ((7.5, 13.5), (29.6, 23.6)):
-        catch = box(22.9, 23.9, y - 1.1, y + 1.1, p.floor_hi - 0.1, 6.8)
-        catch = catch.cut(box(22.8, 23.45, y - 1.0, y + 1.0, 4.6, 6.3))
-        root = box(22.9, 23.9, root_y - 1.1, root_y + 1.1, p.floor_hi - 0.1, 6.8)
-        root = root.cut(box(22.8, 23.6, root_y - 1.0, root_y + 1.0, 5.2, 6.3))
-        # Inner registration stop prevents the whole retainer sliding sideways instead of flexing.
-        stop = box(21.45, 21.9, root_y - 1.1, root_y + 1.1, p.floor_hi - 0.1, 5.2)
-        sockets = sockets.union(catch).union(root).union(stop)
-    mic = box(23.3, 25.3, 49.4, 50.4, p.floor_hi - 0.1, 6.8)
-    mic = mic.cut(box(23.2, 25.4, 49.3, 49.95, 4.6, 6.3))
-    return sockets.union(mic)
+def board_relief(p, spec):
+    name, edge, y, width, thickness, pcb_top = spec
+    xi = edge + 0.1
+    return box(xi - BOARD_BEND - 0.3, xi + thickness + BOARD_BEND + 0.3,
+               y - width / 2 - 0.3, y + width / 2 + 0.3, BOARD_ROOT_Z, p.Z + 1)
+
+
+def integral_board_mounts(p, tray, cover):
+    for spec in board_clip_specs(p):
+        relief = board_relief(p, spec)
+        tray = tray.cut(relief)
+        cover = cover.cut(relief)
+        tray = tray.union(board_clip(p, spec))
+    # Slide the left edges under these broad fixed ledges, then snap the right edges down.
+    tray = tray.union(box(2.4, 3.1, 5.5, 13.5, 1.3, p.mod_zt + 1.05))
+    tray = tray.union(box(2.4, p.mod_x0 + 0.45, 5.5, 13.5, p.mod_zt + 0.25, p.mod_zt + 1.05))
+    for y0, y1 in ((42.5, 45.0), (46.0, 48.0)):
+        tray = tray.union(box(1.3, p.mic_x0 + 0.45, y0, y1, p.mic_zt + 0.25, p.mic_zt + 1.05))
+    return tray.clean(), cover.clean()
 
 
 DECK_R = 27.1
@@ -181,7 +173,7 @@ def build(p):
                 body = body.add(wire(path, p.wire_d))
         parts[f"wires_{colour}"] = body
 
-    extra = fixtures(p)
+    extra = {}
     t = rbox(0, p.X, 0, p.Y, 0, p.Z, p.corner_r).faces("<Z").chamfer(0.2).faces(">Z").chamfer(0.2)
     t = t.cut(rbox(p.lip, p.X - p.lip, p.lip, p.Y - p.lip, p.lid_z0, p.Z + 1, p.corner_r - p.lip))
     t = t.cut(rbox(p.wall, p.X - p.wall, p.wall, p.Y - p.wall, p.floor_hi, p.Z + 1, p.corner_r - p.wall))
@@ -203,7 +195,7 @@ def build(p):
         t = t.union(box(p.mic_x0, p.mic_x1, y0, y1, p.floor_hi - 0.1, p.mic_zt - 0.3))
     # Cell bay fits the actual 503040 cell. The switch body is beyond its tab end.
     t = t.union(box(p.cell_x0 - p.rib_t, p.cell_x0, p.cell_bay_y0, p.cell_y1 + 0.45,
-                    p.floor_hi - 0.1, p.rib_top).cut(box(22, 25, 40.0, 47, p.floor_hi, p.Z)))
+                    p.floor_hi - 0.1, p.rib_top).cut(box(22, 25, 34.8, 49.5, p.floor_hi, p.Z)))
     for a, b in ((p.cell_bay_y0 - 0.7, p.cell_bay_y0), (p.cell_y1 + 0.45, p.cell_y1 + 1.15)):
         stop = box(p.cell_x0 - p.rib_t, p.X - p.wall + 0.1, a, b, p.floor_hi - 0.1, p.rib_top)
         if a > p.cell_bay_y0:
@@ -217,9 +209,7 @@ def build(p):
         x0, x1 = sorted((sx + sg * (p.sw_body_l / 2 + 0.25), sx + sg * (p.sw_body_l / 2 + 1.5)))
         t = t.union(box(x0, x1, yf - p.sw_body_d + 0.4, yf - 0.6, p.floor_hi - 0.1, sz + 1.6))
     # All catches and their reliefs remain inside the case, above its uninterrupted floor.
-    t = t.union(clip_sockets(p))
-    t = t.cut(box(1.05, 3.55, 33.35, 48.35, p.mic_zt - 0.02, 6.3))
-    t = t.cut(box(0.6, 1.95, 32.6, 34.4, 5.2, 6.3))
+
 
     # USB, switch and lid interfaces use the same clearances as the earlier measured print.
     zs = (p.usb_z0 + p.usb_z1) / 2
@@ -235,14 +225,15 @@ def build(p):
     t = t.cut(box(p.X - p.lip - 0.01, p.X - p.lip + 0.4, 12, p.Y - 12, p.lid_z0, p.lid_z0 + 0.45))
     t = t.cut(box(-1, p.lip + p.lid_gap, p.ring_cy - 4, p.ring_cy + 4, p.lid_z0 + 0.3, p.Z + 1))
     t = t.cut(tube(p.ring_cx, p.ring_cy, p.groove_od / 2, p.groove_id / 2, p.ring_skin, p.groove_depth))
-    # Emboss inside a shallow recess; the mark's top stays flush with the phone contact plane.
-    half = p.logo_size / 2 + 1.2
-    recess = rbox(p.ring_cx - half, p.ring_cx + half, p.ring_cy - half, p.ring_cy + half,
-                  -0.1, p.logo_relief, 2.0)
-    t = t.cut(recess).union(logo(p)).clean()
     if p.ring_loading == "inside":
         t, extra["magnet_cover"] = split_magnet_cover(p, t)
+        t, extra["magnet_cover"] = integral_board_mounts(p, t, extra["magnet_cover"])
     lid = build_lid(p)
+    # Both the grille and the logo face outward. Keep the full phone contact surface plain.
+    half = p.logo_size / 2 + 1.2
+    recess = rbox(p.ring_cx - half, p.ring_cx + half, p.ring_cy - half, p.ring_cy + half,
+                  p.Z - p.logo_relief, p.Z + 0.1, 2.0)
+    lid = lid.cut(recess).union(logo(p).translate((0, 0, p.Z - p.logo_relief - 0.01))).clean()
     rows = checks(p, t, lid, extra, parts)
     return t, lid, extra, parts, rows
 
@@ -253,7 +244,7 @@ def checks(p, tray, lid, extra, parts):
         rows.append((name, str(value), limit, bool(ok)))
     add("Ring-sized square", f"{p.X} × {p.Y}", "groove OD + 2 mm", abs(p.X - p.groove_od - 2) < 1e-6 and p.X == p.Y)
     add("Ring centred on both axes", f"{p.ring_cx} / {p.ring_cy}", "half the case width", p.ring_cx == p.X / 2 and p.ring_cy == p.Y / 2)
-    add("Overall thickness", p.Z, "<= 10.8 mm", p.Z <= 10.8 + 1e-9)
+    add("Overall thickness", p.Z, "13.4 mm for the reported 1–2 mm mic interference", abs(p.Z - 13.4) < 1e-6)
     add("Measured mic total, including underside components", f"{p.mic_smd_h + p.mic_t + p.mic_cap_h:.2f}", "8.86 mm", abs(p.mic_smd_h + p.mic_t + p.mic_cap_h - 8.86) < 1e-6)
     for label, z0, z1 in (("Phone-side magnet skin", 0, p.ring_skin), ("Internal magnet cover", p.groove_depth, p.floor_hi)):
         r = DECK_R if z0 > 0 and p.ring_loading == "inside" else p.groove_od / 2
@@ -267,7 +258,7 @@ def checks(p, tray, lid, extra, parts):
         add("Ring drops in from the open inside after printing", f"{v:.3f}", "0 mm3 in vertical insertion path", v < 0.01)
         cover = extra["magnet_cover"]
         add("Cover overlaps magnet radially", f"{DECK_R - p.ring_od / 2:.2f}", ">= 0.05 mm", DECK_R - p.ring_od / 2 >= 0.05 - 1e-6)
-        strain = 1.5 * CLIP_T * DECK_BEND / DECK_FLEX ** 2
+        strain = 1.5 * COVER_T * DECK_BEND / DECK_FLEX ** 2
         add("Internal cover snap strain", f"{100 * strain:.2f}%", "<= 2.5%", strain <= p.strain_limit)
         v = vol(cover.translate((0, 0, 0.25)).intersect(tray))
         add("Internal cover catches engage", f"{v:.3f}", "> 0 mm3 on upward probe", v > 0.01)
@@ -280,13 +271,16 @@ def checks(p, tray, lid, extra, parts):
         add("Closed magnet cavity", len(tray.val().Shells()), "2 boundary shells", len(tray.val().Shells()) == 2)
     add("Ring radial fit, outer / inner", f"{(p.groove_od - p.ring_od) / 2:.2f} / {(p.ring_id - p.groove_id) / 2:.2f}", ">= 0.2 mm", min(p.groove_od - p.ring_od, p.ring_id - p.groove_id) / 2 >= 0.2 - 1e-6)
     add("No protrusion toward the phone", f"{tray.val().BoundingBox().zmin:.3f}", ">= 0", tray.val().BoundingBox().zmin >= -1e-6)
-    add("Logo relief inside the central recess", f"{p.logo_size} / {p.logo_relief}", "22 mm / 0.4 mm; full mark clear of magnet band",
-        math.sqrt(2) * (p.logo_size / 2 + 1.2) < p.groove_id / 2)
+    add("Logo relief on the outward lid", f"{p.logo_size} / {p.logo_relief}", "22 mm / 0.4 mm; clear of microphone grille",
+        math.dist((p.ring_cx, p.ring_cy), (p.mic_cx, p.mic_cy)) > math.sqrt(2) * (p.logo_size / 2 + 1.2) + p.mic_bore_d / 2)
+    peak = vol(cyl(p.ring_cx, p.ring_cy + 9, 0.1, p.Z - 0.1, p.Z + 0.01).intersect(lid))
+    field = vol(cyl(p.ring_cx + 5, p.ring_cy + 5, 0.1, p.Z - 0.1, p.Z + 0.01).intersect(lid))
+    add("Logo visibly raised on outward face", f"{peak:.4f} / {field:.4f}", "mark > 0 / recessed field = 0 mm3", peak > 0.001 and field < 0.0001)
     add("Camera-end distance above ring centre", p.X - p.ring_cx, f"< {p.camera_gap}", p.X - p.ring_cx < p.camera_gap)
     printed = {"tray": tray, "lid": lid, **extra}
     bounds = [solid.BoundingBox() for body in {**printed, **parts}.values() for solid in body.solids().vals()]
     actual = [max(getattr(b, axis + "max") for b in bounds) - min(getattr(b, axis + "min") for b in bounds) for axis in "xyz"]
-    add("Actual complete assembly envelope", " × ".join(f"{v:.2f}" for v in actual), "56.6 × 56.6 × 10.8 mm",
+    add("Actual complete assembly envelope", " × ".join(f"{v:.2f}" for v in actual), f"{p.X:g} × {p.Y:g} × {p.Z:g} mm",
         all(v <= target + 1e-5 for v, target in zip(actual, (p.X, p.Y, p.Z))))
     envs = {
         "module": parts["module_pcb"].union(parts["module_usb"]).union(parts["module_parts"]).union(parts["module_antenna"]),
@@ -315,12 +309,28 @@ def checks(p, tray, lid, extra, parts):
             add(a + " / " + b + ": overlap", f"{v:.3f}", "0 mm3", v < 0.01)
     for name, body in printed.items():
         add(name + " is one solid", len(body.solids().vals()), "1", len(body.solids().vals()) == 1)
-    retainers = {n: b for n, b in extra.items() if n != "magnet_cover"}
-    for name, clamp in retainers.items():
-        pcb = parts["module_pcb"] if name.startswith("module_") else parts["mic_pcb"]
-        contact = vol(clamp.translate((0, 0, -0.01)).intersect(pcb)) / 0.01
-        add(name + ": bearing area on bare PCB", f"{contact:.2f}", ">= 3 mm2", contact >= 3)
-    add("Capsule face below grille", f"{p.Z - p.mic_skin - p.mic_top:.2f}", "0.1 .. 0.5 mm", 0.1 <= p.Z - p.mic_skin - p.mic_top <= 0.5)
+    add("Only three printed pieces", len(printed), "tray, lid, internal magnet cover", len(printed) == 3)
+    skin = rbox(0.4, p.X - 0.4, 0.4, p.Y - 0.4, 0, 0.2, p.corner_r - 0.4)
+    missing = vol(skin) - vol(skin.intersect(tray))
+    add("Plain continuous phone-contact face", f"{missing:.3f}", "0 mm3 missing; no logo or clip slots", missing < 0.01)
+    holes = [vol(cyl(x, y, p.mic_port_d / 2 - 0.01, p.Z - p.mic_skin, p.Z + 0.01).intersect(lid)) for x, y in grille(p)]
+    add("All 19 microphone ports open outward", f"{max(holes):.3f}", "0 mm3 blocking the outward skin", len(holes) == 19 and max(holes) < 0.01)
+    add("Capsule face below outward grille", f"{p.Z - p.mic_skin - p.mic_top:.2f}", ">= 2.8 mm nominal", p.Z - p.mic_skin - p.mic_top >= 2.8 - 1e-6)
+    add("Added microphone closure clearance", f"{p.Z - p.mic_skin - p.mic_top - 0.24:.2f}", ">= 2.6 mm versus previous case", p.Z - p.mic_skin - p.mic_top - 0.24 >= 2.6 - 1e-6)
+    for spec in board_clip_specs(p):
+        name, edge, y, width, thickness, pcb_top = spec
+        length = pcb_top + 0.25 - BOARD_ROOT_Z
+        strain = 1.5 * thickness * BOARD_BEND / length ** 2
+        add(name + ": integral clip thickness / width", f"{thickness:.1f} / {width:.1f}", ">= 1.1 / 3.6 mm", thickness >= 1.1 and width >= 3.6)
+        add(name + ": insertion strain", f"{100 * strain:.2f}%", "<= 2.5%", strain <= p.strain_limit)
+        clip = board_clip(p, spec)
+        pcb = parts["mic_pcb"] if name == "microphone" else parts["module_pcb"]
+        v = vol(pcb.translate((0, 0, 0.35)).intersect(clip))
+        add(name + ": direct PCB retention", f"{v:.3f}", "> 0 mm3 on upward PCB probe", v > 0.01)
+        fixed = tray.cut(clip)
+        bent = board_clip(p, spec, BOARD_BEND)
+        v = max(vol(bent.intersect(body)) for body in [fixed, *extra.values(), *envs.values()])
+        add(name + ": fully deflected insertion clearance", f"{v:.3f}", "0 mm3", v < 0.01)
     tab_strain = 1.5 * p.tab_root * p.tab_engage / (p.lid_z0 - p.tab_bead_z) ** 2
     add("Lid snap strain", f"{100 * tab_strain:.2f}%", "<= 2.5%", tab_strain <= p.strain_limit)
     for i, (xc, yw, sg, wd) in enumerate(p.tabs, 1):
@@ -329,21 +339,6 @@ def checks(p, tray, lid, extra, parts):
         v = vol(lid.translate((0, 0, 0.5)).intersect(tray).intersect(window))
         add(f"Lid catch {i} retained after ring entry relief", f"{v:.3f}", "> 0 mm3 on upward probe", v > 0.01)
     add("Required screw hardware", len([n for n in parts if n.startswith("screw_")]), "0", not any(n.startswith("screw_") for n in parts))
-    deflected = {"module_clip_1": module_clip(p, 7.5, 13.5, CLIP_BEND),
-                 "module_clip_2": module_clip(p, 29.6, 23.6, CLIP_BEND),
-                 "mic_clip": microphone_clip(p, CLIP_BEND)}
-    catches = {"module_clip_1": box(22.85, 23.5, 6.4, 8.6, 6.3, 6.5),
-               "module_clip_2": box(22.85, 23.5, 28.5, 30.7, 6.3, 6.5),
-               "mic_clip": box(23.3, 25.3, 49.35, 50.0, 6.3, 6.5)}
-    for name, clip in retainers.items():
-        length = 4.6 if name == "mic_clip" else 4.4
-        strain = 1.5 * CLIP_T * CLIP_BEND / length ** 2
-        add(name + ": insertion strain", f"{100 * strain:.2f}%", "<= 2.5%", strain <= p.strain_limit)
-        support = tray.union(extra["magnet_cover"]) if "magnet_cover" in extra else tray
-        pulled = clip.translate((0, 0, 0.2)).intersect(support).intersect(catches[name])
-        add(name + ": catch engaged under internal ledge", f"{vol(pulled):.3f}", "> 0 mm3 on upward probe", vol(pulled) > 0.01)
-        v = max(vol(deflected[name].intersect(body)) for body in [support, *envs.values()])
-        add(name + ": fully deflected insertion clearance", f"{v:.3f}", "0 mm3", v < 0.01)
     lines = {name: cq.Wire.makePolygon([cq.Vector(*q) for q in path]) for name, path in wire_paths(p).items()}
     obstacles = {**printed, **{n: parts[n] for n in ("module_usb", "module_parts", "module_antenna", "mic_capsule")}, **envs}
     # PCB pads, battery tabs and switch pins are intentional wire terminations.

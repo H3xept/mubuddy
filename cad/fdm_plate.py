@@ -325,10 +325,12 @@ def main():
         with zipfile.ZipFile(out / "print_plate.3mf") as z:
             custom = "Metadata/custom_gcode_per_layer.xml" in z.namelist()
         rows.append(("Custom magnet-pause metadata", str(custom), "False", not custom))
+        # The logo is on the lid, which prints flipped about X and shifted to y < -6.
+        logo_cx, logo_cy = ox + p["ring_cx"], oy - p["ring_cy"] - 6
         for height, width in ((0.2, float(config["initial_layer_line_width"])),
                               (0.4, float(config["outer_wall_line_width"]))):
             segments = [[m[2:4], m[4:6]] for m in moves if abs(m[0] - height) < 1e-6
-                        and all(abs(x - cx) < p["logo_size"] * 0.18 and abs(y - cy) < p["logo_size"] * 0.18
+                        and all(abs(x - logo_cx) < p["logo_size"] * 0.18 and abs(y - logo_cy) < p["logo_size"] * 0.18
                                 for x, y in (m[2:4], m[4:6]))]
             count = deposition_components(segments, width)
             rows.append((f"Centre logo connected at z = {height:g} mm", str(count), "1 connected deposition", count == 1))

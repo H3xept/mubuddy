@@ -1,26 +1,25 @@
 # TESSERA: the printed enclosure for the HIDPhone board
 
-The latest model is **56.6 × 56.6 × 10.8 mm**, centred on the **54.1 mm magnet ring**. Board retention is **screw-free**, using three printed compliant snap retainers. The 54.6 mm ring pocket has a 1.0 mm rim on each side of the square. The phone-facing skin and the removable internal magnet cover are each 0.4 mm thick over the ring. **Load the ring from inside after printing, then snap in the cover. No print pause, glue or screws.**
+The latest model is **56.6 × 56.6 × 13.4 mm**. The **logo and microphone grille both face outward**, away from the phone. The opposite, plain face touches the phone, with the magnet ring behind a continuous 0.4 mm skin.
 
-**Status: CAD and sliced toolpaths are checked; this version has not been physically printed.** The owner confirmed that **8.86 mm is the microphone assembly's total height, including the components under the PCB**. The previous model counted those components twice. This model uses that corrected total; the individual board and component dimensions remain design assumptions.
+The two boards snap directly into **integral case clips**. There are **three printed pieces**: tray, lid and internal magnet cover. There are no loose board retainers or screws. Drop the ring in after printing and snap in the internal cover; no glue or print pause is required.
 
-The 78.2 mm square is superseded. The new footprint is about 48% smaller and the body is 1.6 mm thinner. The battery, module, microphone and switch have been repositioned without scaling their geometry.
+**Status: CAD and sliced toolpaths are checked; this revision has not been physically printed.** The owner reported that the previous lid was held open by approximately 1–2 mm with the microphone installed. This revision adds 2.6 mm of nominal closure clearance, increasing the height from 10.8 to 13.4 mm. Lowering the microphone farther would cut through the protective cover above the magnets. The 8.86 mm overall microphone measurement includes underside components; individual component dimensions remain design assumptions.
 
 ## Files and rebuild
 
 | Path | Content |
 |---|---|
-| `shell.py` | Parameters, bought-part geometry, rectangular variants and export pipeline. Defaults to the latest square. |
-| `ring_square.py` | Ring-sized layout, individual mic component pockets, compliant snap retainers, routing and geometry checks. |
-| `logo.png`, `logo.json` | The supplied logo and its traced white shapes. The black image background is excluded from the emboss. |
-| `fdm_plate.py` | Resolves the installed Bambu presets, creates the 3MF, slices and checks the actual G-code, including the absence of a magnet insertion pause. |
-| `preview.py`, `mesh_render.py` | Preview from the exported meshes, including the phone-facing logo and a magnet cutaway. |
-| `out/TESSERA-56.6x56.6x10.8-inside-ring-logo-v2.3mf` | Latest print project: all six printed pieces, PETG, P2S 0.4 nozzle, 0.2 mm layers, Textured PEI Plate. |
-| `out/TESSERA-56.6-inside-ring.zip` | Post-print magnet-loading handoff with print project, individual meshes, STEP, source, instructions and check reports. |
-| `out/print_plate.3mf` | Rebuild output, identical to the named latest project when packaged. |
-| `out/` | Individual STL and STEP files, assembly STEP, combined plate STL, parameters, preview and check reports. |
-| `out/render/` | Assembly meshes and previews; generated and ignored by git. |
-| `out/compact/`, `deck/` | Earlier rectangular files and presentation. These do not describe the latest square. |
+| `shell.py` | Parameters, bought-part geometry, historical variants and export pipeline. Defaults to the latest square. |
+| `ring_square.py` | Ring-sized layout, internal cover, integral PCB clips, wiring and geometry checks. |
+| `logo.png`, `logo.json` | Supplied logo and traced white geometry; the black image background is omitted. |
+| `fdm_plate.py` | Resolves Bambu presets, creates and slices the 3MF, then checks the actual G-code. |
+| `preview.py`, `mesh_render.py` | Actual mesh previews of the outward face, assembled boards, integral clips and internal ring loading. |
+| `out/TESSERA-56.6x56.6x13.4-outward-v3.3mf` | Latest print project: all three pieces in print orientation, PETG, P2S 0.4 nozzle, 0.2 mm layers, Textured PEI Plate. |
+| `out/TESSERA-56.6-outward-v3.zip` | Current 3MF, three STL/STEP parts, assembly, source, instructions, previews and check reports. |
+| `out/print_plate.3mf` | Rebuild output; identical to the named latest project when packaged. |
+| `out/render/` | Generated assembly meshes, ignored by git. |
+| `out/compact/`, `deck/` | Earlier rectangular designs and presentation; not the latest square. |
 
 ```
 uv run cad/shell.py
@@ -28,68 +27,67 @@ uv run cad/fdm_plate.py
 uv run cad/preview.py
 ```
 
-The first two commands return status 1 when their checks fail. `fdm_plate.py` finds Bambu Studio in `/Applications`; `BAMBU_STUDIO` can select another installed binary. Its inherited presets and G-code includes are fully resolved before slicing.
+The first two commands return status 1 on a failed check. `fdm_plate.py` finds Bambu Studio in `/Applications`; `BAMBU_STUDIO` can override it. The process and filament presets are fully resolved, including inherited G-code, before slicing. `--set NAME=VALUE` overrides parameters and `--out DIR` keeps the current outputs untouched. Other variants reproduce historical layouts and do not describe the latest assembly.
 
-`--set NAME=VALUE` overrides a parameter. `--out DIR` keeps `cad/out` untouched. `--variant wide-square` rebuilds the superseded 78.2 mm square, while `card` and `compact` rebuild the earlier rectangular models. The ring-sized layout checks its specific component arrangement; changing a part can require rerouting wires or moving a retainer.
+## Orientation, magnets and logo
 
-## Size, magnets and logo
-
-x and y run from 0 to 56.6 mm. z = 0 is the phone contact plane and z = 10.8 is the lid face. The x = 56.6 edge points toward the cameras. The outer corners have a 3.2 mm radius.
+z = 0 is the plain phone-contact face. z = 13.4 is the visible outward lid. The x = 56.6 edge points toward the phone cameras. **The microphone capsule, its 19 grille holes and the logo all face +Z, away from the phone.**
 
 | Feature | Dimension / position |
 |---|---|
-| Magnet ring | OD 54.1 / ID 46.0 × 1.0 mm; centre (28.3, 28.3) |
-| Internal annular pocket | OD 54.6 / ID 45.4; z = 0.4 to 1.6 |
-| Ring position | z = 0.4 to 1.4; 0.2 mm of axial play above it |
-| Skin facing the phone | 0.4 mm, two 0.2 mm layers |
-| Removable internal cover | 0.4 mm over the ring, z = 1.6 to 2.0; circular deck OD 54.2 |
-| Ring loading clearance | OD 54.6, open from the electronics side before the internal cover is fitted |
-| Rim beyond the pocket | 1.0 mm to all four edges |
-| Logo | Original white mark, 22 mm across, centred at (28.3, 28.3), facing the phone |
-| Emboss | Raised 0.4 mm above a recessed central field; the top of the mark is flush with z = 0 |
+| Body | 56.6 × 56.6 × 13.4 mm; 3.2 mm outer corner radii |
+| Ring | OD 54.1 / ID 46.0 × 1.0 mm, centre (28.3, 28.3) |
+| Ring pocket | OD 54.6 / ID 45.4; z = 0.4 to 1.6 |
+| Ring position | z = 0.4 to 1.4, with 0.2 mm space above it |
+| Phone-facing skin | Continuous 0.4 mm under the ring; no logo or through-slots for clips |
+| Internal magnet cover | 0.4 mm over the ring, z = 1.6 to 2.0; OD 54.2 circular deck |
+| Logo | 22 mm overall, centred at (28.3, 28.3) on the outward lid |
+| Logo relief | Raised 0.4 mm within a recessed field; flush with the outer lid at z = 13.4 |
+| Microphone grille | 19 through-holes, diameter 1.2 mm, above the capsule at (8.8, 42.1) |
+| Capsule-to-grille clearance | 2.84 mm nominal, 2.6 mm more than the previous design |
 
-The ring drops into the case from the open electronics side **after the print is finished**. The phone-facing floor remains continuous. A separate thin internal cover snaps over the ring to retain it and isolate it from the electronics. This cover also carries the central board seats and several board-retainer sockets. Its four spring tabs catch in blind internal wall recesses. The 0.35 mm insertion bend gives a calculated peak strain of 1.63%; actual snap force and durability still need a print test.
+The ring loads from the open electronics side after printing, before the cover and boards are fitted. The internal cover retains it and isolates it from the electronics. Four cover tabs engage blind wall recesses. Their calculated insertion strain is 1.63%; actual snap force and fatigue still need a print test.
 
-`out/magnet_loading.png` shows the actual open tray with the ring installed and the internal cover beside it. No material has been cut away for this view. Remove the electronics before releasing the four tabs and lifting the cover; the ring remains accessible for replacement.
+The cover also provides central board seats. Its three clip clearances are inside the ring's central opening, over the continuous case floor, so they do not expose the ring to the boards. The case's integral springs root into the floor through these openings. Their relief pockets are blind: at least 0.4 mm of phone-facing floor remains below them.
 
-The logo sits entirely inside the ring's central opening. The centre symbol has a 0.15 mm outward stroke offset so its diagonal remains connected in the first two sliced layers; the eight rays keep their original outlines. Its recess does not thin the material under the magnets, and its raised top does not add distance between the phone and the ring. `out/phone_back.png` shows this face in the correct reading orientation.
+`out/outward_face.png` shows the visible logo and grille together. `out/phone_back.png` shows the plain face that touches the phone. `out/magnet_loading.png` shows the ring inside the actual open tray, with its cover beside it.
 
-## Component placement and retention
+Only the centre logo strokes have a 0.15 mm outward offset to retain the diagonal in the first printed layer. The eight rays keep their original outlines. The slicer checks the actual centre deposition on both logo layers. The lid prints outer-face down, so the relief is formed at the bed.
+
+## Boards, integral clips and wiring
 
 | Part | Position / retention |
 |---|---|
-| Module | x = 3.4 to 21.18, y = 1.2 to 34.2. USB through the y = 0 edge, supported pedestal, close guides and two end stops. Two removable printed snap retainers bear on bare PCB near its right edge. |
-| Cell 503040 | x = 24.2 to 54.7, y = 2.55 to 45.55. Close bay with a wire exit and stops at its ends. The swelling envelope remains clear of every printed part. |
-| Microphone | x = 1.9 to 22.7, y = 35.2 to 49.0, underside of PCB at z = 2.8. Turned 180° from the rectangular layout so its tall underside components sit within the ring's opening. An L-shaped printed snap retainer holds the bare edges. |
-| Switch | Centre x = 40, on the y = 56.6 edge. Its body is beyond the cell end; its legs turn upward into the wiring space. The lid closes its pocket. |
+| Pro Micro module | x = 3.4 to 21.18, y = 1.2 to 34.2. USB in the wall slot, left PCB edge under a fixed ledge, right edge held by two case springs. |
+| Cell 503040 | x = 24.2 to 54.7, y = 2.55 to 45.55, in its close bay with end stops and a wire exit. Swelling envelope remains clear. |
+| Microphone | x = 1.9 to 22.7, y = 35.2 to 49.0, PCB underside z = 2.8. Capsule faces the outward grille; left edge under two fixed ledges, right edge held by one case spring. |
+| Switch | Centre x = 40 on the y = 56.6 edge. Its legs turn upward above the cell end. The lid closes the switch pocket. |
 
-The board retainers stay installed while the lid is off. The case floor stays closed beneath every retention feature. The module's clamped areas have support underneath, and the microphone seat has individual pockets around its underside components. The lid still uses four snap tabs and a toe.
+Each integral PCB spring is **1.1 mm thick and 3.6 mm wide**, compared with the former narrow separate retainers. The free catches sit 0.25 mm above the nominal PCB top. A 0.24 mm outward insertion movement gives calculated strains of 2.41% for the module and 2.19% for the microphone, below the 2.5% design limit. These calculations do not prove printed strength, force or fatigue. There are no loose board-clip pieces to print, install or lose.
 
-The retainers require **no screws or other fasteners**. Each has a fixed toe and a compliant latch that engages an internal ledge by 0.25 mm. The two module fingers are 0.6 mm thick with a 4.4 mm clear flex length; the microphone finger has a 4.6 mm clear flex length. A 0.30 mm insertion bend gives calculated peak strains of 1.39% and 1.28%, below the 2.5% design limit. These calculations do not prove printed-part strength or fatigue life.
+Slide the board's left edge under its fixed ledge, then press the right edge down until it snaps beneath the spring catches. Keep components and solder joints clear of the catches. To release, push the right-side spring outward gently and lift that PCB edge. Remove the boards before releasing the internal magnet cover.
 
-Insert the fixed toe into its matching internal socket, then press the free end down until the catch clicks. To remove a retainer, flex its free tab inward toward the relief gap, lift that end, then withdraw the fixed toe. All relief slots are in the separate printed retainers; the case floor remains closed. Keep this retention screw-free in future revisions.
+The microphone total remains 1.5 mm underside parts + 1.6 mm PCB + 5.76 mm capsule = 8.86 mm, consistent with the owner's measurement. Its highest modelled point is z = 10.16. The outward grille underside is z = 13.0, leaving 2.84 mm of nominal room. This extra room addresses the reported 1–2 mm interference; only a print with the actual parts proves closure.
 
-**Switch assembly is part of this layout:** keep about 0.4 mm of each 3.0 mm leg pointing inward from the body and turn the remaining 2.6 mm upward. The two used legs connect to short stripped wire ends above them. This keeps the legs out of the battery. The leg bend and the actual switch batch must be tried before the lid is closed; straight, inward-pointing legs do not fit this layout.
-
-The microphone's height is now 1.5 mm underside parts + 1.6 mm PCB + 5.76 mm capsule = 8.86 mm overall. Its highest point is z = 10.16, with 0.24 mm to the 0.4 mm grille skin. The individual heights are assumptions consistent with the measured total.
+**Switch assembly:** keep about 0.4 mm of each 3.0 mm leg inward and bend the remaining 2.6 mm upward. The two used legs connect to short stripped wire ends above them. Straight inward-pointing legs do not fit this layout. The yellow mic-power lead now routes above the other wires at z = 9.6 to clear the integral clips; the full routes are in the assembly model.
 
 ## Print and assemble
 
-Use `out/print_plate.3mf`: fixed 0.2 mm layers, PETG, 0.4 mm nozzle, Textured PEI Plate. It includes **six printed pieces**: tray, lid, internal magnet cover, two module retainers and one microphone retainer. The tray prints phone-face down, the lid outer-face down, the internal cover flat-side down with its seats and tabs upward, and the three board retainers flat outer-face down. The supplied project already places them this way. **Print the whole plate normally; there is no magnet insertion pause and no support to remove.**
+Open the v3 3MF and print the whole plate normally: **three pieces, PETG, 0.4 mm nozzle, 0.2 mm layers, no supports and no magnet pause**. The case is phone-face down, the lid outer-face down, and the internal cover flat-side down with its seats and tabs upward. These orientations are already set.
 
-1. Finish printing and remove the pieces from the bed. Identify which side of the bare 54.1 / 46.0 × 1.0 mm magnet ring attracts the phone.
-2. With the case open and empty, drop the ring into its inside pocket, phone-attracting face toward the closed phone-facing floor.
-3. Lower the circular internal cover with its seats and four tabs facing upward. Align the four tabs with the wall recesses and press it into place. The cover sits at z = 1.6 to 2.0 and isolates the ring from the electronics. Confirm all four catches engage before adding the boards.
-4. Put the module's USB end in the wall slot and lower it onto its seats. Insert each small retainer’s fixed toe into its socket, then press the compliant end down until it snaps under its ledge.
-5. Lay the microphone on its seat with its capsule near x = 8.8 and its header pads at x = 21.2. Insert the L-shaped retainer’s left toe into the inner wall pocket and snap its free finger under the opposite ledge. Leave the header area clear for soldered wires.
-6. Form the switch legs as described above and fit the switch. Lay the cell in its bay, tab end toward the switch, and route its leads above the cell end. The wiring connections remain those in the table below; the wire positions have changed to the routes in the assembly model.
-7. Check the wires sit below the lid, hook the lid's toe under the side wall and close the four tabs.
+1. Finish printing and remove the parts from the bed. Identify the ring face that attracts the phone.
+2. Drop the bare ring into the open case, attracting face toward the plain phone-facing floor.
+3. Align the circular cover's board seats with the USB and microphone ends. Align its three spring-clearance openings around the built-in case clips, then press its four perimeter tabs into the wall catches. Confirm it seats fully.
+4. Put the module's USB end in the wall slot. Slide its left PCB edge under the ledge and press the right edge down until both integral catches engage.
+5. Fit the microphone with its capsule facing outward, towards the lid holes. Insert its left PCB edge under the two fixed ledges and press the right edge under the mic catch.
+6. Form and install the switch, fit the cell, and route the wires below the lid as shown in the assembly. The electrical connections remain those in the reference wiring table below.
+7. Hook the lid toe under the side wall and press the four lid tabs shut. The logo and microphone holes remain visible when the case is on the phone.
 
-For another printer, select its preset and keep the thin skin and cover aligned to 0.2 mm layers. STL and STEP files need no pause or insert operation during printing. Previous pause-based handoffs are archived in `out/superseded-pause/`; do not use those for this revision.
+For another printer, choose its preset and retain 0.2 mm layers for the thin skin and cover. The raw STL and STEP files need no insert operation during printing.
 
-`out/checks.md` checks the centred footprint, thickness, thin skin and cover, unobstructed ring insertion from above, cover engagement and insertion with the tabs flexed, logo location, component collisions, every board retainer, wire routing and watertight STL files. `out/fdm_slice.md` checks the sliced G-code for zero magnet pauses, zero supports, an open ring loading path, a printed phone-side skin, a connected centre logo on its first two layers and toolpaths for all six pieces.
+Geometry checks cover ring insertion, the continuous phone floor, cover engagement, direct PCB retention, clip deflection and strain, all part and wire clearances, lid catches, open outward microphone holes and watertight meshes. Slice checks cover the absence of pauses/supports, the open ring loading path, phone-side skin, the centre logo on its first two layers and toolpaths for all three parts.
 
-Still to prove on a physical print: all part fits, snap/release force, retainer strength and fatigue, switch leg forming, ring fit, thin skin and cover, magnetic hold, Bluetooth range and lid fit. The existing iPhone camera-distance check is retained; phone cases and actual camera clearance still need checking.
+Still to prove on a physical print: actual board fit, lid closure with the microphone, clip insertion/release force and fatigue, switch leg forming, thin-wall quality, ring fit, magnetic hold, Bluetooth range and phone-camera clearance. Previous loose-clip and phone-facing-logo files are superseded; use v3.
 
 ## Earlier rectangular designs (reference)
 

@@ -10,12 +10,12 @@
 
 Card frame, millimetres. Hold the enclosure with the lid face toward you; the lid face is the
 face away from the phone. The default square runs 0..56.6 in x and y. The origin is the lower
-left corner. z = 0 is the phone face, z = 10.8 is the lid face. The edge x = 56.6 points to
+left corner. z = 0 is the phone face, z = 13.4 is the lid face. The edge x = 56.6 points to
 the cameras. Insert the ring after printing, then snap in the internal electronics deck.
 
 Four parts drop into pockets of the tray: the Pro Micro nRF52840 module, the 503040 cell,
 the SS12F15G5 slide switch and the GY-MAX4466 microphone board. The lid closes over them with
-four snap tabs and a toe at the far end; three removable compliant snap retainers hold the two boards.
+four snap tabs and a toe at the far end; integral spring clips hold the two boards.
 A grille of small holes lies over the microphone capsule.
 `cad/README.md` describes the design; `cad/out/checks.md` is written by this script.
 """
@@ -316,10 +316,10 @@ VARIANTS = {
                    mic_zb=2.9, mic_floor=1.2, rib_top=5.5, rib_notch_y0=68.6,
                    tab_tip_z=6.3, tab_bead_z=6.95, tab_hi_x2=43.0, mod_retention="lid"),
     # Ring-sized square, corrected total microphone height, internal compliant retainers and rear logo.
-    "square": dict(layout="ring", X=56.6, Y=56.6, Z=10.8, ring_cx=28.3, ring_cy=28.3,
+    "square": dict(layout="ring", X=56.6, Y=56.6, Z=13.4, ring_cx=28.3, ring_cy=28.3,
                    ring_skin=0.4, ring_loading="inside", ring_adhesive=0.0, groove_margin=0.2, floor_lo=2.0, floor_hi=2.0,
-                   mod_x0=3.4, mod_stand=0.6, mod_retention="snap-retainers", cell_yshift=-9.0, rib_top=3.6,
-                   mic_y0=35.2, mic_zb=2.8, mic_floor=1.1, mic_cap_h=5.76, mic_turn=180,
+                   mod_x0=3.4, mod_stand=0.6, mod_retention="integral-clips", cell_yshift=-9.0, rib_top=3.6,
+                   mic_x0=1.9, mic_y0=35.2, mic_zb=2.8, mic_floor=1.1, mic_cap_h=5.76, mic_turn=180,
                    sw_xc=40.0, sw_floor=2.0, sw_shelf=2.0,
                    tab_tip_z=4.7, tab_bead_z=5.35, tab_lo_x1=36.0, tab_lo_x2=45.0,
                    tab_hi_x1=8.0, tab_hi_x2=18.0, tab_hi_w2=6.0),
