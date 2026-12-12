@@ -103,6 +103,7 @@
  "mic_turn": 180,
  "logo_size": 22.0,
  "logo_relief": 0.4,
+ "logo_center_bold": 0.15,
  "mic_port_d": 1.2,
  "mic_port_pitch": 2.0,
  "tab_root": 0.8,

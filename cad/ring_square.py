@@ -15,7 +15,10 @@ def logo(p):
     mark = cq.Workplane("XY")
     for row in sorted(data["loops"], key=lambda r: r["hole"]):
         pts = [(p.ring_cx - x * p.logo_size, p.ring_cy + y * p.logo_size) for x, y in row["points"]]
-        body = cq.Workplane("XY").polyline(pts).close().extrude(p.logo_relief + 0.01)
+        profile = cq.Workplane("XY").polyline(pts).close()
+        if not row["hole"] and max(max(abs(x), abs(y)) for x, y in row["points"]) < 0.15:
+            profile = profile.offset2D(p.logo_center_bold)
+        body = profile.extrude(p.logo_relief + 0.01)
         mark = mark.cut(body) if row["hole"] else mark.union(body)
     return mark
 

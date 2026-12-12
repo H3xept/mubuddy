@@ -223,6 +223,38 @@ def extrusions(gcode: str):
     return out
 
 
+def deposition_components(segments, width):
+    """Connected beads in an actual sliced layer, including overlap across adjacent paths."""
+    if not segments:
+        return 0
+    lines = np.array(segments)
+    parent = list(range(len(lines)))
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    def cross(a, b):
+        return a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
+    def point_distance(q, a, b):
+        d = b - a
+        t = np.clip(((q - a) * d).sum(axis=-1) / np.maximum((d * d).sum(axis=-1), 1e-12), 0, 1)
+        return np.linalg.norm(q - a - t[..., None] * d, axis=-1)
+    for i, (a, b) in enumerate(lines):
+        others = lines[i + 1:]
+        if not len(others):
+            continue
+        c, d = others[:, 0], others[:, 1]
+        gap = np.minimum.reduce([point_distance(a, c, d), point_distance(b, c, d),
+                                 point_distance(c, a, b), point_distance(d, a, b)])
+        intersects = ((cross(b - a, c - a) * cross(b - a, d - a) < 0)
+                      & (cross(d - c, a - c) * cross(d - c, b - c) < 0))
+        gap[intersects] = 0
+        for j in np.flatnonzero(gap <= width + 1e-5):
+            parent[root(i + 1 + int(j))] = root(i)
+    return len({root(i) for i in range(len(lines))})
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--out", type=Path, default=OUT, help="shell output directory (default: cad/out)")
@@ -293,6 +325,13 @@ def main():
         with zipfile.ZipFile(out / "print_plate.3mf") as z:
             custom = "Metadata/custom_gcode_per_layer.xml" in z.namelist()
         rows.append(("Custom magnet-pause metadata", str(custom), "False", not custom))
+        for height, width in ((0.2, float(config["initial_layer_line_width"])),
+                              (0.4, float(config["outer_wall_line_width"]))):
+            segments = [[m[2:4], m[4:6]] for m in moves if abs(m[0] - height) < 1e-6
+                        and all(abs(x - cx) < p["logo_size"] * 0.18 and abs(y - cy) < p["logo_size"] * 0.18
+                                for x, y in (m[2:4], m[4:6]))]
+            count = deposition_components(segments, width)
+            rows.append((f"Centre logo connected at z = {height:g} mm", str(count), "1 connected deposition", count == 1))
         layout = json.loads((out / "print_layout.json").read_text())
         for name, bounds in layout.items():
             lo, hi = bounds

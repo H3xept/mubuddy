@@ -2,7 +2,7 @@ TESSERA — ring loads from inside AFTER printing
 56.6 × 56.6 × 10.8 mm. No glue. No screws. NO PRINT PAUSE.
 
 PRINT
-Open TESSERA-56.6x56.6x10.8-inside-ring.3mf and print the whole plate normally.
+Open TESSERA-56.6x56.6x10.8-inside-ring-logo-v2.3mf and print the whole plate normally.
 Six printed pieces: tray, lid, magnet_cover, module_clip_1, module_clip_2 and mic_clip.
 All are already placed in print orientation. The internal magnet cover prints flat-side down, with its board seats and four tabs upward.
 Preset: Bambu P2S, 0.4 mm nozzle, 0.2 mm layers, PETG, Textured PEI Plate. Supports disabled.
@@ -35,9 +35,10 @@ Remove the electronics before releasing the four internal cover tabs inward and 
 LOGO
 The supplied 22 mm logo is centred on the phone-facing back.
 It rises 0.4 mm from a shallow recess and stays flush with the phone contact face.
+Logo v2 slightly boldens only the centre symbol (0.15 mm outward offset) to preserve its first-layer diagonal; the eight rays keep their outlines. The sliced centre is connected on both logo layers.
 
 VERIFICATION
-105 geometry checks and 11 sliced-toolpath checks passed.
+105 geometry checks and 13 sliced-toolpath checks passed.
 The actual slice has zero magnet insertion pauses and zero supports; all six pieces have toolpaths.
 Physical fit, snap/release force, clip strength and fatigue, switch leg forming, thin skin/cover and magnetic holding force remain untested.
 README.md contains the complete dimensions, wiring connections and assembly notes.

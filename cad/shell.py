@@ -147,6 +147,7 @@ class P:
     mic_turn: float = 0.0
     logo_size: float = 22.0
     logo_relief: float = 0.4
+    logo_center_bold: float = 0.15  # outward offset of the centre mark, preserving its first-layer diagonal
     mic_port_d: float = 1.2     # sound hole
     mic_port_pitch: float = 2.0  # radius of the first ring of holes; the second ring has twice that
     # ---- lid ------------------------------------------------------------------------

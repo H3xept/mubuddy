@@ -15,7 +15,7 @@ The 78.2 mm square is superseded. The new footprint is about 48% smaller and the
 | `logo.png`, `logo.json` | The supplied logo and its traced white shapes. The black image background is excluded from the emboss. |
 | `fdm_plate.py` | Resolves the installed Bambu presets, creates the 3MF, slices and checks the actual G-code, including the absence of a magnet insertion pause. |
 | `preview.py`, `mesh_render.py` | Preview from the exported meshes, including the phone-facing logo and a magnet cutaway. |
-| `out/TESSERA-56.6x56.6x10.8-inside-ring.3mf` | Latest print project: all six printed pieces, PETG, P2S 0.4 nozzle, 0.2 mm layers, Textured PEI Plate. |
+| `out/TESSERA-56.6x56.6x10.8-inside-ring-logo-v2.3mf` | Latest print project: all six printed pieces, PETG, P2S 0.4 nozzle, 0.2 mm layers, Textured PEI Plate. |
 | `out/TESSERA-56.6-inside-ring.zip` | Post-print magnet-loading handoff with print project, individual meshes, STEP, source, instructions and check reports. |
 | `out/print_plate.3mf` | Rebuild output, identical to the named latest project when packaged. |
 | `out/` | Individual STL and STEP files, assembly STEP, combined plate STL, parameters, preview and check reports. |
@@ -52,7 +52,7 @@ The ring drops into the case from the open electronics side **after the print is
 
 `out/magnet_loading.png` shows the actual open tray with the ring installed and the internal cover beside it. No material has been cut away for this view. Remove the electronics before releasing the four tabs and lifting the cover; the ring remains accessible for replacement.
 
-The logo sits entirely inside the ring's central opening. Its recess does not thin the material under the magnets, and its raised top does not add distance between the phone and the ring. `out/phone_back.png` shows this face in the correct reading orientation.
+The logo sits entirely inside the ring's central opening. The centre symbol has a 0.15 mm outward stroke offset so its diagonal remains connected in the first two sliced layers; the eight rays keep their original outlines. Its recess does not thin the material under the magnets, and its raised top does not add distance between the phone and the ring. `out/phone_back.png` shows this face in the correct reading orientation.
 
 ## Component placement and retention
 
@@ -87,7 +87,7 @@ Use `out/print_plate.3mf`: fixed 0.2 mm layers, PETG, 0.4 mm nozzle, Textured PE
 
 For another printer, select its preset and keep the thin skin and cover aligned to 0.2 mm layers. STL and STEP files need no pause or insert operation during printing. Previous pause-based handoffs are archived in `out/superseded-pause/`; do not use those for this revision.
 
-`out/checks.md` checks the centred footprint, thickness, thin skin and cover, unobstructed ring insertion from above, cover engagement and insertion with the tabs flexed, logo location, component collisions, every board retainer, wire routing and watertight STL files. `out/fdm_slice.md` checks the sliced G-code for zero magnet pauses, zero supports, an open ring loading path, a printed phone-side skin and toolpaths for all six pieces.
+`out/checks.md` checks the centred footprint, thickness, thin skin and cover, unobstructed ring insertion from above, cover engagement and insertion with the tabs flexed, logo location, component collisions, every board retainer, wire routing and watertight STL files. `out/fdm_slice.md` checks the sliced G-code for zero magnet pauses, zero supports, an open ring loading path, a printed phone-side skin, a connected centre logo on its first two layers and toolpaths for all six pieces.
 
 Still to prove on a physical print: all part fits, snap/release force, retainer strength and fatigue, switch leg forming, ring fit, thin skin and cover, magnetic hold, Bluetooth range and lid fit. The existing iPhone camera-distance check is retained; phone cases and actual camera clearance still need checking.
 

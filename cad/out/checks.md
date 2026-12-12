@@ -103,7 +103,7 @@ One dimension is measured on a real part: the 8.86 mm overall microphone assembl
 | white / black_mic: wire clearance | 0.100 | >= 0 mm | pass |
 | white / yellow: wire clearance | 0.100 | >= 0 mm | pass |
 | black_mic / yellow: wire clearance | 0.230 | >= 0 mm | pass |
-| tray.stl is watertight | 4540 triangles, 6.86 cm3 | watertight | pass |
+| tray.stl is watertight | 8384 triangles, 6.87 cm3 | watertight | pass |
 | lid.stl is watertight | 6080 triangles, 4.42 cm3 | watertight | pass |
 | module_clip_1.stl is watertight | 46 triangles, 0.02 cm3 | watertight | pass |
 | module_clip_2.stl is watertight | 46 triangles, 0.02 cm3 | watertight | pass |
