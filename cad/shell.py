@@ -10,13 +10,13 @@
 
 Card frame, millimetres. Hold the enclosure with the lid face toward you; the lid face is the
 face away from the phone. The default square runs 0..56.6 in x and y. The origin is the lower
-left corner. z = 0 is the phone face, z = 13.4 is the lid face. The edge x = 56.6 points to
+left corner. z = 0 is the phone face, z = 9.8 is the lid face. The edge x = 56.6 points to
 the cameras. Insert the ring after printing, then snap in the internal electronics deck.
 
 Four parts drop into pockets of the tray: the Pro Micro nRF52840 module, the 503040 cell,
 the SS12F15G5 slide switch and the GY-MAX4466 microphone board. The lid closes over them with
 four snap tabs and a toe at the far end; integral spring clips hold the two boards.
-A grille of small holes lies over the microphone capsule.
+The thin square has an open microphone port; the capsule uses its own grille.
 `cad/README.md` describes the design; `cad/out/checks.md` is written by this script.
 """
 from __future__ import annotations
@@ -145,6 +145,7 @@ class P:
     mic_collar: float = 0.8     # wall of the collar under the lid
     mic_skin: float = 0.4       # lid left over the capsule, with the sound holes
     mic_turn: float = 0.0
+    mic_port_mode: str = "printed"  # thin square uses the capsule's own grille through an open lid port
     logo_size: float = 22.0
     logo_relief: float = 0.4
     logo_center_bold: float = 0.15  # outward offset of the centre mark, preserving its first-layer diagonal
@@ -296,10 +297,17 @@ class P:
 
     @property
     def tabs(self):
-        """(x centre, wall y, +1 when the cavity is on the +y side of that wall, width)."""
+        """Snap tabs normal to y: (x centre, wall y, cavity sign, width)."""
         w, Y = self.wall, self.Y
-        return [(self.tab_lo_x1, w, 1, 6.0), (self.tab_lo_x2, w, 1, 6.0), (self.tab_hi_x1, Y - w, -1, 6.0),
-                (self.tab_hi_x2, Y - w, -1, self.tab_hi_w2)]
+        north = [(self.tab_hi_x1, Y - w, -1, 6.0), (self.tab_hi_x2, Y - w, -1, self.tab_hi_w2)]
+        if self.layout == "ring":
+            return north
+        return [(self.tab_lo_x1, w, 1, 6.0), (self.tab_lo_x2, w, 1, 6.0), *north]
+
+    @property
+    def side_tabs(self):
+        """Left-edge catches avoid the battery bay during insertion."""
+        return [(5.0, self.wall, 1, 3.6), (21.0, self.wall, 1, 6.0)] if self.layout == "ring" else []
 
     def pad(self, row, i):
         """Centre of module pad L1..L13 / R1..R13 in the card frame."""
@@ -316,13 +324,13 @@ VARIANTS = {
                    mic_zb=2.9, mic_floor=1.2, rib_top=5.5, rib_notch_y0=68.6,
                    tab_tip_z=6.3, tab_bead_z=6.95, tab_hi_x2=43.0, mod_retention="lid"),
     # Ring-sized square, integral board clips and outward logo.
-    # Extra axial margin keeps the internal roof fixed when only the phone-side skin is reduced.
-    "square": dict(layout="ring", X=56.6, Y=56.6, Z=13.4, ring_cx=28.3, ring_cy=28.3,
-                   ring_skin=0.2, ring_loading="inside", ring_adhesive=0.0, groove_margin=0.4, floor_lo=2.0, floor_hi=2.0,
+    # Open mic well, one-layer ring shield and a flush capsule port remove the old vertical stack.
+    "square": dict(layout="ring", X=56.6, Y=56.6, Z=9.8, ring_cx=28.3, ring_cy=28.3,
+                   ring_skin=0.2, ring_loading="inside", ring_adhesive=0.0, groove_margin=0.2, floor_lo=2.0, floor_hi=1.6, lid_t=1.0,
                    mod_x0=3.4, mod_stand=0.6, mod_retention="integral-clips", cell_yshift=-9.0, rib_top=3.6,
-                   mic_x0=1.9, mic_y0=35.2, mic_zb=2.8, mic_floor=1.1, mic_cap_h=5.76, mic_turn=180,
-                   sw_xc=40.0, sw_floor=2.0, sw_shelf=2.0,
-                   tab_tip_z=4.7, tab_bead_z=5.35, tab_lo_x1=36.0, tab_lo_x2=45.0,
+                   mic_x0=1.9, mic_y0=35.2, mic_zb=2.4, mic_floor=0.4, mic_cap_h=5.76, mic_turn=180, mic_port_mode="open",
+                   sw_xc=40.0, sw_floor=1.6, sw_shelf=1.6,
+                   tab_tip_z=3.7, tab_bead_z=4.3, tab_engage=0.35, tab_lo_x1=36.0, tab_lo_x2=45.0,
                    tab_hi_x1=8.0, tab_hi_x2=18.0, tab_hi_w2=6.0),
     "card": {},               # previous full-length design with its exposed adhesive groove
     # 7.4 mm shorter. The cell bay moves toward the switch block. The ring stays 28.3 from the camera end,
@@ -510,6 +518,26 @@ def grille(p: P):
     return pts
 
 
+def build_lid_tab(p, centre, wall, sign, width, axis="y", bend=0.0):
+    c, be, z0 = 0.15, p.tab_engage, p.lid_z0
+    profile = [(c, z0 + 0.2), (c + p.tab_root, z0 + 0.2), (c + p.tab_tip, p.tab_tip_z),
+               (c, p.tab_tip_z), (-be, p.tab_bead_z - 0.1), (-be, p.tab_bead_z + 0.1), (c, p.tab_bead_z + 0.45)]
+    def shift(z):
+        length = z0 - p.tab_bead_z
+        s = max(0.0, (z0 - z) / length)
+        return bend * (s * s * (3 - s) / 2 if s <= 1 else 1 + 1.5 * (s - 1))
+    if bend:
+        # Resolve the curved spring between endpoints, as for the PCB and cover clips.
+        samples = []
+        for (na, za), (nb, zb) in zip(profile, profile[1:] + profile[:1]):
+            count = max(1, math.ceil(abs(zb - za) / 0.2))
+            samples += [(na + (nb - na) * i / count, za + (zb - za) * i / count) for i in range(count)]
+        profile = samples
+    if axis == "y":
+        return prism([(centre - width / 2, wall + sign * (n + shift(z)), z) for n, z in profile], (width, 0, 0))
+    return prism([(wall + sign * (n + shift(z)), centre - width / 2, z) for n, z in profile], (0, width, 0))
+
+
 def build_lid(p: P):
     X, Y, Z = p.X, p.Y, p.Z
     e = p.lip + p.lid_gap
@@ -525,19 +553,21 @@ def build_lid(p: P):
     # tooth that closes the knob slot of the tray above the knob
     k = p.sw_slot - 0.15
     lid = lid.union(box(p.sw_xc - k, p.sw_xc + k, p.sw_yf + 0.2, p.sw_yf + p.sw_wall, p.sw_zc + p.sw_knob / 2 + 0.5, z0 + 0.2))
-    # snap tabs
-    c, be = 0.15, p.tab_engage
+    # North and left catches close clear of the battery, PCB ledges and wire lanes.
     for xc, yw, sg, wd in p.tabs:
-        prof = [(c, z0 + 0.2), (c + p.tab_root, z0 + 0.2), (c + p.tab_tip, p.tab_tip_z), (c, p.tab_tip_z),
-                (-be, p.tab_bead_z - 0.1), (-be, p.tab_bead_z + 0.1), (c, p.tab_bead_z + 0.45)]
-        lid = lid.union(prism([(xc - wd / 2, yw + sg * n, z) for n, z in prof], (wd, 0, 0)))
+        lid = lid.union(build_lid_tab(p, xc, yw, sg, wd))
+    for yc, xw, sg, wd in p.side_tabs:
+        lid = lid.union(build_lid_tab(p, yc, xw, sg, wd, axis="x"))
     # toe at the far end
     xe = X - e
     lid = lid.union(prism([(xe - 0.1, 12.4, z0), (xe + 0.4, 12.4, z0), (xe + 0.4, 12.4, z0 + 0.15),
                            (xe - 0.1, 12.4, z0 + 0.65)], (0, Y - 24.8, 0)))
-    lid = lid.cut(cyl(p.mic_cx, p.mic_cy, r, p.mic_zt, Z - p.mic_skin))
-    for x, y in grille(p):
-        lid = lid.cut(cyl(x, y, p.mic_port_d / 2, z0, Z + 1))
+    if p.mic_port_mode == "open":
+        lid = lid.cut(cyl(p.mic_cx, p.mic_cy, r, p.mic_zt, Z + 1))
+    else:
+        lid = lid.cut(cyl(p.mic_cx, p.mic_cy, r, p.mic_zt, Z - p.mic_skin))
+        for x, y in grille(p):
+            lid = lid.cut(cyl(x, y, p.mic_port_d / 2, z0, Z + 1))
     lid = lid.cut(bay(p, z0 - 1, Z + 1))
     lx, ly = led_xy(p)
     lid = lid.cut(cyl(lx, ly, p.led_d / 2, z0 - 1, Z - p.led_skin))

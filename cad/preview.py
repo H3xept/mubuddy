@@ -31,6 +31,7 @@ def main():
     meshes = {b["body"]: trimesh.load_mesh(out / "render" / b["file"]) for b in manifest["bodies"]}
     colors = {"tray": "#ddd5c4", "lid": "#ddd5c4", "ring": "#dc7738", "cell": "#acbbc5",
               "cell_tape": "#c69b40", "module_pcb": "#204559", "mic_pcb": "#398571",
+              "mic_capsule": "#9ca4a2", "mic_felt": "#252e2d",
               "module_clip_1": "#ddd5c4", "module_clip_2": "#ddd5c4", "mic_clip": "#ddd5c4", "magnet_cover": "#ddd5c4"}
     fig = plt.figure(figsize=(12, 12), facecolor="#f6f5f1")
     fig.text(0.055, 0.96, "TESSERA / RING-SIZED SQUARE", fontsize=23, weight="bold", color="#26383c")
@@ -41,10 +42,10 @@ def main():
     back.apply_transform(trimesh.transformations.rotation_matrix(np.pi, (0, 1, 0), (p["X"] / 2, p["Y"] / 2, p["Z"] / 2)))
     stage_path = out / "render/magnet_stage.stl"
     panels = [
-        ((0.03, 0.56, 0.45, 0.33), "OUTWARD FACE / LOGO + MICROPHONE", meshes, ("lid",), 75),
+        ((0.03, 0.56, 0.45, 0.33), "OUTWARD FACE / OPEN MICROPHONE PORT", meshes, ("tray", "lid", "mic_capsule", "mic_felt"), 75),
         ((0.52, 0.56, 0.45, 0.33), "ASSEMBLED / BOARDS CLIP INTO THE CASE", meshes,
          tuple(n for n in meshes if n not in ("lid", "ring") and not n.startswith("wires")), 62),
-        ((0.03, 0.23, 0.45, 0.31), "CASE / BUILT-IN BOARD CLIPS", meshes, ("tray", "magnet_cover"), 62),
+        ((0.03, 0.23, 0.45, 0.31), "OPEN MIC WELL / SUPPORT ONLY AT PCB EDGES", meshes, ("tray", "magnet_cover"), 62),
     ]
     clips = [n for n in manifest.get("printed_parts", []) if n not in ("tray", "lid", "magnet_cover")]
     if clips:
@@ -78,7 +79,7 @@ def main():
         ax.set_title(title, fontsize=11, color="#526466", pad=0)
         if "OUTWARD" in title:
             plt.imsave(out / "outward_face.png", pixels)
-        if "BUILT-IN" in title:
+        if "OPEN MIC WELL" in title:
             plt.imsave(out / "clips.png", pixels)
         if "DROP IN" in title:
             plt.imsave(out / "magnet_loading.png", pixels)
@@ -96,7 +97,7 @@ def main():
     ax.grid(axis="y", alpha=0.15)
     fig.text(0.075, 0.043, f'Orange: ring inside the case  ·  phone skin {p["ring_skin"]:g} mm  ·  internal cover {p["floor_hi"] - p["groove_depth"]:g} mm  ·  no print pause',
              fontsize=11, color="#9d4c1d")
-    fig.text(0.075, 0.018, "Logo and microphone face outward. Phone contact face is plain. Physical fit and magnetic hold untested.",
+    fig.text(0.075, 0.018, "Capsule uses its own grille through the lid opening. No shaped supports under mic components. Physical fit untested.",
              fontsize=9, color="#526466")
     fig.savefig(out / "preview.png", dpi=160)
     plt.close(fig)
