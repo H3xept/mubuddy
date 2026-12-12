@@ -251,7 +251,8 @@ def checks(p, tray, lid, extra, parts):
         band = tube(p.ring_cx, p.ring_cy, r, p.groove_id / 2, z0, z1)
         body = extra["magnet_cover"] if z0 > 0 and p.ring_loading == "inside" else tray
         missing = vol(band) - vol(band.intersect(body))
-        add(label + ": thickness / missing volume", f"{z1 - z0:.2f} / {missing:.3f}", ">= 0.4 mm / 0 mm3", z1 - z0 >= 0.4 - 1e-6 and missing < 0.01)
+        required = 0.2 if label == "Phone-side magnet skin" else 0.4
+        add(label + ": thickness / missing volume", f"{z1 - z0:.2f} / {missing:.3f}", f">= {required:g} mm / 0 mm3", z1 - z0 >= required - 1e-6 and missing < 0.01)
     if p.ring_loading == "inside":
         entry = tube(p.ring_cx, p.ring_cy, p.ring_od / 2, p.ring_id / 2, p.ring_skin, p.Z + 1)
         v = vol(entry.intersect(tray))

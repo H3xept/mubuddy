@@ -322,6 +322,9 @@ def main():
                 (skin if m[0] <= p["ring_skin"] + 1e-6 else loading).append(m)
         rows.append(("Tray toolpaths blocking the ring loading path", str(len(loading)), "0", not loading))
         rows.append(("Printed phone-facing skin under the ring", str(len(skin)), "> 0 moves", bool(skin)))
+        skin_layers = sorted({m[0] for m in skin})
+        expected_layers = [round(0.2 * i, 2) for i in range(1, round(p["ring_skin"] / 0.2) + 1)]
+        rows.append(("Phone-facing magnet skin: printed layers", str(skin_layers), str(expected_layers), skin_layers == expected_layers))
         with zipfile.ZipFile(out / "print_plate.3mf") as z:
             custom = "Metadata/custom_gcode_per_layer.xml" in z.namelist()
         rows.append(("Custom magnet-pause metadata", str(custom), "False", not custom))

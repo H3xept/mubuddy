@@ -1,16 +1,17 @@
-TESSERA v3 — outward logo and microphone, integral board clips
+TESSERA v4 — outward logo and microphone, integral board clips
 56.6 × 56.6 × 13.4 mm. Three printed pieces. No screws, glue or print pause.
 
 PRINT THIS VERSION
-Open TESSERA-56.6x56.6x13.4-outward-v3.3mf and print the whole plate.
+Open TESSERA-56.6x56.6x13.4-0.2mm-skin-v4.3mf and print the whole plate.
 Print only: tray, lid, magnet_cover. The PCB clips are built into the tray.
+If v3 is already printed, open TESSERA-tray-only-0.2mm-skin-v4.3mf instead and print just the updated tray. Reuse the existing v3 lid and magnet_cover; their solid geometry is unchanged.
 Preset: Bambu P2S, 0.4 mm nozzle, 0.2 mm layers, PETG, Textured PEI Plate.
 No supports or magnet insertion pause. All three pieces are already oriented.
 The case is phone-face down; the lid prints logo-face down; the cover prints flat-side down with its seats and perimeter tabs upward.
 
 WHICH FACE POINTS WHERE
 The lid with the centred logo and the 19 microphone holes faces OUT, away from the phone.
-The opposite, plain case face touches the phone. The magnet ring is inside behind its 0.4 mm skin.
+The opposite, plain case face touches the phone. The magnet ring is inside behind a 0.2 mm skin ONLY beneath the magnet ring (one print layer).
 The microphone capsule points towards the outward lid grille.
 The supplied logo has 0.4 mm relief within a recess, with its top flush with the outward lid.
 
@@ -21,6 +22,7 @@ MAGNET AND COVER — AFTER PRINTING
 3. Align the cover seats with the USB and microphone ends.
    Its three openings fit around the built-in PCB springs. Press the four perimeter tabs into the wall catches.
 The 0.4 mm cover retains the ring and isolates it from the electronics.
+Only the phone-facing annular skin changes to 0.2 mm in v4. The ring sits at z=0.2–1.2 mm, with 0.4 mm space above it. The other floor areas, cover, clips, microphone clearance, outward lid and 13.4 mm overall height retain the previous geometry.
 All PCB-spring relief pockets are blind; the outside floor stays closed beneath them.
 
 BOARDS — NO LOOSE RETAINERS
@@ -39,8 +41,9 @@ Hook the lid toe into the side wall, then close its four tabs. Logo and micropho
 Bought parts in assembly.step are references; print only tray, lid and magnet_cover.
 
 VERIFICATION
-92 geometry checks and 10 sliced-toolpath checks passed.
+92 geometry checks and 11 sliced-toolpath checks passed.
+An exact comparison with v3 confirms that only the 0.2 mm annular skin slice was removed (144.513 mm3); no material changed elsewhere.
 The actual slice has zero insertion pauses and zero supports, with toolpaths for all three pieces and a connected centre logo on both first layers.
-Physical board fit, closure with the actual mic, snap/release force, fatigue, switch leg forming, thin walls and magnetic hold remain untested for v3.
+Physical board fit, closure with the actual mic, snap/release force, fatigue, switch leg forming, thin walls and magnetic hold remain untested for v4.
 README.md contains complete dimensions, limitations, wiring and assembly notes.
-Older loose-clip and phone-facing-logo handoffs are superseded; use this v3 package.
+Older loose-clip and phone-facing-logo handoffs are superseded; use this v4 package.

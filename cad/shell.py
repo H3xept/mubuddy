@@ -315,9 +315,10 @@ VARIANTS = {
                    floor_lo=2.1, floor_hi=2.9, sw_floor=1.9, sw_shelf=2.1,
                    mic_zb=2.9, mic_floor=1.2, rib_top=5.5, rib_notch_y0=68.6,
                    tab_tip_z=6.3, tab_bead_z=6.95, tab_hi_x2=43.0, mod_retention="lid"),
-    # Ring-sized square, corrected total microphone height, internal compliant retainers and rear logo.
+    # Ring-sized square, integral board clips and outward logo.
+    # Extra axial margin keeps the internal roof fixed when only the phone-side skin is reduced.
     "square": dict(layout="ring", X=56.6, Y=56.6, Z=13.4, ring_cx=28.3, ring_cy=28.3,
-                   ring_skin=0.4, ring_loading="inside", ring_adhesive=0.0, groove_margin=0.2, floor_lo=2.0, floor_hi=2.0,
+                   ring_skin=0.2, ring_loading="inside", ring_adhesive=0.0, groove_margin=0.4, floor_lo=2.0, floor_hi=2.0,
                    mod_x0=3.4, mod_stand=0.6, mod_retention="integral-clips", cell_yshift=-9.0, rib_top=3.6,
                    mic_x0=1.9, mic_y0=35.2, mic_zb=2.8, mic_floor=1.1, mic_cap_h=5.76, mic_turn=180,
                    sw_xc=40.0, sw_floor=2.0, sw_shelf=2.0,

@@ -9,7 +9,7 @@ One dimension is measured on a real part: the 8.86 mm overall microphone assembl
 | Ring centred on both axes | 28.3 / 28.3 | half the case width | pass |
 | Overall thickness | 13.4 | 13.4 mm for the reported 1–2 mm mic interference | pass |
 | Measured mic total, including underside components | 8.86 | 8.86 mm | pass |
-| Phone-side magnet skin: thickness / missing volume | 0.40 / 0.000 | >= 0.4 mm / 0 mm3 | pass |
+| Phone-side magnet skin: thickness / missing volume | 0.20 / 0.000 | >= 0.2 mm / 0 mm3 | pass |
 | Internal magnet cover: thickness / missing volume | 0.40 / 0.000 | >= 0.4 mm / 0 mm3 | pass |
 | Ring drops in from the open inside after printing | 0.000 | 0 mm3 in vertical insertion path | pass |
 | Cover overlaps magnet radially | 0.05 | >= 0.05 mm | pass |
@@ -93,7 +93,7 @@ One dimension is measured on a real part: the 8.86 mm overall microphone assembl
 | white / black_mic: wire clearance | 0.100 | >= 0 mm | pass |
 | white / yellow: wire clearance | 0.902 | >= 0 mm | pass |
 | black_mic / yellow: wire clearance | 0.200 | >= 0 mm | pass |
-| tray.stl is watertight | 2870 triangles, 7.98 cm3 | watertight | pass |
+| tray.stl is watertight | 2870 triangles, 7.83 cm3 | watertight | pass |
 | lid.stl is watertight | 11972 triangles, 4.35 cm3 | watertight | pass |
 | magnet_cover.stl is watertight | 1000 triangles, 1.56 cm3 | watertight | pass |
 | print_plate.stl stands on z = 0 | -0.000 | 0 | pass |

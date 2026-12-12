@@ -1,6 +1,6 @@
 # TESSERA: the printed enclosure for the HIDPhone board
 
-The latest model is **56.6 × 56.6 × 13.4 mm**. The **logo and microphone grille both face outward**, away from the phone. The opposite, plain face touches the phone, with the magnet ring behind a continuous 0.4 mm skin.
+The latest model is **56.6 × 56.6 × 13.4 mm**. The **logo and microphone grille both face outward**, away from the phone. The opposite, plain face touches the phone, with the magnet ring behind a continuous **0.2 mm skin under the ring only** (one 0.2 mm print layer).
 
 The two boards snap directly into **integral case clips**. There are **three printed pieces**: tray, lid and internal magnet cover. There are no loose board retainers or screws. Drop the ring in after printing and snap in the internal cover; no glue or print pause is required.
 
@@ -15,8 +15,9 @@ The two boards snap directly into **integral case clips**. There are **three pri
 | `logo.png`, `logo.json` | Supplied logo and traced white geometry; the black image background is omitted. |
 | `fdm_plate.py` | Resolves Bambu presets, creates and slices the 3MF, then checks the actual G-code. |
 | `preview.py`, `mesh_render.py` | Actual mesh previews of the outward face, assembled boards, integral clips and internal ring loading. |
-| `out/TESSERA-56.6x56.6x13.4-outward-v3.3mf` | Latest print project: all three pieces in print orientation, PETG, P2S 0.4 nozzle, 0.2 mm layers, Textured PEI Plate. |
-| `out/TESSERA-56.6-outward-v3.zip` | Current 3MF, three STL/STEP parts, assembly, source, instructions, previews and check reports. |
+| `out/TESSERA-56.6x56.6x13.4-0.2mm-skin-v4.3mf` | Latest print project: all three pieces in print orientation, PETG, P2S 0.4 nozzle, 0.2 mm layers, Textured PEI Plate. |
+| `out/TESSERA-tray-only-0.2mm-skin-v4.3mf` | Tray-only print project for reusing an existing v3 lid and internal cover. |
+| `out/TESSERA-56.6-0.2mm-skin-v4.zip` | Current 3MF, three STL/STEP parts, assembly, source, instructions, previews and check reports. |
 | `out/print_plate.3mf` | Rebuild output; identical to the named latest project when packaged. |
 | `out/render/` | Generated assembly meshes, ignored by git. |
 | `out/compact/`, `deck/` | Earlier rectangular designs and presentation; not the latest square. |
@@ -37,14 +38,16 @@ z = 0 is the plain phone-contact face. z = 13.4 is the visible outward lid. The 
 |---|---|
 | Body | 56.6 × 56.6 × 13.4 mm; 3.2 mm outer corner radii |
 | Ring | OD 54.1 / ID 46.0 × 1.0 mm, centre (28.3, 28.3) |
-| Ring pocket | OD 54.6 / ID 45.4; z = 0.4 to 1.6 |
-| Ring position | z = 0.4 to 1.4, with 0.2 mm space above it |
-| Phone-facing skin | Continuous 0.4 mm under the ring; no logo or through-slots for clips |
+| Ring pocket | OD 54.6 / ID 45.4; z = 0.2 to 1.6 |
+| Ring position | z = 0.2 to 1.2, with 0.4 mm space above it |
+| Phone-facing skin under the ring | Continuous 0.2 mm, one print layer; no logo or through-slots |
 | Internal magnet cover | 0.4 mm over the ring, z = 1.6 to 2.0; OD 54.2 circular deck |
 | Logo | 22 mm overall, centred at (28.3, 28.3) on the outward lid |
 | Logo relief | Raised 0.4 mm within a recessed field; flush with the outer lid at z = 13.4 |
 | Microphone grille | 19 through-holes, diameter 1.2 mm, above the capsule at (8.8, 42.1) |
 | Capsule-to-grille clearance | 2.84 mm nominal, 2.6 mm more than the previous design |
+
+The v4 change removes only the annular 0.2 mm slice from z = 0.2 to 0.4 inside the ring pocket. The ring sits 0.2 mm closer to the phone. The external contact plane, other floor areas, 0.4 mm internal cover, board clips and outward lid keep their previous geometry; the pocket roof stays at z = 1.6.
 
 The ring loads from the open electronics side after printing, before the cover and boards are fitted. The internal cover retains it and isolates it from the electronics. Four cover tabs engage blind wall recesses. Their calculated insertion strain is 1.63%; actual snap force and fatigue still need a print test.
 
@@ -73,7 +76,7 @@ The microphone total remains 1.5 mm underside parts + 1.6 mm PCB + 5.76 mm capsu
 
 ## Print and assemble
 
-Open the v3 3MF and print the whole plate normally: **three pieces, PETG, 0.4 mm nozzle, 0.2 mm layers, no supports and no magnet pause**. The case is phone-face down, the lid outer-face down, and the internal cover flat-side down with its seats and tabs upward. These orientations are already set.
+If v3 is already printed, use the **tray-only v4 3MF** and reuse its lid and internal cover; solid comparisons confirm both keep the same geometry. Otherwise open the full v4 3MF and print the whole plate normally: **three pieces, PETG, 0.4 mm nozzle, 0.2 mm layers, no supports and no magnet pause**. The case is phone-face down, the lid outer-face down, and the internal cover flat-side down with its seats and tabs upward. These orientations are already set.
 
 1. Finish printing and remove the parts from the bed. Identify the ring face that attracts the phone.
 2. Drop the bare ring into the open case, attracting face toward the plain phone-facing floor.
@@ -87,7 +90,7 @@ For another printer, choose its preset and retain 0.2 mm layers for the thin ski
 
 Geometry checks cover ring insertion, the continuous phone floor, cover engagement, direct PCB retention, clip deflection and strain, all part and wire clearances, lid catches, open outward microphone holes and watertight meshes. Slice checks cover the absence of pauses/supports, the open ring loading path, phone-side skin, the centre logo on its first two layers and toolpaths for all three parts.
 
-Still to prove on a physical print: actual board fit, lid closure with the microphone, clip insertion/release force and fatigue, switch leg forming, thin-wall quality, ring fit, magnetic hold, Bluetooth range and phone-camera clearance. Previous loose-clip and phone-facing-logo files are superseded; use v3.
+Still to prove on a physical print: actual board fit, lid closure with the microphone, clip insertion/release force and fatigue, switch leg forming, thin-wall quality, ring fit, magnetic hold, Bluetooth range and phone-camera clearance. Previous loose-clip and phone-facing-logo files are superseded; use v4.
 
 ## Earlier rectangular designs (reference)
 
