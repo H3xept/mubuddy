@@ -1,6 +1,6 @@
 # Spikes S1 to S4
 
-Four questions that the design in `PLAN.html` left open, answered on the real app skeleton and the real `FrameServer`
+Four questions that the design in `docs/plan.html` left open, answered on the real app skeleton and the real `FrameServer`
 on 7 and 8 December 2026. Each section gives the question, the test, what was observed, and the decision.
 Values marked "inference" were reasoned out, not observed.
 
@@ -184,7 +184,7 @@ less changes a value by 0.13.
 | 10 | 8.1 | 10.0 |
 | 5 | 4.4 | 4.9 |
 
-**Cause.** The first rule came from `PLAN.html`: drop a frame that arrives less than `1/fpsCap` after the last kept
+**Cause.** The first rule came from `docs/plan.html`: drop a frame that arrives less than `1/fpsCap` after the last kept
 frame. ReplayKit delivered 30 frames per second, and each frame arrived a little early or late. At `fpsCap` 30, a frame
 that arrived 33.2 ms after the last kept frame was dropped, and the next frame came 33.3 ms later. The first column
 fits a 30 Hz source: every `fpsCap` from 19 to 29 gave 15, which is one frame in two. That ReplayKit delivers 30 frames
@@ -225,7 +225,7 @@ the label on the Home tab. All times are from 8 December 2026.
 
 ### A phone lock ends the broadcast
 
-**Expected.** `PLAN.html` said that ReplayKit pauses the broadcast while the phone is locked, so `/status` reports
+**Expected.** `docs/plan.html` said that ReplayKit pauses the broadcast while the phone is locked, so `/status` reports
 `live: false` and the last frame ages.
 
 **Observed.** The broadcast ran, and the Mac got `live: true` until 01:25:19. At 01:25:20 the Mac recorded the three
@@ -236,7 +236,7 @@ report for the extension from these runs.
 
 **Decision.** iOS 27.2 ends the broadcast at a lock and calls `broadcastFinished`; `/status` never reported
 `live: false` for a lock. The app shows Stopped, and the text below the label says that a phone lock ends the
-broadcast. `docs/protocol.md` and `PLAN.html` now say the same. A consequence for the later phases: a run that needs
+broadcast. `docs/protocol.md` and `docs/plan.html` now say the same. A consequence for the later phases: a run that needs
 frames ends when the phone locks, and an automatic lock counts. Whether pointer input from the board delays the
 automatic lock was not tested.
 
@@ -266,7 +266,7 @@ only when the screen changes, and an idle Home tab changes about once a second.
 
 Leo played "Nocturne" in the Apple TV app during a broadcast. The frames that the Mac fetched showed the picture of the
 video; they were not black. Whether that video carries DRM is not known, so this run does not show what iOS does with
-protected video. The black frame that `PLAN.html` expects was not observed. The app's text says that protected content
+protected video. The black frame that `docs/plan.html` expects was not observed. The app's text says that protected content
 "can show black".
 
 ## Exit checks of phase 1

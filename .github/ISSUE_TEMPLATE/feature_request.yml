@@ -1,0 +1,23 @@
+name: Feature request
+description: Propose a new capability or a change to a contract.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What you want to do with HIDPhone, and what stops you today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: The change that you propose. Name each contract that it touches, such as a board command or an agent action in `docs/protocol.md`.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Other ways that you considered.
