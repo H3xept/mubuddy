@@ -52,6 +52,8 @@ uv run cad/shell.py --variant compact                 # writes cad/out/compact/
     --cad=cad/out/compact/render --out=/tmp/compact top open phone              # its images
 ```
 
+The banner of the top-level README is the `banner` shot of TESSERA compact, at `--final`, with the title set over its dark left side.
+
 TESSERA compact is 78.2 × 56.6 × 11.8 mm. The cell bay moves 7.4 mm toward x = 0, and 4.1 mm stay between its rib and the block in front of the switch flange.
 It keeps every bought part, every pocket of the module and the microphone board, and the 11.8 mm.
 

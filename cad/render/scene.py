@@ -345,6 +345,9 @@ SHOTCFG = {
     # closed card, lid face to the camera, floating
     "hero": dict(rot=(18, -14, 24), loc=(0, 0, 3.0), cam=(4, -27, 15), target=(0, 0, 2.9), lens=85,
                  fstop=8, shell="clear"),
+    # the README banner: the hero pose in a wide frame, the card to the right of the title
+    "banner": dict(rot=(18, -14, 24), loc=(0, 0, 3.0), cam=(0.5, -27, 14.3), target=(-3.5, 0, 2.2), lens=48,
+                   fstop=8, shell="clear", res=(3000, 1200)),
     # same pose, opaque shell
     "hero_bone": dict(rot=(18, -14, 24), loc=(0, 0, 3.0), cam=(4, -27, 15), target=(0, 0, 2.9),
                       lens=85, fstop=8, shell="bone"),

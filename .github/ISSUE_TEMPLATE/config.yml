@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/H3xept/mubuddy/security/advisories/new
+    about: Report a security flaw in private.
+  - name: Documentation
+    url: https://github.com/H3xept/mubuddy/tree/main/docs
+    about: The protocols, the firmware design, the bench test and the simulator rig.
