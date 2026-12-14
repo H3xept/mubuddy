@@ -1,6 +1,6 @@
-# Contributing to HIDPhone
+# Contributing to μbuddy
 
-Thank you for your interest in HIDPhone.
+Thank you for your interest in μbuddy.
 Bug reports, bench results from other phones, and pull requests are welcome.
 
 ## Before you start

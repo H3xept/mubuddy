@@ -1,12 +1,12 @@
 # Security policy
 
-HIDPhone drives a real iPhone. A flaw in it can type text, open apps or press buttons on a person's phone.
+μbuddy drives a real iPhone. A flaw in it can type text, open apps or press buttons on a person's phone.
 Please report such a flaw in private, so that a fix can ship before the details are public.
 
 ## Report a vulnerability
 
 1. Open the [Security tab](https://github.com/H3xept/mubuddy/security) of the repository and choose **Report a vulnerability**.
-2. If that form is not available, send an email to [leo@li.finance](mailto:leo@li.finance) with `HIDPhone security` in the subject.
+2. If that form is not available, send an email to [leo@li.finance](mailto:leo@li.finance) with `μbuddy security` in the subject.
 
 Include the component, the steps that reproduce the flaw, and what an attacker gains.
 Expect a first answer within 7 days.
