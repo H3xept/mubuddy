@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/banner.jpg" alt="HIDPhone: TESSERA compact, the clear printed card that holds the nRF52840 board, the microphone and the cell on the back of the iPhone" width="100%">
+  <img src="docs/assets/banner.jpg" alt="μbuddy: TESSERA compact, the clear printed card that holds the nRF52840 board, the microphone and the cell on the back of the iPhone" width="100%">
 </p>
 
 <p align="center">
@@ -38,7 +38,7 @@
 
 A Pro Micro nRF52840 board pairs with the iPhone as a Bluetooth mouse and keyboard.
 The board takes short text commands, such as `7 tap 16384 16384`, and turns them into HID reports.
-The iOS app captures the phone's screen and runs the agent loop.
+The iOS app, which appears as HIDPhone on the phone, captures the phone's screen and runs the agent loop.
 In each step, a model reads the latest screenshot and chooses an action. The board then carries out the action on the phone.
 
 ```mermaid
@@ -191,4 +191,4 @@ No code of that project is in this repository.
 
 ## License
 
-HIDPhone is released under the [MIT License](LICENSE).
+μbuddy is released under the [MIT License](LICENSE).
