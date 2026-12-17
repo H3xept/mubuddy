@@ -1,0 +1,56 @@
+name: Bug report
+description: Something in μbuddy does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the report. For a security flaw, do not open an issue: follow [SECURITY.md](https://github.com/H3xept/mubuddy/blob/main/SECURITY.md).
+        Remove API keys and the frame API token from every log that you paste.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Board firmware
+        - iOS app
+        - Broadcast extension (frame API)
+        - Agent loop or a control method
+        - Simulator rig (simphone)
+        - Bench test or flash tool
+        - TESSERA card (CAD)
+        - Documentation
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Flash the board with `make flash`
+        2. Send `1 tap 16384 16384`
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: The firmware version (`info` reports `fw=`), the iPhone model and iOS version, the Xcode version, and the commit.
+      placeholder: |
+        fw=0.3.2, iPhone 16 on iOS 18.2, Xcode 16.2, commit abc1234
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The board's serial output, the test output, or the run log of an agent run.
+      render: text

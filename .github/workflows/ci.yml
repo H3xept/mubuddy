@@ -17,7 +17,7 @@ jobs:
   host-tests:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Host tests
         run: make test
 
@@ -29,13 +29,13 @@ jobs:
         # The container sets up the toolchain environment only for bash.
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: app
 
       - name: Restore the SDK
         id: sdk
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ncs
           key: ncs-${{ env.NCS_VERSION }}
@@ -63,7 +63,7 @@ jobs:
       - name: Build the relative pointer firmware
         run: make -C app build-rel $MAKE_ARGS
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: firmware
           if-no-files-found: error

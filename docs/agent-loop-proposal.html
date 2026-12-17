@@ -83,7 +83,7 @@
 
 <h1>The agent loop: research and proposal</h1>
 <p class="sub">HIDPhone, phase 3. Written on 8 December 2026 for the owner's review. Nothing in this document is implemented.
-It replaces the loop sketch in <code>PLAN.html</code> section 7 once the decisions in <a href="#decisions">section 7</a> are approved.</p>
+It replaces the loop sketch in <code>docs/plan.html</code> section 7 once the decisions in <a href="#decisions">section 7</a> are approved.</p>
 <p class="means"><strong>Status since 9 December 2026.</strong> The spike in <code>docs/spike-agent-loop.md</code> replaced the short answer below.
 Jev takes the screenshot as an image: a Box question found 225 of 238 targets (94.5 %) in 0.37 s per request, and Jev over the screen text alone failed its mark.
 So the loop that was built is option E4, not the proposal "Jev gets text only" (E2). <code>JevClient</code> sends the screenshot with every request,
@@ -137,7 +137,7 @@ Which models should turn a screenshot into the next action, so that each step is
 </table>
 
 <h2 id="cost">2. What one step costs</h2>
-<p>The loop in <code>PLAN.html</code> section 7 sends the screenshot to one large model on every step and gets a JSON action with coordinates.
+<p>The loop in <code>docs/plan.html</code> section 7 sends the screenshot to one large model on every step and gets a JSON action with coordinates.
 The parts of that step that we own are already fast. The model call is the cost.</p>
 <table>
 <tr><th>Part of a step</th><th>Time</th><th>Source</th></tr>
@@ -574,7 +574,7 @@ Jev then keeps the yes/no checks only: "done", "risky", and "did the screen chan
 <fieldset data-d="D9" data-t="Settings">
 <legend>D9. Model endpoints in the app's Settings</legend>
 <label><input type="radio" name="D9" value="Three roles: planner, decider (Jev), grounder" checked> Three roles, each with a URL, a model name and a key: planner, decider, grounder <span class="tag acc">recommended</span></label>
-<label><input type="radio" name="D9" value="One endpoint now; add roles with the loop"> One endpoint now, as <code>PLAN.html</code> section 7 says; add the roles with the loop</label>
+<label><input type="radio" name="D9" value="One endpoint now; add roles with the loop"> One endpoint now, as <code>docs/plan.html</code> section 7 says; add the roles with the loop</label>
 <p class="why">Why: Jev's API is not the chat API of the planner (F1). The planned model-settings screen assumes one base URL, one model and one key, so this decision changes that screen before its work starts.</p>
 <textarea name="D9n" placeholder="Notes"></textarea>
 </fieldset>
