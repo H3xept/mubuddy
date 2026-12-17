@@ -1,0 +1,40 @@
+TESSERA v5 — 9.8 mm thin case, open mic port, better lid catches
+56.6 × 56.6 × 9.8 mm. Three printed pieces. No screws, glue or print pause.
+
+PRINT ALL THREE V5 PARTS
+Open TESSERA-56.6x56.6x9.8-open-mic-v5.3mf and print the full plate.
+Pieces: tray, lid, magnet_cover. The board clips are part of the tray.
+V4 cases, lids and covers are not interchangeable with v5; reprint all three.
+Preset: Bambu P2S, 0.4 mm nozzle, 0.2 mm layers, PETG, Textured PEI Plate.
+Supports disabled, no pauses. Parts are already oriented.
+Case: phone face down. Lid: logo face down. Cover: flat side down, tabs and module support up.
+Cool the bed and peel the thin internal cover gently.
+
+WHAT CHANGED
+The printed membrane over the mic is removed. Its metal capsule uses its own grille through a 10.6 mm opening.
+The mic underside gets a broad open well, with four small pads under bare PCB edges. There are no component-shaped pockets or holders under it.
+Nominal case height is 9.8 mm, 3.6 mm below v4. The existing board footprints and 8.86 mm total mic measurement are retained.
+A capsule 2 mm taller than modelled still clears the lid opening; it can project outward instead of holding the lid open.
+The phone-facing magnet skin stays at 0.2 mm. The internal insulating cover is also 0.2 mm; the floor below the mic components is 0.4 mm.
+Lid catches engage 0.35 mm instead of 0.25 mm and flex clear of the battery, boards and wire lanes.
+
+ASSEMBLY
+1. Finish printing, cool the bed and remove the three pieces.
+2. Drop the bare 54.1 / 46.0 × 1.0 mm ring into the case, its phone-attracting face toward the plain outer floor.
+3. Align the cover's open mic region and module support with the tray. Guide it around the board springs and snap its four perimeter tabs into the wall catches.
+4. Put the module USB end in its slot. Slide its left PCB edge under the fixed ledge, then press its right edge under both integral springs.
+5. Put the mic left PCB edge under its retaining ledges. Rest it on the edge pads and press the right edge under the wide mic spring. The components underneath hang freely in the well.
+6. Fit the switch, battery and wires. Keep 0.4 mm of each 3.0 mm switch leg inward and bend the remaining 2.6 mm upward; short stripped wire ends connect above the two used legs.
+7. Route the signals in the lower lanes shown in assembly.step: z=6.4 and 7.8 mm; battery wires at or below z=8.0 mm. Keep the left-edge lid catches clear.
+8. Hook the lid's right-hand toe into the case, align the round mic port, then press the left and far-edge catches shut.
+Logo and microphone face outward, away from the phone. The opposite plain face touches the phone.
+
+The nominal mic face sits 0.04 mm below the lid at the measured 8.86 mm total. An actual taller capsule may project through the opening.
+Bought parts in assembly.step are references; print only tray, lid and magnet_cover.
+The electrical connections are unchanged; see README.md for the reference wiring table.
+
+VERIFICATION
+99 of 99 geometry checks and 11 of 11 sliced-toolpath checks pass.
+Checks include a clear open component well, bare-edge PCB bearing, all board/cell/wire clearances, the lid catches at full deflection, and a capsule 2 mm taller than modelled.
+The actual slice has no supports or pauses, with a single 0.2 mm phone-side skin layer and toolpaths for all three pieces.
+V5 physical fit, click feel, fatigue, thin-cover handling and magnetic hold still need a print test.

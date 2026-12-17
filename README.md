@@ -74,7 +74,11 @@ The model answers with one of `tap`, `longpress`, `drag`, `swipe`, `find`, `type
 ## The hardware: TESSERA
 
 TESSERA is a printed card that holds the board on the back of the iPhone with a magnet ring.
-Two printed parts, a tray and a lid, hold four bought parts: the nRF52840 module, a 503040 cell, a slide switch and a MAX4466 microphone board.
+The latest square v5 uses three printed parts: a tray, lid and internal magnet cover. They hold the nRF52840 module, a 503040 cell, a slide switch and a MAX4466 microphone board.
+
+**Latest print: [56.6 × 56.6 × 9.8 mm square v5](cad/README.md).** Print [tray.stl](cad/out/tray.stl), [lid.stl](cad/out/lid.stl) and [magnet_cover.stl](cad/out/magnet_cover.stl). The [complete v5 ZIP](cad/out/TESSERA-56.6-open-mic-v5.zip) includes the STLs, STEP files, Bambu project, assembly instructions and previews. The [combined STL plate](cad/out/print_plate.stl) is also available.
+
+V5 has an open microphone port, the outward-facing logo, case-integrated board clips and magnets installed from inside after printing. No screws, glue or print pause are needed. The Bambu project carries a PETG profile; select the filament you actually use before printing. Geometry and slice checks pass; physical v5 fit and durability still need a print test. The photos below show the earlier compact design.
 
 <p align="center">
   <img src="docs/assets/tessera-compact-phone.jpg" alt="TESSERA compact on the back of an iPhone, below the cameras" width="49%">
@@ -83,8 +87,9 @@ Two printed parts, a tray and a lid, hold four bought parts: the nRF52840 module
 
 | Version | Size | Build |
 | --- | --- | --- |
+| **Square v5 (latest)** | **56.6 × 56.6 × 9.8 mm** | `uv run cad/shell.py` |
 | TESSERA compact (above) | 78.2 × 56.6 × 11.8 mm | `uv run cad/shell.py --variant compact` |
-| TESSERA | 85.6 × 56.6 × 11.8 mm, the size of a credit card | `uv run cad/shell.py` |
+| TESSERA card (earlier) | 85.6 × 56.6 × 11.8 mm, the size of a credit card | `uv run cad/shell.py --variant card` |
 
 The model checks its own geometry: wall thickness, pocket fits, wire routes, and watertight meshes.
 [cad/README.md](cad/README.md) gives every dimension, the wiring, the print settings and the assembly steps.
