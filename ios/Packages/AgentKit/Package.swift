@@ -11,7 +11,7 @@ let package = Package(
         .package(path: "../FrameKit"),
     ],
     targets: [
-        .target(name: "AgentKit", dependencies: ["FrameKit"]),
+        .target(name: "AgentKit", dependencies: ["FrameKit"], resources: [.copy("PrivacyInfo.xcprivacy")]),
         .testTarget(
             name: "AgentKitTests", dependencies: ["AgentKit", "FrameKit"], resources: [.copy("Fixtures")]),
     ],

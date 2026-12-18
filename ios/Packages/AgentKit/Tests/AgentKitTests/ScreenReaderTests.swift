@@ -18,6 +18,25 @@ struct VisionScreenReaderTests {
         #expect(try await VisionScreenReader.offPool(limit: .seconds(5)) { 1 } == 1)
     }
 
+    @Test func aReadWithAnExpiredDeadlineCannotReturnEvenAnImmediateResult() async {
+        for _ in 0..<20 {
+            await #expect(throws: PhoneError.self) {
+                try await VisionScreenReader.offPool(limit: .zero) { 1 }
+            }
+        }
+    }
+
+    @Test func aCancelledReadThrowsCancellation() async {
+        let read = Task {
+            try await VisionScreenReader.offPool(limit: .seconds(5)) {
+                Thread.sleep(forTimeInterval: 0.25)
+                return 1
+            }
+        }
+        read.cancel()
+        await #expect(throws: CancellationError.self) { try await read.value }
+    }
+
     /// The warm-up builds the whole model only when its picture holds text that Vision reads.
     @Test func theWarmUpPictureHoldsAWordThatVisionReads() throws {
         let word = try #require(VisionScreenReader.drawnWord())

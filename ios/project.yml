@@ -11,6 +11,8 @@ packages:
     path: Packages/BoardKit
   AgentKit:
     path: Packages/AgentKit
+  NotesKit:
+    path: Packages/NotesKit
 settings:
   base:
     # Free Personal Team: 10 new App IDs per 7 days. Keep exactly the three bundle IDs below.
@@ -33,9 +35,11 @@ targets:
       - package: FrameKit
       - package: BoardKit
       - package: AgentKit
+      - package: NotesKit
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.leonardocascianelli.hidphone
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     entitlements:
       path: App/HIDPhone.entitlements
       properties:
@@ -60,9 +64,13 @@ targets:
         NSPhotoLibraryAddUsageDescription: HIDPhone saves a snapshot to Photos when you choose Save Image.
         # BoardKit attaches to the board's command service. iOS asks once.
         NSBluetoothAlwaysUsageDescription: HIDPhone sends taps and keys to the HIDPhone board over Bluetooth.
+        NSMicrophoneUsageDescription: Record conversations and voice notes that you choose to save on this iPhone.
+        NSSpeechRecognitionUsageDescription: Create transcripts of your saved recordings using on-device speech recognition.
+        NSLocalNetworkUsageDescription: Send a note to a local service when you choose a connection and tap Send.
         # Keeps BoardKit's link to the board in the background. Whether the app keeps running there is not measured yet (docs/spikes.md, "The board link from the app").
         UIBackgroundModes:
           - bluetooth-central
+          - audio
         # The Dynamic Island and the Lock Screen show the agent run (RunActivity). The app updates it itself, without push.
         NSSupportsLiveActivities: true
   HIDPhoneBroadcast:
@@ -106,3 +114,13 @@ targets:
         CFBundleDisplayName: HIDPhone
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
+schemes:
+  HIDPhone:
+    build:
+      targets:
+        HIDPhone: all
+    run:
+      config: Debug
+    archive:
+      config: Release
+      revealArchiveInOrganizer: false
